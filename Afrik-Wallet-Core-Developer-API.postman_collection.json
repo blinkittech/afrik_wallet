@@ -1,0 +1,2185 @@
+{
+  "info": {
+    "_postman_id": "a3c5fca2-6e3a-4db8-9b2c-6c9b9c8a5e31",
+    "name": "Afrik Wallet Core - Developer API v1",
+    "description": "Postman collection generated from the Afrik Wallet Core routes/api.php and API controllers. Defaults are safety-gated for sandbox use. Do not use live API keys, mainnet nodes, production provider credentials, or real customer funds. Financial actions require explicit environment flags.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{api_key}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "api_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "bitcoin_network",
+      "value": "testnet4",
+      "type": "string"
+    },
+    {
+      "key": "lightning_network",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "allow_test_writes",
+      "value": "false",
+      "type": "string"
+    },
+    {
+      "key": "allow_mobile_money_sandbox",
+      "value": "false",
+      "type": "string"
+    },
+    {
+      "key": "allow_mobile_money_authorization",
+      "value": "false",
+      "type": "string"
+    },
+    {
+      "key": "idempotency_key",
+      "value": "postman-test-0001",
+      "type": "string"
+    },
+    {
+      "key": "deposit_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "payment_reference",
+      "value": "POSTMAN-SANDBOX-001",
+      "type": "string"
+    },
+    {
+      "key": "payment_request_uuid",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "payout_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "testnet_recipient_address",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "totp_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "lightning_invoice",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "lightning_payment_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "lightning_request_reference",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cameroon_test_phone",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "mobile_money_payout_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "mobile_money_request_reference",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Authentication and account",
+      "description": "Start here. The first request validates the sandbox API key. The second is a negative authentication check.",
+      "item": [
+        {
+          "name": "Get developer account context",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject missing API key (expected 401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/me",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Missing credentials are rejected\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - Wallet and read-only data",
+      "description": "Read-only requests. Deposit detail requires deposit_id from a deposit list response.",
+      "item": [
+        {
+          "name": "Get wallet",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/wallet",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get wallet balance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/wallet/balance",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List transactions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/transactions?per_page=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List deposits",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/deposits?per_page=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List confirmed deposits",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/deposits?status=confirmed&per_page=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get deposit by numeric ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/deposits/{{deposit_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List API request logs",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/requests?per_page=25",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get API usage",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/usage",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Wallet receiving and payment requests",
+      "description": "State-changing requests are guarded. Fill payment_request_uuid from the create response.",
+      "item": [
+        {
+          "name": "Create or retrieve BTC receiving address",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/wallet/address",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Creates or returns the sandbox wallet receiving address. Requires Bitcoin Core testnet4 to be correctly configured.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create payment request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payment-requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_sats\": 10000,\n  \"reference\": \"{{payment_reference}}\",\n  \"description\": \"Postman sandbox payment request\",\n  \"expires_in_minutes\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Creates an on-chain payment request and may allocate a receiving address. Use only on testnet4. Reuse the same Idempotency-Key when retrying an uncertain request.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List payment requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payment-requests?per_page=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get payment request by UUID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payment-requests/{{payment_request_uuid}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Bitcoin payouts (sandbox only)",
+      "description": "Do not authorize any payout until the testnet node and payout worker are confirmed isolated from mainnet.",
+      "item": [
+        {
+          "name": "Create Bitcoin payout (prepares reservation)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient_address\": \"{{testnet_recipient_address}}\",\n  \"amount_sats\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Creates a payout request. Supply a valid testnet4 address belonging to a test wallet. This is not a broadcast endpoint.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Bitcoin payouts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts?per_page=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Bitcoin payout by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/{{payout_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Authorize Bitcoin payout (HIGH RISK)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/{{payout_id}}/authorize",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{totp_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "High-risk operation. Requires a valid six-digit TOTP. Only use a sandbox/testnet payout and confirm the Bitcoin Core node is testnet4. Authorization may queue processing.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Lightning (sandbox only)",
+      "description": "Lightning has its own network binding. Confirm LND network separately from Bitcoin Core. Never use a mainnet invoice in this folder.",
+      "item": [
+        {
+          "name": "Get Lightning status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/status",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Lightning balance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/balance",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Lightning invoice",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/invoices",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_sats\": 1000,\n  \"memo\": \"Postman sandbox invoice\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Creates an invoice on the configured LND network. Confirm LND testnet4 before enabling writes.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");",
+                  "if ((pm.environment.get(\"lightning_network\") || \"\") !== \"testnet4\") throw new Error(\"Blocked: confirm LND is connected to testnet4 before enabling Lightning writes.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Lightning payments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments?direction=incoming&per_page=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Lightning request status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/requests/{{lightning_request_reference}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Lightning payment by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments/{{lightning_payment_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Prepare outgoing Lightning payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_request\": \"{{lightning_invoice}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Prepares and decodes a Lightning payment. It does not authorize payment. Use only a testnet4 invoice.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");",
+                  "if ((pm.environment.get(\"lightning_network\") || \"\") !== \"testnet4\") throw new Error(\"Blocked: confirm LND is connected to testnet4 before enabling Lightning writes.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Authorize outgoing Lightning payment (HIGH RISK)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments/{{lightning_payment_id}}/authorize",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{totp_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "High-risk operation. Sends the prepared payment after Google Authenticator authorization. Use only a testnet4 invoice and isolated LND test environment.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");",
+                  "if ((pm.environment.get(\"lightning_network\") || \"\") !== \"testnet4\") throw new Error(\"Blocked: confirm LND is connected to testnet4 before enabling Lightning writes.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel unpaid Lightning invoice",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/invoices/{{lightning_payment_id}}/cancel",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cancels an unpaid invoice if supported by its current state. Confirm LND testnet4.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");",
+                  "if ((pm.environment.get(\"lightning_network\") || \"\") !== \"testnet4\") throw new Error(\"Blocked: confirm LND is connected to testnet4 before enabling Lightning writes.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - Cameroon Mobile Money (provider sandbox only)",
+      "description": "Mobile Money is restricted to the Cameroon corridor. Quotes are not payouts. Do not authorize until CamPay sandbox credentials and test recipient are confirmed.",
+      "item": [
+        {
+          "name": "Create BTC-funded XAF quote (MTN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/quotes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operator\": \"MTN\",\n  \"phone\": \"{{cameroon_test_phone}}\",\n  \"amount_mode\": \"XAF\",\n  \"amount_xaf\": \"1000\",\n  \"wallet_source\": \"onchain\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Creates a quote only. API supports Cameroon MTN or ORANGE. Use a provider-approved sandbox test number. funding_source is prohibited and internal wallet funding is used.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");",
+                  "if (pm.environment.get(\"allow_mobile_money_sandbox\") !== \"true\") throw new Error(\"Blocked: explicitly confirm CamPay sandbox credentials by setting allow_mobile_money_sandbox=true.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create BTC-funded XAF quote (ORANGE)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/quotes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operator\": \"ORANGE\",\n  \"phone\": \"{{cameroon_test_phone}}\",\n  \"amount_mode\": \"XAF\",\n  \"amount_xaf\": \"1000\",\n  \"wallet_source\": \"onchain\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Creates a quote only. Use a provider-approved sandbox test number.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");",
+                  "if (pm.environment.get(\"allow_mobile_money_sandbox\") !== \"true\") throw new Error(\"Blocked: explicitly confirm CamPay sandbox credentials by setting allow_mobile_money_sandbox=true.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Lightning-funded XAF quote",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/quotes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operator\": \"MTN\",\n  \"phone\": \"{{cameroon_test_phone}}\",\n  \"amount_mode\": \"XAF\",\n  \"amount_xaf\": \"1000\",\n  \"wallet_source\": \"lightning\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Optional. Requires Lightning to be enabled and the developer API key to be correctly bound to the configured Lightning network.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");",
+                  "if (pm.environment.get(\"allow_mobile_money_sandbox\") !== \"true\") throw new Error(\"Blocked: explicitly confirm CamPay sandbox credentials by setting allow_mobile_money_sandbox=true.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Mobile Money payouts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/payouts?per_page=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Mobile Money payout by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/payouts/{{mobile_money_payout_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Mobile Money API request status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/requests/{{mobile_money_request_reference}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Authorize Mobile Money payout (LIVE PROVIDER ACTION)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/payouts/{{mobile_money_payout_id}}/authorize",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{totp_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "HIGH RISK. May dispatch a CamPay payout. Only use when the CamPay account and credentials are confirmed to be provider sandbox, and the phone is a provider-issued test number. Never run against production credentials.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{api_key}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.environment.get(\"allow_test_writes\") === \"true\";",
+                  "const key = pm.environment.get(\"api_key\") || \"\";",
+                  "const network = pm.environment.get(\"bitcoin_network\") || \"\";",
+                  "if (!enabled) throw new Error(\"Blocked: set allow_test_writes=true only after confirming this is an isolated sandbox.\");",
+                  "if (network !== \"testnet4\") throw new Error(\"Blocked: bitcoin_network must be testnet4 for this collection.\");",
+                  "if (!key.startsWith(\"afrik_test_sk_\")) throw new Error(\"Blocked: use a sandbox afrik_test_sk_ API key, never a live key.\");",
+                  "if (pm.environment.get(\"allow_mobile_money_sandbox\") !== \"true\") throw new Error(\"Blocked: explicitly confirm CamPay sandbox credentials by setting allow_mobile_money_sandbox=true.\");",
+                  "if (pm.environment.get(\"allow_mobile_money_authorization\") !== \"true\") throw new Error(\"Blocked: set allow_mobile_money_authorization=true only after confirming the provider sandbox, test number and test credentials. This endpoint can dispatch a payout.\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response is successful\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 202]);",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "let body = {};",
+                  "pm.test(\"Response has success=true\", function () {",
+                  "    body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "});",
+                  "if (body && body.data) {",
+                  "    if (body.data.id !== undefined) pm.environment.set(\"last_resource_id\", String(body.data.id));",
+                  "    if (body.data.reference) pm.environment.set(\"last_reference\", String(body.data.reference));",
+                  "    if (body.data.request_reference) pm.environment.set(\"last_request_reference\", String(body.data.request_reference));",
+                  "    if (body.data.address) pm.environment.set(\"last_receiving_address\", String(body.data.address));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

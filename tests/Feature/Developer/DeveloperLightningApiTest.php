@@ -1,0 +1,242 @@
+<?php
+
+namespace Tests\Feature\Developer;
+
+use App\Models\DeveloperAccount;
+use App\Models\DeveloperApiKey;
+use App\Models\DeveloperLightningApiRequest;
+use App\Models\LightningPayment;
+use App\Models\User;
+use App\Models\Wallet;
+use App\Services\Activity\ActivityLogger;
+use App\Services\Lightning\LightningWalletService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class DeveloperLightningApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'bitcoin.enabled' => true,
+            'bitcoin.network' => 'main',
+            'bitcoin.lightning.enabled' => true,
+            'bitcoin.lightning.network' => 'mainnet',
+            'bitcoin.lightning.max_invoice_sats' => 100000000,
+            'bitcoin.lightning.max_payment_sats' => 100000000,
+            'bitcoin.lightning.max_payment_fee_sats' => 5000,
+        ]);
+    }
+
+    private function readyUser(): User
+    {
+        $user = User::factory()->create([
+            'email_verified_at' => now(),
+            'profile_completed_at' => now(),
+            'two_factor_enabled_at' => now(),
+        ]);
+
+        DeveloperAccount::query()->create([
+            'user_id' => $user->id,
+            'status' => DeveloperAccount::STATUS_ACTIVE,
+            'activated_at' => now(),
+            'live_access_status' => DeveloperAccount::LIVE_APPROVED,
+            'live_reviewed_at' => now(),
+        ]);
+
+        return $user;
+    }
+
+    private function createKey(User $user, array $scopes, string $network = 'main', ?string $lightningNetwork = null): array
+    {
+        $prefix = 'afrik_test_' . strtoupper(bin2hex(random_bytes(6)));
+        $secret = bin2hex(random_bytes(32));
+        $key = DeveloperApiKey::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Lightning API test key',
+            'key_prefix' => $prefix,
+            'secret_hash' => hash('sha256', $secret),
+            'network' => $network,
+            'lightning_network' => $lightningNetwork,
+            'scopes' => $scopes,
+            'expires_at' => now()->addDays(90),
+        ]);
+
+        return [$key, $prefix . '.' . $secret];
+    }
+
+    public function test_lightning_api_supports_a_separate_lnd_network_binding(): void
+    {
+        config([
+            'bitcoin.network' => 'testnet4',
+            'bitcoin.lightning.enabled' => true,
+            'bitcoin.lightning.network' => 'mainnet',
+        ]);
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:read'], 'testnet4', 'mainnet');
+        $this->mock(LightningWalletService::class, function ($mock) {
+            $mock->shouldReceive('isReady')->once()->andReturn(true);
+        });
+
+        $this->withToken($token)->getJson('/api/v1/lightning/status')
+            ->assertOk()
+            ->assertJsonPath('data.network', 'mainnet')
+            ->assertJsonPath('data.ready', true);
+    }
+
+    private function createLightningPayment(User $user, string $direction, string $status): LightningPayment
+    {
+        $wallet = Wallet::query()->firstOrCreate([
+            'user_id' => $user->id,
+            'asset' => 'BTC',
+            'network' => 'mainnet',
+        ], ['status' => 'active']);
+
+        return LightningPayment::query()->create([
+            'user_id' => $user->id,
+            'wallet_id' => $wallet->id,
+            'reference' => 'LN-API-' . Str::upper(Str::random(16)),
+            'network' => 'mainnet',
+            'direction' => $direction,
+            'payment_hash' => bin2hex(random_bytes(32)),
+            'payment_request' => 'lnbc' . str_repeat('a', 45),
+            'amount_sats' => 25000,
+            'amount_msat' => 25000000,
+            'fee_limit_sats' => $direction === 'outgoing' ? 5000 : 0,
+            'fee_sats' => 0,
+            'total_debit_sats' => 0,
+            'status' => $status,
+            'expires_at' => now()->addHour(),
+            'challenge_expires_at' => $direction === 'outgoing' ? now()->addMinutes(5) : null,
+            'metadata' => ['source' => 'test'],
+        ]);
+    }
+
+    public function test_invoice_creation_is_idempotent_for_same_key_and_payload(): void
+    {
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:receive']);
+        $payment = $this->createLightningPayment($user, 'incoming', LightningPayment::STATUS_PENDING);
+        $payment->wasRecentlyCreated = true;
+
+        $this->mock(LightningWalletService::class, function ($mock) use ($payment) {
+            $mock->shouldReceive('createReceiveInvoice')->once()->andReturn($payment);
+        });
+        $this->mock(ActivityLogger::class, function ($mock) {
+            $mock->shouldReceive('log')->once();
+        });
+
+        $payload = ['amount_sats' => 25000, 'memo' => 'Order 1001'];
+        $headers = ['Idempotency-Key' => 'invoice-order-1001'];
+
+        $first = $this->withToken($token)->postJson('/api/v1/lightning/invoices', $payload, $headers);
+        $first->assertCreated()
+            ->assertJsonPath('data.id', $payment->id)
+            ->assertJsonPath('data.direction', 'incoming')
+            ->assertJsonPath('data.payment_request', $payment->payment_request);
+
+        $second = $this->withToken($token)->postJson('/api/v1/lightning/invoices', $payload, $headers);
+        $second->assertOk()->assertJsonPath('data.id', $payment->id);
+
+        $this->assertDatabaseCount('lightning_payments', 1);
+        $this->assertDatabaseCount('developer_lightning_api_requests', 1);
+        $this->assertDatabaseHas('developer_lightning_api_requests', [
+            'user_id' => $user->id,
+            'status' => DeveloperLightningApiRequest::STATUS_READY,
+            'lightning_payment_id' => $payment->id,
+        ]);
+    }
+
+    public function test_reusing_invoice_idempotency_key_with_different_amount_returns_conflict(): void
+    {
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:receive']);
+        $payment = $this->createLightningPayment($user, 'incoming', LightningPayment::STATUS_PENDING);
+        $payment->wasRecentlyCreated = true;
+
+        $this->mock(LightningWalletService::class, function ($mock) use ($payment) {
+            $mock->shouldReceive('createReceiveInvoice')->once()->andReturn($payment);
+        });
+        $this->mock(ActivityLogger::class, function ($mock) {
+            $mock->shouldReceive('log')->once();
+        });
+
+        $headers = ['Idempotency-Key' => 'invoice-order-1002'];
+        $this->withToken($token)->postJson('/api/v1/lightning/invoices', [
+            'amount_sats' => 25000,
+        ], $headers)->assertCreated();
+
+        $this->withToken($token)->postJson('/api/v1/lightning/invoices', [
+            'amount_sats' => 30000,
+        ], $headers)->assertStatus(409)
+            ->assertJsonPath('error.code', 'idempotency_conflict');
+
+        $this->assertDatabaseCount('lightning_payments', 1);
+    }
+
+    public function test_outgoing_payment_requires_separate_2fa_and_retries_do_not_resend(): void
+    {
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:pay']);
+        $payment = $this->createLightningPayment($user, 'outgoing', LightningPayment::STATUS_PENDING_2FA);
+        $payment->wasRecentlyCreated = true;
+
+        $this->mock(LightningWalletService::class, function ($mock) use ($payment) {
+            $mock->shouldReceive('prepareOutgoing')->once()->andReturn($payment);
+            $mock->shouldReceive('authorizeAndSend')->once()->andReturnUsing(function () use ($payment) {
+                $payment->forceFill([
+                    'status' => LightningPayment::STATUS_UNKNOWN,
+                    'reserved_at' => now(),
+                ])->save();
+                return $payment->fresh();
+            });
+        });
+        $this->mock(ActivityLogger::class, function ($mock) {
+            $mock->shouldReceive('log')->twice();
+        });
+
+        $this->withToken($token)->postJson('/api/v1/lightning/payments', [
+            'payment_request' => $payment->payment_request,
+        ], ['Idempotency-Key' => 'lightning-send-1001'])
+            ->assertCreated()
+            ->assertJsonPath('data.status', LightningPayment::STATUS_PENDING_2FA);
+
+        $this->withToken($token)->postJson('/api/v1/lightning/payments/' . $payment->id . '/authorize', [
+            'code' => '123456',
+        ])->assertStatus(202)
+            ->assertJsonPath('data.status', LightningPayment::STATUS_UNKNOWN);
+
+        // A repeated authorization call reads the existing state and never calls LND again.
+        $this->withToken($token)->postJson('/api/v1/lightning/payments/' . $payment->id . '/authorize', [
+            'code' => '123456',
+        ])->assertStatus(202)
+            ->assertJsonPath('data.status', LightningPayment::STATUS_UNKNOWN);
+    }
+
+    public function test_lightning_mainnet_cannot_be_accessed_with_a_test_api_key(): void
+    {
+        config(['bitcoin.network' => 'testnet4']);
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:read'], 'testnet4');
+
+        $this->withToken($token)->getJson('/api/v1/lightning/status')
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'lightning_not_permitted');
+    }
+
+    public function test_lightning_endpoints_require_their_specific_scopes(): void
+    {
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:read']);
+
+        $this->withToken($token)->postJson('/api/v1/lightning/invoices', [
+            'amount_sats' => 10000,
+        ], ['Idempotency-Key' => 'invoice-scope-1001'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'insufficient_scope');
+    }
+}

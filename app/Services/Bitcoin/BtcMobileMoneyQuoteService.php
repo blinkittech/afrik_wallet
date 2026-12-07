@@ -1,0 +1,339 @@
+<?php
+
+namespace App\Services\Bitcoin;
+
+use App\Models\BtcMobileMoneyPayout;
+use App\Models\User;
+use App\Models\Wallet;
+use App\Services\Fiat\IntegerMoney;
+use App\Services\Fiat\UsdXafRateService;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+class BtcMobileMoneyQuoteService
+{
+    public function __construct(
+        private readonly BitcoinMarketPriceService $marketPrice,
+        private readonly UsdXafRateService $fxRates,
+    ) {}
+
+    /** Return current BTC/USD and USD/XAF rates without requiring an amount. */
+    public function rates(): array
+    {
+        return $this->rateSnapshot();
+    }
+
+    /** Return a non-persistent, current estimate for the live form preview. */
+    public function preview(string $amountMode, string $amount): array
+    {
+        return $this->calculate($amountMode, $amount);
+    }
+
+    /** Create the immutable quote from a fresh server-side rate snapshot. */
+    public function create(
+        User $user,
+        string $operator,
+        string $phone,
+        string $amountMode,
+        string $amount,
+        string $walletSource = 'onchain',
+        string $fundingSource = 'internal',
+        array $sourceMetadata = []
+    ): BtcMobileMoneyPayout {
+        $this->assertEnabled();
+
+        $walletSource = strtolower(trim($walletSource));
+        $fundingSource = strtolower(trim($fundingSource));
+
+        if (! in_array($walletSource, ['onchain', 'lightning'], true)) {
+            throw ValidationException::withMessages([
+                'wallet_source' => 'Choose the on-chain or Lightning wallet.',
+            ]);
+        }
+
+        if (! in_array($fundingSource, ['internal', 'external'], true)) {
+            throw ValidationException::withMessages([
+                'funding_source' => 'Choose internal wallet balance or external payment.',
+            ]);
+        }
+
+        if ($walletSource === 'lightning' && ! (bool) config('bitcoin.lightning.enabled', false)) {
+            throw ValidationException::withMessages([
+                'wallet_source' => 'Lightning funding is currently unavailable.',
+            ]);
+        }
+
+        $operator = strtoupper($operator);
+        if (! in_array($operator, ['MTN', 'ORANGE'], true)) {
+            throw ValidationException::withMessages([
+                'operator' => 'Choose MTN or Orange Mobile Money.',
+            ]);
+        }
+
+        $phone = preg_replace('/[\s()+-]/', '', $phone);
+        if (! preg_match('/^2376\d{8}$/', $phone)) {
+            throw ValidationException::withMessages([
+                'phone' => 'Enter a valid Cameroon mobile number including country code 237.',
+            ]);
+        }
+
+        $quote = $this->calculate($amountMode, $amount);
+        $network = $walletSource === 'lightning'
+            ? (string) config('bitcoin.lightning.network')
+            : (string) config('bitcoin.network');
+        if ($network === '') {
+            throw ValidationException::withMessages([
+                'wallet_source' => 'The selected Bitcoin wallet network is not configured.',
+            ]);
+        }
+        $wallet = Wallet::query()
+            ->where('user_id', $user->id)
+            ->where('asset', 'BTC')
+            ->where('network', $network)
+            ->where('status', 'active')
+            ->first();
+
+        if (! $wallet) {
+            throw ValidationException::withMessages([
+                'amount' => 'Your active Bitcoin wallet is not available.',
+            ]);
+        }
+
+        // A quote and its 2FA authorization are valid for exactly five minutes.
+        // External on-chain/Lightning payment windows are managed separately.
+        $ttl = 300;
+        $btcRetrievedAt = $quote['btc_usd_retrieved_at'];
+        $fxRetrievedAt = $quote['usd_xaf_retrieved_at'];
+
+        return BtcMobileMoneyPayout::create([
+            'user_id' => $user->id,
+            'wallet_id' => $wallet->id,
+            'reference' => 'AFM-' . Str::upper(Str::random(18)),
+            'idempotency_key' => (string) Str::uuid(),
+            'network' => $network,
+            'wallet_source' => $walletSource,
+            'operator' => $operator,
+            'recipient_phone' => $phone,
+            'funding_source' => $fundingSource,
+            'funding_status' => $fundingSource === 'external' ? 'awaiting_authorization' : 'not_required',
+            'input_mode' => $quote['input_mode'],
+            'requested_xaf' => $quote['requested_xaf'],
+            'amount_sats' => $quote['amount_sats'],
+            'btc_usd_cents' => $quote['btc_usd_cents'],
+            'usd_xaf_milli' => $quote['usd_xaf_milli'],
+            // This is the adjusted rate, including AFRIK's per-BTC markup.
+            'xaf_per_btc' => $quote['xaf_per_btc'],
+            'gross_xaf' => $quote['gross_xaf'],
+            'provider_fee_xaf' => $quote['provider_fee_xaf'],
+            'platform_fee_xaf' => $quote['platform_fee_xaf'],
+            'payout_xaf' => $quote['payout_xaf'],
+            'btc_price_source' => $quote['btc_price_source'],
+            'fx_rate_source' => $quote['fx_rate_source'],
+            'rate_retrieved_at' => Carbon::parse($btcRetrievedAt),
+            'quote_expires_at' => now()->addSeconds($ttl),
+            'status' => BtcMobileMoneyPayout::STATUS_PENDING_2FA,
+            'challenge_expires_at' => now()->addSeconds($ttl),
+            'metadata' => array_merge([
+                'btc_usd_retrieved_at' => $btcRetrievedAt,
+                'usd_xaf_retrieved_at' => $fxRetrievedAt,
+                'quote_precision' => 'BTC/USD cents; USD/XAF milli-units; integer XAF and satoshis',
+                'input_mode' => $quote['input_mode'],
+                'requested_xaf' => $quote['requested_xaf'],
+                'market_xaf_per_btc' => $quote['market_xaf_per_btc'],
+                'rate_markup_xaf_per_btc' => $quote['rate_markup_xaf_per_btc'],
+                'adjusted_xaf_per_btc' => $quote['xaf_per_btc'],
+            ], $sourceMetadata),
+        ]);
+    }
+
+    private function calculate(string $amountMode, string $amount): array
+    {
+        $this->assertEnabled();
+
+        $mode = strtoupper($amountMode);
+        if (! in_array($mode, ['BTC', 'XAF'], true)) {
+            throw ValidationException::withMessages([
+                'amount_mode' => 'Choose whether to enter BTC or XAF.',
+            ]);
+        }
+
+        $rateSnapshot = $this->rateSnapshot();
+        $btcUsdCents = $rateSnapshot['btc_usd_cents'];
+        $usdXafMilli = $rateSnapshot['usd_xaf_milli'];
+        // Always use the adjusted rate for both BTC-input and XAF-input calculations.
+        $xafPerBtc = $rateSnapshot['xaf_per_btc'];
+
+        $providerBps = max(0, min(5_000, (int) config('services.btc_mobile_money.provider_fee_bps', 100)));
+        $platformBps = max(0, min(5_000, (int) config('services.btc_mobile_money.platform_fee_bps', 0)));
+        $totalBps = $providerBps + $platformBps;
+        if ($totalBps >= 10_000) {
+            throw new RuntimeException('The configured payout fees are invalid.');
+        }
+
+        $requestedXaf = null;
+        if ($mode === 'BTC') {
+            $amountSats = IntegerMoney::btcToSats($amount);
+        } else {
+            if (! preg_match('/^\d{1,12}$/', trim($amount))) {
+                throw ValidationException::withMessages([
+                    'amount_xaf' => 'Enter a whole-number XAF amount.',
+                ]);
+            }
+
+            $requestedXaf = (int) $amount;
+            if ($requestedXaf <= 0) {
+                throw ValidationException::withMessages([
+                    'amount_xaf' => 'Enter an XAF amount greater than zero.',
+                ]);
+            }
+
+            // The entered XAF is the recipient's target net amount. Work backwards
+            // from net XAF to gross valuation, then round BTC up to a satoshi.
+            $grossTarget = self::ceilDiv($requestedXaf * 10_000, 10_000 - $totalBps);
+            if ($grossTarget > intdiv(PHP_INT_MAX, 100_000_000)) {
+                throw ValidationException::withMessages([
+                    'amount_xaf' => 'The requested XAF amount is too large.',
+                ]);
+            }
+
+            $amountSats = self::ceilDiv($grossTarget * 100_000_000, $xafPerBtc);
+        }
+
+        $maxSats = max(1, (int) config('services.btc_mobile_money.max_amount_sats', 100_000_000));
+        if ($amountSats <= 0 || $amountSats > $maxSats) {
+            $field = $mode === 'BTC' ? 'amount_btc' : 'amount_xaf';
+            throw ValidationException::withMessages([
+                $field => 'The amount is outside the permitted transfer limit.',
+            ]);
+        }
+
+        if ($amountSats > intdiv(PHP_INT_MAX, $xafPerBtc)) {
+            throw new RuntimeException('The requested amount exceeds supported quote calculation limits.');
+        }
+
+        $grossXaf = intdiv(($amountSats * $xafPerBtc) + 50_000_000, 100_000_000);
+        $providerFee = self::ceilDiv($grossXaf * $providerBps, 10_000);
+        $platformFee = self::ceilDiv($grossXaf * $platformBps, 10_000);
+        $payoutXaf = $grossXaf - $providerFee - $platformFee;
+
+        // Rounding a requested XAF amount up to a satoshi must never produce
+        // a recipient payout below the amount the customer requested.
+        if ($mode === 'XAF') {
+            $roundingGuard = 0;
+            while ($payoutXaf < $requestedXaf && $roundingGuard < 100) {
+                $amountSats++;
+                if ($amountSats > $maxSats || $amountSats > intdiv(PHP_INT_MAX, $xafPerBtc)) {
+                    throw ValidationException::withMessages([
+                        'amount_xaf' => 'The requested XAF amount exceeds the permitted transfer limit.',
+                    ]);
+                }
+
+                $grossXaf = intdiv(($amountSats * $xafPerBtc) + 50_000_000, 100_000_000);
+                $providerFee = self::ceilDiv($grossXaf * $providerBps, 10_000);
+                $platformFee = self::ceilDiv($grossXaf * $platformBps, 10_000);
+                $payoutXaf = $grossXaf - $providerFee - $platformFee;
+                $roundingGuard++;
+            }
+
+            if ($payoutXaf < $requestedXaf) {
+                throw new RuntimeException('Unable to safely round the requested XAF amount to satoshis.');
+            }
+        }
+
+        if ($payoutXaf < (int) config('services.btc_mobile_money.min_payout_xaf', 500)) {
+            $field = $mode === 'BTC' ? 'amount_btc' : 'amount_xaf';
+            throw ValidationException::withMessages([
+                $field => 'The XAF payout is below the minimum allowed amount.',
+            ]);
+        }
+
+        return [
+            'input_mode' => $mode,
+            'requested_xaf' => $requestedXaf,
+            'amount_sats' => $amountSats,
+            'btc_usd_cents' => $btcUsdCents,
+            'usd_xaf_milli' => $usdXafMilli,
+            'market_xaf_per_btc' => $rateSnapshot['market_xaf_per_btc'],
+            'rate_markup_xaf_per_btc' => $rateSnapshot['rate_markup_xaf_per_btc'],
+            'xaf_per_btc' => $xafPerBtc,
+            'gross_xaf' => $grossXaf,
+            'provider_fee_xaf' => $providerFee,
+            'platform_fee_xaf' => $platformFee,
+            'payout_xaf' => $payoutXaf,
+            'btc_price_source' => $rateSnapshot['btc_price_source'],
+            'fx_rate_source' => $rateSnapshot['fx_rate_source'],
+            'btc_usd_retrieved_at' => $rateSnapshot['btc_usd_retrieved_at'],
+            'usd_xaf_retrieved_at' => $rateSnapshot['usd_xaf_retrieved_at'],
+        ];
+    }
+
+    private function rateSnapshot(): array
+    {
+        $this->assertEnabled();
+
+        $btc = $this->marketPrice->getBtcUsd();
+        if (! is_array($btc) || ! isset($btc['rate']) || ($btc['is_stale'] ?? true)) {
+            throw new RuntimeException('A fresh BTC/USD market price is unavailable. Please try again.');
+        }
+
+        $fx = $this->fxRates->getRate();
+        $btcUsdCents = IntegerMoney::decimalToScaled((string) $btc['rate'], 2);
+        $usdXafMilli = IntegerMoney::decimalToScaled((string) $fx['rate'], 3);
+
+        if ($btcUsdCents <= 0 || $usdXafMilli <= 0
+            || $btcUsdCents > intdiv(PHP_INT_MAX, $usdXafMilli)) {
+            throw new RuntimeException('The current exchange rates exceed supported calculation limits.');
+        }
+
+        $marketXafPerBtc = intdiv(($btcUsdCents * $usdXafMilli) + 50_000, 100_000);
+        if ($marketXafPerBtc <= 0) {
+            throw new RuntimeException('The current exchange rates cannot be used to calculate a quote.');
+        }
+
+        // AFRIK earns 20 XAF for each whole BTC converted (pro-rated by BTC amount).
+        // The value can be overridden through config/services.php; default is 20.
+        $rateMarkupXafPerBtc = max(
+            0,
+            (int) config('services.btc_mobile_money.rate_markup_xaf_per_btc', 20)
+        );
+
+        if ($marketXafPerBtc > PHP_INT_MAX - $rateMarkupXafPerBtc) {
+            throw new RuntimeException('The adjusted exchange rate exceeds supported calculation limits.');
+        }
+
+        $adjustedXafPerBtc = $marketXafPerBtc + $rateMarkupXafPerBtc;
+
+        return [
+            'btc_usd_cents' => $btcUsdCents,
+            'usd_xaf_milli' => $usdXafMilli,
+            'market_xaf_per_btc' => $marketXafPerBtc,
+            'rate_markup_xaf_per_btc' => $rateMarkupXafPerBtc,
+            'xaf_per_btc' => $adjustedXafPerBtc,
+            'btc_price_source' => 'CoinGecko BTC/USD',
+            'fx_rate_source' => (string) ($fx['source'] ?? 'USD/XAF provider'),
+            'btc_usd_retrieved_at' => $btc['retrieved_at'] ?? now()->toIso8601String(),
+            'usd_xaf_retrieved_at' => $fx['retrieved_at'] ?? now()->toIso8601String(),
+        ];
+    }
+
+    private function assertEnabled(): void
+    {
+        if (! config('services.btc_mobile_money.enabled') || ! config('services.campay.enabled')) {
+            throw ValidationException::withMessages([
+                'amount' => 'BTC to Mobile Money is not enabled yet.',
+            ]);
+        }
+    }
+
+    private static function ceilDiv(int $numerator, int $denominator): int
+    {
+        if ($denominator <= 0 || $numerator < 0) {
+            throw new RuntimeException('Invalid quote calculation.');
+        }
+
+        return intdiv($numerator, $denominator)
+            + (($numerator % $denominator) === 0 ? 0 : 1);
+    }
+}

@@ -1,0 +1,88 @@
+<?php
+
+return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Third Party Services
+    |--------------------------------------------------------------------------
+    |
+    | This file is for storing the credentials for third party services such
+    | as Resend, Postmark, AWS, and more. This file provides the de facto
+    | location for this type of information, allowing packages to have
+    | a conventional file to locate the various service credentials.
+    |
+    */
+
+    'postmark' => [
+        'key' => env('POSTMARK_API_KEY'),
+    ],
+
+    'resend' => [
+        'key' => env('RESEND_API_KEY'),
+    ],
+
+    'ses' => [
+        'key' => env('AWS_ACCESS_KEY_ID'),
+        'secret' => env('AWS_SECRET_ACCESS_KEY'),
+        'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
+    ],
+
+    'slack' => [
+        'notifications' => [
+            'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
+            'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
+        ],
+    ],
+
+    'coingecko' => [
+        'base_url' => env(
+            'COINGECKO_BASE_URL',
+            'https://api.coingecko.com/api/v3'
+        ),
+
+        'api_key' => env('COINGECKO_API_KEY'),
+
+        'cache_seconds' => env('COINGECKO_CACHE_SECONDS', 60),
+    ],
+
+      'usd_xaf' => [
+        'base_url' => env('USD_XAF_BASE_URL', 'https://open.er-api.com/v6/latest'),
+        'cache_seconds' => (int) env('USD_XAF_CACHE_SECONDS', 300),
+    ],
+
+    'turnstile' => [
+        'site_key' => env('CLOUDFLARE_TURNSTILE_SITE_KEY'),
+        'secret_key' => env('CLOUDFLARE_TURNSTILE_SECRET_KEY'),
+        'allowed_hostnames' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('CLOUDFLARE_TURNSTILE_HOSTNAMES', ''))
+        ))),
+        'timeout' => (int) env('CLOUDFLARE_TURNSTILE_TIMEOUT', 8),
+    ],
+
+    'campay' => [
+        'enabled' => (bool) env('CAMPAY_PAYOUTS_ENABLED', false),
+        'environment' => env('CAMPAY_ENVIRONMENT', 'Production'),
+        'base_url' => env('CAMPAY_BASE_URL', 'https://campay.net/api'),
+        'username' => env('CAMPAY_USERNAME'),
+        'password' => env('CAMPAY_PASSWORD'),
+        'token' => env('CAMPAY_TOKEN'),
+        'webhook_key' => env('CAMPAY_WEBHOOK_KEY'),
+        'timeout' => (int) env('CAMPAY_TIMEOUT', 15),
+    ],
+
+    'btc_mobile_money' => [
+        'enabled' => (bool) env('BTC_MOBILE_MONEY_ENABLED', false),
+        'quote_ttl_seconds' => (int) env('BTC_MOBILE_MONEY_QUOTE_TTL', 300),
+        'external_payment_ttl_seconds' => (int) env('BTC_MOBILE_MONEY_EXTERNAL_PAYMENT_TTL', 1800),
+        // On-chain BTC-to-Mobile-Money funding is deliberately stricter than
+        // ordinary wallet deposits. CamPay is not called before five confirmations.
+        'external_onchain_confirmations' => (int) env('BTC_MOBILE_MONEY_EXTERNAL_CONFIRMATIONS', 5),
+        'max_amount_sats' => (int) env('BTC_MOBILE_MONEY_MAX_SATS', 100000000),
+        'provider_fee_bps' => (int) env('BTC_MOBILE_MONEY_CAMPAY_FEE_BPS', 100),
+        'platform_fee_bps' => (int) env('BTC_MOBILE_MONEY_PLATFORM_FEE_BPS', 0),
+        'min_payout_xaf' => (int) env('BTC_MOBILE_MONEY_MIN_PAYOUT_XAF', 500),
+    ],
+
+];

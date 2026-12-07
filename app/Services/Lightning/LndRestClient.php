@@ -1,0 +1,218 @@
+<?php
+
+namespace App\Services\Lightning;
+
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+/** Authenticated, TLS-verified client for AFRIK's local LND REST gateway. */
+class LndRestClient
+{
+    private function request(): PendingRequest
+    {
+        if (! (bool) config('bitcoin.lightning.enabled', false)) {
+            throw new RuntimeException('Lightning integration is disabled.');
+        }
+
+        $host = (string) config('bitcoin.lightning.rest_host', '127.0.0.1');
+        if (! in_array($host, ['127.0.0.1', '::1', 'localhost'], true)) {
+            throw new RuntimeException('LND REST must remain bound to localhost.');
+        }
+
+        $macaroonPath = (string) config('bitcoin.lightning.macaroon_path', '');
+        $tlsCertPath = (string) config('bitcoin.lightning.tls_cert_path', '');
+        if ($macaroonPath === '' || ! is_readable($macaroonPath)
+            || $tlsCertPath === '' || ! is_readable($tlsCertPath)) {
+            throw new RuntimeException('LND credentials or TLS certificate are not readable.');
+        }
+
+        $macaroon = file_get_contents($macaroonPath);
+        if ($macaroon === false || $macaroon === '') {
+            throw new RuntimeException('Unable to read the LND macaroon.');
+        }
+
+        $baseUrl = sprintf(
+            'https://%s:%d',
+            $host,
+            (int) config('bitcoin.lightning.rest_port', 8080)
+        );
+
+        return Http::baseUrl($baseUrl)
+            ->withOptions(['verify' => $tlsCertPath])
+            ->withHeaders([
+                'Grpc-Metadata-macaroon' => bin2hex($macaroon),
+                'Accept' => 'application/json',
+            ])
+            ->connectTimeout(3)
+            ->timeout(max(5, (int) config('bitcoin.lightning.timeout', 15)));
+    }
+
+    public function getInfo(): array
+    {
+        return $this->send('GET', '/v1/getinfo');
+    }
+
+    /** Create a fixed-value invoice. Amount is expressed in satoshis. */
+    public function createInvoice(int $amountSats, string $memo, int $expirySeconds): array
+    {
+        if ($amountSats < 1 || $expirySeconds < 60 || $expirySeconds > 7200) {
+            throw new RuntimeException('Invalid Lightning invoice amount or expiry.');
+        }
+
+        return $this->send('POST', '/v1/invoices', [
+            'value' => (string) $amountSats,
+            'memo' => mb_substr($memo, 0, 120),
+            'expiry' => (string) $expirySeconds,
+        ]);
+    }
+
+    /** Look up an invoice using its 32-byte payment hash encoded as hex. */
+    public function lookupInvoice(string $paymentHashHex): array
+    {
+        $rawHash = $this->paymentHashBytes($paymentHashHex);
+        $encodedHash = rtrim(strtr(base64_encode($rawHash), '+/', '-_'), '=');
+
+        return $this->send('GET', '/v1/invoice/' . rawurlencode($encodedHash));
+    }
+
+    /**
+     * Cancel an open invoice using LND's Invoices.CancelInvoice REST endpoint.
+     * The JSON body uses standard base64 encoding for the 32-byte payment hash.
+     */
+    public function cancelInvoice(string $paymentHashHex): array
+    {
+        $rawHash = $this->paymentHashBytes($paymentHashHex);
+
+        return $this->send('POST', '/v2/invoices/cancel', [
+            'payment_hash' => base64_encode($rawHash),
+        ]);
+    }
+
+    public function decodePaymentRequest(string $paymentRequest): array
+    {
+        if ($paymentRequest === '' || strlen($paymentRequest) > 5000) {
+            throw new RuntimeException('Invalid Lightning payment request.');
+        }
+
+        return $this->send('GET', '/v1/payreq/' . rawurlencode($paymentRequest));
+    }
+
+
+    /**
+     * Send a Lightning payment and return the final update from LND's
+     * newline-delimited streaming response.
+     */
+    public function sendPayment(string $paymentRequest, int $feeLimitSats, int $timeoutSeconds = 30): array
+    {
+        if ($paymentRequest === '' || strlen($paymentRequest) > 5000
+            || $feeLimitSats < 0 || $timeoutSeconds < 1 || $timeoutSeconds > 300) {
+            throw new RuntimeException('Invalid Lightning payment request or fee limit.');
+        }
+
+        return $this->sendStream(
+            'POST',
+            '/v2/router/send',
+            [
+                'payment_request' => $paymentRequest,
+                'fee_limit_sat' => (string) $feeLimitSats,
+                'timeout_seconds' => (string) $timeoutSeconds,
+            ]
+        );
+    }
+
+    /**
+     * Track a Lightning payment by its 32-byte payment hash and return
+     * the final update from LND's newline-delimited stream.
+     */
+    public function trackPayment(string $paymentHashHex): array
+    {
+        $rawHash = $this->paymentHashBytes($paymentHashHex);
+        $encodedHash = rtrim(strtr(base64_encode($rawHash), '+/', '-_'), '=');
+
+        return $this->sendStream(
+            'GET',
+            '/v2/router/track/' . rawurlencode($encodedHash)
+        );
+    }
+
+    /**
+     * LND streaming endpoints return newline-delimited JSON rather than
+     * a single JSON document. Parse the last valid update.
+     */
+    private function sendStream(string $method, string $uri, array $payload = []): array
+    {
+        $request = $this->request();
+        $response = $method === 'GET'
+            ? $request->get($uri)
+            : $request->post($uri, $payload);
+
+        if (! $response->successful()) {
+            throw new RuntimeException('LND REST request failed with HTTP ' . $response->status() . '.');
+        }
+
+        $body = trim((string) $response->body());
+        if ($body === '') {
+            throw new RuntimeException('LND REST returned an empty payment stream.');
+        }
+
+        $finalUpdate = null;
+        foreach (preg_split('/\\r?\\n/', $body) as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+
+            $update = json_decode($line, true);
+            if (is_array($update)) {
+                $finalUpdate = $update;
+            }
+        }
+
+        if (! is_array($finalUpdate)) {
+            throw new RuntimeException('LND REST returned an invalid payment stream.');
+        }
+
+        return $finalUpdate;
+    }
+
+    private function paymentHashBytes(string $paymentHashHex): string
+    {
+        if (! preg_match('/^[a-f0-9]{64}$/i', $paymentHashHex)) {
+            throw new RuntimeException('Invalid Lightning payment hash.');
+        }
+
+        $rawHash = hex2bin(strtolower($paymentHashHex));
+        if ($rawHash === false || strlen($rawHash) !== 32) {
+            throw new RuntimeException('Invalid Lightning payment hash.');
+        }
+
+        return $rawHash;
+    }
+
+    private function send(string $method, string $uri, array $payload = []): array
+    {
+        $request = $this->request();
+        $response = $method === 'GET'
+            ? $request->get($uri)
+            : $request->post($uri, $payload);
+
+        if (! $response->successful()) {
+            // Avoid exposing raw LND response bodies, which may contain sensitive data.
+            throw new RuntimeException('LND REST request failed with HTTP ' . $response->status() . '.');
+        }
+
+        $data = $response->json();
+
+        // Empty protobuf responses can be returned as an empty body by some LND builds.
+        if ($data === null && $response->successful()) {
+            return [];
+        }
+
+        if (! is_array($data)) {
+            throw new RuntimeException('LND REST returned an invalid JSON response.');
+        }
+
+        return $data;
+    }
+}

@@ -1,0 +1,111 @@
+<?php
+
+use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('inspire', function () {
+    $this->comment(Inspiring::quote());
+})->purpose('Display an inspiring quote');
+
+/*
+|--------------------------------------------------------------------------
+| Bitcoin Deposit Scanning
+|--------------------------------------------------------------------------
+*/
+
+Schedule::command('bitcoin:scan-deposits')
+    ->everyMinute()
+    ->withoutOverlapping();
+
+/*
+|--------------------------------------------------------------------------
+| Authorized Bitcoin Payout Processing
+|--------------------------------------------------------------------------
+*/
+
+Schedule::command('bitcoin:payouts:process --limit=25')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+/*
+|--------------------------------------------------------------------------
+| Bitcoin Payout Reconciliation
+|--------------------------------------------------------------------------
+*/
+
+Schedule::command('bitcoin:payouts:reconcile')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+
+/*
+|--------------------------------------------------------------------------
+| Email notifications
+|--------------------------------------------------------------------------
+*/
+Schedule::command('bitcoin:notifications:send --limit=50')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+
+/*
+|--------------------------------------------------------------------------
+| BTC to Cameroon Mobile Money reconciliation
+|--------------------------------------------------------------------------
+*/
+Schedule::command('bitcoin:mobile-money:reconcile --limit=50')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+/* External Bitcoin funding recovery for BTC to Mobile Money. */
+Schedule::command('bitcoin:mobile-money:funding-reconcile --limit=50')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+
+/*
+|--------------------------------------------------------------------------
+| Developer API request-log retention
+|--------------------------------------------------------------------------
+|
+| Keep operational request logs for 30 days to limit database growth.
+|
+*/
+Schedule::command('afrik:developer-api-prune-requests --days=30')
+    ->dailyAt('02:30')
+    ->withoutOverlapping();
+
+
+
+/*
+|--------------------------------------------------------------------------
+| Developer Webhook Delivery Recovery
+|--------------------------------------------------------------------------
+|
+| Recover pending webhook deliveries whose queue jobs may have been lost.
+| The command uses database reservations to prevent duplicate dispatches.
+|
+*/
+
+Schedule::command('app:recover-developer-webhook-deliveries --limit=100')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+
+
+
+// Automatically update expired developer payment requests.
+Schedule::command('app:expire-developer-payment-requests --limit=100')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+/* Lightning invoice reconciliation, disabled automatically while LND_ENABLED=false. */
+Schedule::command('bitcoin:mobile-money:lightning-reconcile --limit=50')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+/* Generic customer Lightning wallet invoice and payment reconciliation. */
+Schedule::command('bitcoin:lightning-wallet:reconcile --limit=50')
+    ->everyMinute()
+    ->withoutOverlapping(5);

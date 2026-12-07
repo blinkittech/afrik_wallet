@@ -1,0 +1,152 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Models\DeveloperApiKey;
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
+
+class EnsureDeveloperApiKey
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        $plainTextKey = $request->bearerToken();
+
+        if (!is_string($plainTextKey) || !str_contains($plainTextKey, '.')) {
+            return $this->unauthenticated();
+    }
+
+        [$prefix, $secret] = explode('.', $plainTextKey, 2);
+
+        if ($prefix === '' || $secret === '') {
+            return $this->unauthenticated();
+        }
+
+        $apiKey = DeveloperApiKey::query()
+            ->where('key_prefix', $prefix)
+            ->first();
+
+        if (
+            !$apiKey
+            || !hash_equals($apiKey->secret_hash, hash('sha256', $secret))
+            || !$apiKey->isUsable()
+        ) {
+            return $this->unauthenticated();
+        }
+
+        $user = $apiKey->user;
+
+        if (!$user) {
+            return $this->unauthenticated();
+        }
+
+        /*
+         * Developer Mode entitlement
+         *
+         * Every API request must belong to an active developer account.
+         * This also ensures account suspension immediately blocks existing keys.
+         */
+        $developerAccount = $user->developerAccount;
+
+        if (!$developerAccount || !$developerAccount->isActive()) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'developer_access_inactive',
+                    'message' => 'Developer Mode is not active for this account.',
+                ],
+            ], 403);
+        }
+
+        /*
+         * Live API compliance enforcement
+         *
+         * Sandbox keys do not require live approval.
+         * Mainnet keys require explicit administrator approval.
+         */
+        if (
+            $apiKey->network === 'main'
+            && !$developerAccount->canUseLiveApi()
+        ) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'live_access_not_approved',
+                    'message' => 'Live API access requires an approved compliance application.',
+                ],
+            ], 403);
+        }
+
+        /*
+         * Existing account eligibility requirements.
+         */
+        if (
+            !$user->email_verified_at
+            || !$user->hasCompletedProfile()
+            || !$user->hasTwoFactorEnabled()
+        ) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'account_not_ready',
+                    'message' => 'The account associated with this API key is not eligible to use the developer API.',
+                ],
+            ], 403);
+        }
+
+        // Make the authenticated developer available to downstream controllers.
+        $request->setUserResolver(fn () => $user);
+        $request->attributes->set('developer_api_key', $apiKey);
+        $request->attributes->set(
+            'developer_api_request_id',
+            (string) Str::uuid()
+        );
+
+        /*
+         * Initial fair-use limit: 60 requests per minute per API key.
+         */
+        $rateKey = 'afrik-developer-api:' . $apiKey->id;
+        $maxAttempts = 60;
+
+        if (RateLimiter::tooManyAttempts($rateKey, $maxAttempts)) {
+            $retryAfter = RateLimiter::availableIn($rateKey);
+
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'rate_limit_exceeded',
+                    'message' => 'You have exceeded the API request limit. Please retry shortly.',
+                    'retry_after_seconds' => $retryAfter,
+                ],
+            ], 429)->header('Retry-After', (string) $retryAfter);
+        }
+
+        RateLimiter::hit($rateKey, 60);
+
+        // Avoid writing to the database on every request.
+        if (
+            !$apiKey->last_used_at
+            || $apiKey->last_used_at->lt(now()->subMinute())
+        ) {
+            $apiKey->forceFill([
+                'last_used_at' => now(),
+            ])->save();
+        }
+
+        return $next($request);
+    }
+
+    private function unauthenticated(): Response
+    {
+        return response()->json([
+            'success' => false,
+            'error' => [
+                'code' => 'invalid_api_key',
+                'message' => 'A valid AFRIK API key is required.',
+            ],
+        ], 401);
+    }
+}

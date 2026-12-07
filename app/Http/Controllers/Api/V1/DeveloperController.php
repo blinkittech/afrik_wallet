@@ -1,0 +1,28 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class DeveloperController extends Controller
+{
+    public function me(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $apiKey = $request->attributes->get('developer_api_key');
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'network' => $apiKey->network,
+                'api_key_prefix' => $apiKey->key_prefix,
+                'scopes' => $apiKey->scopes ?? [],
+            ],
+        ]);
+    }
+}

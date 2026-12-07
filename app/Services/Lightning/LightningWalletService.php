@@ -1,0 +1,892 @@
+<?php
+
+namespace App\Services\Lightning;
+
+use App\Models\BitcoinPayout;
+use App\Models\BtcMobileMoneyPayout;
+use App\Models\LedgerAccount;
+use App\Models\LightningPayment;
+use App\Models\User;
+use App\Models\Wallet;
+use App\Services\Activity\ActivityLogger;
+use App\Services\Bitcoin\BitcoinCustomerBalanceService;
+use App\Services\Bitcoin\BitcoinRpcClient;
+use App\Services\Ledger\LedgerService;
+use App\Services\Security\TwoFactorService;
+use App\Services\Developer\DeveloperWebhookEventDispatcher;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Throwable;
+
+class LightningWalletService
+{
+    public function __construct(
+        private readonly LndRestClient $lnd,
+        private readonly LedgerService $ledger,
+        private readonly BitcoinCustomerBalanceService $customerBalance,
+        private readonly BitcoinRpcClient $bitcoinRpc,
+        private readonly TwoFactorService $twoFactor,
+        private readonly ActivityLogger $activityLogger,
+        private readonly ?DeveloperWebhookEventDispatcher $developerWebhooks = null,
+    ) {}
+
+    public function isReady(): bool
+    {
+        try {
+            $this->assertNetworkReady();
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    public function createReceiveInvoice(User $user, int $amountSats, string $memo = '', array $sourceMetadata = []): LightningPayment
+    {
+        $this->assertNetworkReady();
+        if ($amountSats < 1 || $amountSats > (int) config('bitcoin.lightning.max_invoice_sats', 100000000)) {
+            throw ValidationException::withMessages(['amount_sats' => 'Enter a valid Lightning invoice amount.']);
+        }
+
+        // Lightning funds must remain in a ledger wallet for the actual LND
+        // network. Never merge mainnet Lightning funds into a testnet BTC balance.
+        $network = (string) config('bitcoin.lightning.network');
+        $lightningNetwork = $network;
+        $wallet = Wallet::query()->firstOrCreate([
+            'user_id' => $user->id, 'asset' => 'BTC', 'network' => $network,
+        ], ['status' => 'active']);
+        if ($wallet->status !== 'active') {
+            throw ValidationException::withMessages(['amount_sats' => 'Your BTC wallet is not available on this network.']);
+        }
+
+        // Customer receive invoices have a fixed one-hour lifetime.
+        // This is passed to LND, so expiry is enforced by the node, not only the UI.
+        $expirySeconds = 3600;
+        $invoice = $this->lnd->createInvoice(
+            $amountSats,
+            $memo !== '' ? $memo : 'AFRIK Bitcoin wallet deposit',
+            $expirySeconds
+        );
+
+        $paymentRequest = (string) ($invoice['payment_request'] ?? '');
+        $paymentHash = $this->decodeHash((string) ($invoice['r_hash'] ?? ''));
+        if ($paymentRequest === '' || $paymentHash === '') {
+            throw new RuntimeException('LND did not return a complete invoice.');
+        }
+
+        $expectedPrefix = $this->invoicePrefixForNetwork($lightningNetwork);
+        if ($expectedPrefix === null || ! str_starts_with(strtolower($paymentRequest), $expectedPrefix)) {
+            throw new RuntimeException('LND returned an invoice for an unexpected Lightning network.');
+        }
+
+        $expiresAt = now()->addSeconds($expirySeconds);
+        $payment = LightningPayment::query()->create([
+            'user_id' => $user->id,
+            'wallet_id' => $wallet->id,
+            'reference' => 'LN-IN-' . Str::upper(Str::random(18)),
+            'network' => $network,
+            'direction' => LightningPayment::DIRECTION_INCOMING,
+            'payment_hash' => $paymentHash,
+            'payment_request' => $paymentRequest,
+            'amount_sats' => $amountSats,
+            'amount_msat' => $amountSats * 1000,
+            'fee_limit_sats' => 0,
+            'fee_sats' => 0,
+            'total_debit_sats' => 0,
+            'status' => LightningPayment::STATUS_PENDING,
+            'expires_at' => $expiresAt,
+            'metadata' => array_merge([
+                'source' => 'customer_wallet_receive',
+                'lightning_network' => $lightningNetwork,
+                'memo' => $memo !== '' ? $memo : 'AFRIK Bitcoin wallet deposit',
+            ], $sourceMetadata),
+        ]);
+
+        $this->activityLogger->log('lightning.wallet.invoice_created', $user,
+            'A Lightning receive invoice was created.', [
+                'reference' => $payment->reference,
+                'payment_hash' => $payment->payment_hash,
+                'amount_sats' => $amountSats,
+                'network' => $network,
+            ]);
+
+        return $payment;
+    }
+
+    public function prepareOutgoing(User $user, string $paymentRequest, array $sourceMetadata = []): LightningPayment
+    {
+        $this->assertNetworkReady();
+        $paymentRequest = trim($paymentRequest);
+        $decoded = $this->lnd->decodePaymentRequest($paymentRequest);
+        $hash = strtolower((string) ($decoded['payment_hash'] ?? ''));
+        $amountMsatRaw = $decoded['num_msat'] ?? null;
+        if ($amountMsatRaw === null) {
+            $satoshisRaw = $decoded['num_satoshis'] ?? 0;
+            $amountMsatRaw = is_numeric($satoshisRaw) ? ((int) $satoshisRaw * 1000) : 0;
+        }
+        if (! is_numeric($amountMsatRaw) || (float) $amountMsatRaw > PHP_INT_MAX) {
+            throw ValidationException::withMessages(['payment_request' => 'The Lightning invoice amount is invalid or too large.']);
+        }
+        $amountMsat = (int) $amountMsatRaw;
+        $createdAt = (int) ($decoded['timestamp'] ?? 0);
+        $expirySeconds = (int) ($decoded['expiry'] ?? 0);
+
+        if (! preg_match('/^[a-f0-9]{64}$/', $hash) || $amountMsat <= 0 || $amountMsat % 1000 !== 0) {
+            throw ValidationException::withMessages(['payment_request' => 'Use a valid fixed-amount Lightning invoice denominated in whole satoshis. Amountless and fractional-satoshi invoices are not supported.']);
+        }
+        if ($createdAt <= 0 || $expirySeconds <= 0 || now()->timestamp >= $createdAt + $expirySeconds) {
+            throw ValidationException::withMessages(['payment_request' => 'This Lightning invoice has expired.']);
+        }
+
+        $lightningNetwork = (string) config('bitcoin.lightning.network');
+        $expectedPrefix = $this->invoicePrefixForNetwork($lightningNetwork);
+        if ($expectedPrefix === null || ! str_starts_with(strtolower($paymentRequest), $expectedPrefix)) {
+            throw ValidationException::withMessages(['payment_request' => 'This Lightning invoice does not belong to the configured LND network.']);
+        }
+
+        // Keep Lightning payments and their ledger account on the LND network.
+        // This intentionally remains separate from Bitcoin Core's configured network.
+        $network = $lightningNetwork;
+        $wallet = Wallet::query()->firstOrCreate([
+            'user_id' => $user->id, 'asset' => 'BTC', 'network' => $network,
+        ], ['status' => 'active']);
+        if ($wallet->status !== 'active') {
+            throw ValidationException::withMessages(['payment_request' => 'Your BTC wallet is not available on this network.']);
+        }
+        if (LightningPayment::query()->where('payment_hash', $hash)->exists()) {
+            throw ValidationException::withMessages(['payment_request' => 'This Lightning invoice has already been used or submitted.']);
+        }
+
+        $amountSats = intdiv($amountMsat, 1000);
+        if ($amountSats > (int) config('bitcoin.lightning.max_payment_sats', 100000000)) {
+            throw ValidationException::withMessages(['payment_request' => 'The Lightning invoice exceeds AFRIK maximum payment amount.']);
+        }
+        $feeLimit = max(1, (int) config('bitcoin.lightning.max_payment_fee_sats', 5000));
+        if ($amountSats > PHP_INT_MAX - $feeLimit) {
+            throw ValidationException::withMessages(['payment_request' => 'The invoice amount is too large.']);
+        }
+
+        $payment = LightningPayment::query()->create([
+            'user_id' => $user->id,
+            'wallet_id' => $wallet->id,
+            'reference' => 'LN-OUT-' . Str::upper(Str::random(18)),
+            'network' => $network,
+            'direction' => LightningPayment::DIRECTION_OUTGOING,
+            'payment_hash' => $hash,
+            'payment_request' => $paymentRequest,
+            'amount_sats' => $amountSats,
+            'amount_msat' => $amountMsat,
+            'fee_limit_sats' => $feeLimit,
+            'fee_sats' => 0,
+            'total_debit_sats' => 0,
+            'status' => LightningPayment::STATUS_PENDING_2FA,
+            'expires_at' => now()->setTimestamp($createdAt + $expirySeconds),
+            'challenge_expires_at' => now()->addMinutes(5),
+            'metadata' => array_merge([
+                'source' => 'customer_wallet_send',
+                'lightning_network' => $lightningNetwork,
+            ], $sourceMetadata),
+        ]);
+
+        $this->activityLogger->log('lightning.wallet.payment_review_created', $user,
+            'A Lightning payment was prepared for authorization.', [
+                'reference' => $payment->reference,
+                'payment_hash' => $payment->payment_hash,
+                'amount_sats' => $amountSats,
+                'fee_limit_sats' => $feeLimit,
+                'network' => $network,
+            ]);
+
+        return $payment;
+    }
+
+    public function authorizeAndSend(User $user, int $paymentId, string $code, Request $request): LightningPayment
+    {
+        $this->assertNetworkReady();
+        $payment = DB::transaction(function () use ($user, $paymentId, $code, $request) {
+            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $record = LightningPayment::query()->where('user_id', $lockedUser->id)
+                ->whereKey($paymentId)->lockForUpdate()->firstOrFail();
+
+            if ($record->direction !== 'outgoing'
+                || $record->network !== (string) config('bitcoin.lightning.network')
+                || $record->status !== LightningPayment::STATUS_PENDING_2FA
+                || ! $record->challenge_expires_at || $record->challenge_expires_at->isPast()
+                || $record->expires_at?->isPast()) {
+                throw ValidationException::withMessages(['code' => 'This Lightning payment is no longer awaiting authorization.']);
+            }
+            if (! $lockedUser->hasTwoFactorEnabled() || ! $lockedUser->two_factor_secret) {
+                throw ValidationException::withMessages(['code' => 'Enable Google Authenticator before sending Lightning payments.']);
+            }
+
+            $timeStep = $this->twoFactor->verifyCodeAndGetTimeStep($lockedUser->two_factor_secret, trim($code));
+            if ($timeStep === null || ($lockedUser->two_factor_last_used_at_step !== null
+                && $timeStep <= (int) $lockedUser->two_factor_last_used_at_step)) {
+                throw ValidationException::withMessages(['code' => 'The authenticator code is invalid or has already been used.']);
+            }
+
+            $account = LedgerAccount::query()->where('user_id', $lockedUser->id)
+                ->where('wallet_id', $record->wallet_id)->where('network', $record->network)
+                ->where('asset', 'BTC')->where('account_type', 'liability')->where('status', 'active')
+                ->lockForUpdate()->first();
+            if (! $account) {
+                throw ValidationException::withMessages(['code' => 'Your BTC ledger account is not ready for Lightning payments.']);
+            }
+
+            $posted = $this->customerBalance->getPostedBalanceForAccount($account);
+            $reserved = (int) BitcoinPayout::query()->where('user_id', $lockedUser->id)->where('network', $record->network)->reservingBalance()->sum('total_debit_sats');
+            $reserved += (int) BtcMobileMoneyPayout::query()->where('user_id', $lockedUser->id)->where('network', $record->network)->reservingBalance()->sum('amount_sats');
+            $reserved += (int) LightningPayment::query()->where('user_id', $lockedUser->id)->where('network', $record->network)->whereKeyNot($record->id)->reservingBalance()->sum('total_debit_sats');
+            $required = (int) $record->amount_sats + (int) $record->fee_limit_sats;
+            if ($required > max(0, $posted - $reserved)) {
+                throw ValidationException::withMessages(['code' => 'Insufficient available BTC balance for this Lightning payment and its fee limit.']);
+            }
+
+            $lockedUser->forceFill(['two_factor_last_used_at_step' => $timeStep])->save();
+            $record->forceFill([
+                'status' => LightningPayment::STATUS_IN_FLIGHT,
+                'authorized_at' => now(),
+                'authorized_totp_time_step' => $timeStep,
+                'reserved_at' => now(),
+                'reservation_released_at' => null,
+                'total_debit_sats' => $required,
+            ])->save();
+
+            $this->activityLogger->log('lightning.wallet.payment_authorized', $lockedUser,
+                'A Lightning payment was authorized and its maximum debit reserved.', [
+                    'reference' => $record->reference,
+                    'amount_sats' => $record->amount_sats,
+                    'fee_limit_sats' => $record->fee_limit_sats,
+                    'reserved_sats' => $required,
+                    'network' => $record->network,
+                ], $request);
+
+            return $record->fresh();
+        }, 3);
+
+        try {
+            $result = $this->lnd->sendPayment(
+                $payment->payment_request,
+                (int) $payment->fee_limit_sats,
+                (int) config('bitcoin.lightning.payment_timeout_seconds', 60)
+            );
+            return $this->applyOutgoingUpdate($payment, $result, $user);
+        } catch (Throwable $exception) {
+            // The request may have reached LND. Never downgrade a confirmed success
+            // or a posted ledger journal because another reconciler may have won the race.
+            $latest = DB::transaction(function () use ($payment) {
+                $record = LightningPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+                if ($record->status === LightningPayment::STATUS_IN_FLIGHT && ! $record->ledger_posted_at) {
+                    $record->forceFill([
+                        'status' => LightningPayment::STATUS_UNKNOWN,
+                        'failure_reason' => 'Payment result is being reconciled with the Lightning node.',
+                    ])->save();
+                }
+                return $record->fresh();
+            }, 3);
+
+            if ($latest->ledger_posted_at || in_array($latest->status, [LightningPayment::STATUS_FAILED, LightningPayment::STATUS_EXPIRED], true)) {
+                report($exception);
+                return $latest;
+            }
+
+            $event = $latest->status === LightningPayment::STATUS_SUCCEEDED
+                ? 'lightning.wallet.ledger_posting_pending'
+                : 'lightning.wallet.payment_result_unknown';
+            $description = $latest->status === LightningPayment::STATUS_SUCCEEDED
+                ? 'LND confirmed the payment, but its ledger posting remains pending reconciliation.'
+                : 'The Lightning payment result is uncertain and remains reserved for reconciliation.';
+            $this->activityLogger->log($event, $user, $description, [
+                'reference' => $latest->reference,
+                'payment_hash' => $latest->payment_hash,
+                'exception_class' => get_class($exception),
+            ], $request);
+            report($exception);
+            return $latest;
+        }
+    }
+
+    /**
+     * Refresh one customer's incoming invoice against LND.
+     * Settlement is always verified and posted through the existing ledger service.
+     */
+    public function refreshIncomingInvoice(User $user, int $paymentId): LightningPayment
+    {
+        $payment = LightningPayment::query()
+            ->where('user_id', $user->id)
+            ->where('network', (string) config('bitcoin.lightning.network'))
+            ->where('direction', LightningPayment::DIRECTION_INCOMING)
+            ->whereKey($paymentId)
+            ->firstOrFail();
+
+        $invoice = $this->lnd->lookupInvoice($payment->payment_hash);
+
+        return $this->applyIncomingInvoiceUpdate($payment, $invoice);
+    }
+
+    /**
+     * Cancel an incoming invoice at LND. A settled invoice is never cancelled
+     * or downgraded, even if settlement races with the cancellation request.
+     */
+    public function cancelReceiveInvoice(User $user, int $paymentId, Request $request): LightningPayment
+    {
+        // Cancellation should remain available even if Bitcoin Core is temporarily
+        // unavailable. LndRestClient still enforces the enabled flag, loopback host,
+        // TLS certificate, and macaroon checks before contacting LND.
+        $payment = LightningPayment::query()
+            ->where('user_id', $user->id)
+            ->where('network', (string) config('bitcoin.lightning.network'))
+            ->where('direction', LightningPayment::DIRECTION_INCOMING)
+            ->whereKey($paymentId)
+            ->firstOrFail();
+
+        $invoice = $this->lnd->lookupInvoice($payment->payment_hash);
+        $payment = $this->applyIncomingInvoiceUpdate($payment, $invoice);
+
+        if ($payment->status === LightningPayment::STATUS_SUCCEEDED || $payment->ledger_posted_at) {
+            return $payment;
+        }
+
+        $state = strtoupper((string) ($invoice['state'] ?? ''));
+        if (in_array($state, ['CANCELED', 'EXPIRED'], true)) {
+            return $payment;
+        }
+        if ($state !== 'OPEN') {
+            throw ValidationException::withMessages([
+                'lightning' => 'This invoice is not open and cannot be cancelled.',
+            ]);
+        }
+
+        // Record intent before the remote call. If the process is interrupted
+        // after LND cancels the invoice, reconciliation can still label it correctly.
+        $metadata = (array) $payment->metadata;
+        $metadata['cancel_requested_at'] = now()->toIso8601String();
+        $metadata['cancelled_by_user_id'] = $user->id;
+        $payment->forceFill(['metadata' => $metadata])->save();
+
+        try {
+            $this->lnd->cancelInvoice($payment->payment_hash);
+        } catch (Throwable $exception) {
+            // LND rejects cancellation if settlement won the race. Always look up
+            // the invoice again before deciding what happened.
+            try {
+                $invoice = $this->lnd->lookupInvoice($payment->payment_hash);
+                $payment = $this->applyIncomingInvoiceUpdate($payment->fresh(), $invoice);
+
+                if (
+                    $payment->status === LightningPayment::STATUS_SUCCEEDED
+                    || $payment->ledger_posted_at
+                    || in_array(strtoupper((string) ($invoice['state'] ?? '')), ['CANCELED', 'EXPIRED'], true)
+                ) {
+                    return $payment;
+                }
+            } catch (Throwable $lookupException) {
+                report($lookupException);
+            }
+
+            $latest = $payment->fresh();
+            $metadata = (array) $latest->metadata;
+            unset($metadata['cancel_requested_at'], $metadata['cancelled_by_user_id']);
+            $latest->forceFill(['metadata' => $metadata])->save();
+
+            report($exception);
+            throw ValidationException::withMessages([
+                'lightning' => 'LND could not cancel this invoice. Refresh its status and try again.',
+            ]);
+        }
+
+        $invoice = $this->lnd->lookupInvoice($payment->payment_hash);
+        $payment = $this->applyIncomingInvoiceUpdate($payment->fresh(), $invoice);
+        $finalState = strtoupper((string) ($invoice['state'] ?? ''));
+
+        if (
+            $payment->status === LightningPayment::STATUS_SUCCEEDED
+            || $payment->ledger_posted_at
+        ) {
+            return $payment;
+        }
+
+        if (! in_array($finalState, ['CANCELED', 'EXPIRED'], true)) {
+            throw ValidationException::withMessages([
+                'lightning' => 'LND has not confirmed cancellation yet. Refresh the invoice status before retrying.',
+            ]);
+        }
+
+        if ($finalState === 'CANCELED') {
+            $this->activityLogger->log(
+                'lightning.wallet.invoice_cancelled',
+                $user,
+                'A Lightning receive invoice was cancelled.',
+                [
+                    'reference' => $payment->reference,
+                    'payment_hash' => $payment->payment_hash,
+                    'network' => $payment->network,
+                ],
+                $request
+            );
+        }
+
+        return $payment->fresh();
+    }
+
+    /**
+     * Apply an LND invoice state to the local record. The settled branch verifies
+     * hash and exact millisatoshi amount before crediting the customer ledger.
+     */
+    private function applyIncomingInvoiceUpdate(
+        LightningPayment $payment,
+        array $invoice
+        ): LightningPayment {
+        $state = strtoupper((string) ($invoice['state'] ?? ''));
+
+        if ($state === 'SETTLED') {
+            $paidMsat = isset($invoice['amt_paid_msat'])
+                ? (int) $invoice['amt_paid_msat']
+                : (isset($invoice['amt_paid_sat']) ? (int) $invoice['amt_paid_sat'] * 1000 : 0);
+            $invoiceHash = $this->decodeHash((string) ($invoice['r_hash'] ?? ''));
+            $invoiceValueMsat = (int) ($invoice['value_msat'] ?? $payment->amount_msat);
+
+            if (
+                $invoiceHash !== strtolower($payment->payment_hash)
+                || $invoiceValueMsat !== (int) $payment->amount_msat
+                || $paidMsat !== (int) $payment->amount_msat
+            ) {
+                $locked = DB::transaction(function () use ($payment) {
+                    $record = LightningPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+                    if (! $record->ledger_posted_at && $record->status !== LightningPayment::STATUS_SUCCEEDED) {
+                        $record->forceFill([
+                            'status' => LightningPayment::STATUS_UNKNOWN,
+                            'failure_reason' => 'Settled invoice amount or payment hash did not match the recorded invoice.',
+                        ])->save();
+                    }
+                    return $record->fresh();
+                }, 3);
+
+                $this->activityLogger->log(
+                    'lightning.wallet.deposit_review_required',
+                    $payment->user,
+                    'A settled Lightning invoice did not match its recorded payment details and was not credited.',
+                    [
+                        'reference' => $payment->reference,
+                        'payment_hash' => $payment->payment_hash,
+                        'expected_amount_msat' => $payment->amount_msat,
+                        'reported_amount_msat' => $paidMsat,
+                        'reported_payment_hash' => $invoiceHash,
+                        'network' => $payment->network,
+                    ]
+                );
+
+                return $locked;
+            }
+
+            $settleDate = (int) ($invoice['settle_date'] ?? 0);
+            $settledAt = $settleDate > 0 ? now()->setTimestamp($settleDate) : now();
+
+            $locked = DB::transaction(function () use ($payment, $settledAt) {
+                $record = LightningPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+
+                if (! $record->ledger_posted_at) {
+                    $record->forceFill([
+                        'status' => LightningPayment::STATUS_SUCCEEDED,
+                        'settled_at' => $record->settled_at ?? $settledAt,
+                        'failure_reason' => null,
+                    ])->save();
+                }
+
+                return $record->fresh();
+            }, 3);
+
+            if (! $locked->ledger_posted_at) {
+                $posted = $this->ledger->creditLightningWalletReceive($locked);
+                if ($posted) {
+                    $this->activityLogger->log(
+                        'lightning.wallet.deposit_settled',
+                        $locked->user,
+                        'A Lightning receive invoice settled and was credited to the BTC ledger.',
+                        [
+                            'reference' => $locked->reference,
+                            'payment_hash' => $locked->payment_hash,
+                            'amount_sats' => $locked->amount_sats,
+                            'network' => $locked->network,
+                        ]
+                    );
+                }
+            }
+
+            return $locked->fresh();
+        }
+
+        if (in_array($state, ['CANCELED', 'EXPIRED'], true)) {
+            return DB::transaction(function () use ($payment, $state) {
+                $record = LightningPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+
+                // Never replace a successful/posted deposit with a cancellation.
+                if ($record->status === LightningPayment::STATUS_SUCCEEDED || $record->ledger_posted_at) {
+                    return $record->fresh();
+                }
+
+                $metadata = (array) $record->metadata;
+                $wasUserCancelled = $state === 'CANCELED'
+                    && ! empty($metadata['cancel_requested_at']);
+
+                $record->forceFill([
+                    'status' => $wasUserCancelled
+                        ? LightningPayment::STATUS_CANCELLED
+                        : LightningPayment::STATUS_EXPIRED,
+                    'failure_reason' => null,
+                    'metadata' => $wasUserCancelled
+                        ? array_merge($metadata, ['cancelled_at' => now()->toIso8601String()])
+                        : $metadata,
+                ])->save();
+
+                return $record->fresh();
+            }, 3);
+        }
+
+        // LND can continue reporting OPEN after the locally recorded
+        // invoice expiry time has passed. Enforce local expiry as a fallback.
+        if (
+                $state === 'OPEN'
+                && $payment->expires_at !== null
+                && $payment->expires_at->lte(now())
+            ) {
+                $expiryResult = DB::transaction(function () use ($payment) {
+                    $record = LightningPayment::query()
+                        ->whereKey($payment->id)
+                        ->lockForUpdate()
+                        ->firstOrFail();
+
+                    // Never expire a settled or already credited deposit.
+                    if (
+                        $record->status === LightningPayment::STATUS_SUCCEEDED
+                        || $record->ledger_posted_at
+                        || $record->status === LightningPayment::STATUS_CANCELLED
+                    ) {
+                        return [
+                            'payment' => $record->fresh(),
+                            'changed' => false,
+                        ];
+                    }
+
+                    // Recheck expiry using the latest locked database record.
+                    if (
+                        $record->expires_at === null
+                        || $record->expires_at->gt(now())
+                    ) {
+                        return [
+                            'payment' => $record->fresh(),
+                            'changed' => false,
+                        ];
+                    }
+
+                    if ($record->status === LightningPayment::STATUS_EXPIRED) {
+                        return [
+                            'payment' => $record->fresh(),
+                            'changed' => false,
+                        ];
+                    }
+
+                    $record->forceFill([
+                        'status' => LightningPayment::STATUS_EXPIRED,
+                        'failure_reason' => 'Lightning invoice expired before payment was settled.',
+                    ])->save();
+
+                    return [
+                        'payment' => $record->fresh(),
+                        'changed' => true,
+                    ];
+                }, 3);
+
+                // Log the expiry only once, when the status actually changes.
+                if ($expiryResult['changed']) {
+                    $this->activityLogger->log(
+                        'lightning.wallet.deposit_expired',
+                        $expiryResult['payment']->user,
+                        'A Lightning receive invoice expired without being settled.',
+                        [
+                            'reference' => $expiryResult['payment']->reference,
+                            'payment_hash' => $expiryResult['payment']->payment_hash,
+                            'amount_sats' => $expiryResult['payment']->amount_sats,
+                            'network' => $expiryResult['payment']->network,
+                            'expires_at' => $expiryResult['payment']->expires_at,
+                        ]
+                    );
+                }
+
+                return $expiryResult['payment'];
+            }
+
+        return $payment->fresh();
+    }
+
+    /** Refresh one outgoing Lightning payment directly from LND. */
+    public function refreshOutgoingPayment(User $user, int $paymentId): LightningPayment
+    {
+        $this->assertNetworkReady();
+        $payment = LightningPayment::query()
+            ->where('user_id', $user->id)
+            ->where('network', (string) config('bitcoin.lightning.network'))
+            ->where('direction', LightningPayment::DIRECTION_OUTGOING)
+            ->whereKey($paymentId)
+            ->firstOrFail();
+
+        if (! in_array($payment->status, [
+            LightningPayment::STATUS_IN_FLIGHT,
+            LightningPayment::STATUS_UNKNOWN,
+            LightningPayment::STATUS_SUCCEEDED,
+        ], true)) {
+            return $payment;
+        }
+
+        $result = $this->lnd->trackPayment($payment->payment_hash);
+        return $this->applyOutgoingUpdate($payment, $result, $user);
+    }
+
+    public function reconcile(int $limit = 50): int
+    {
+        if (! config('bitcoin.lightning.enabled')) {
+            return 0;
+        }
+        $this->assertNetworkReady();
+        $network = (string) config('bitcoin.lightning.network');
+        $processed = LightningPayment::query()
+            ->where('network', $network)
+            ->where('direction', LightningPayment::DIRECTION_OUTGOING)
+            ->where('status', LightningPayment::STATUS_PENDING_2FA)
+            ->where(function ($query) {
+                $query->where('challenge_expires_at', '<=', now())
+                    ->orWhere('expires_at', '<=', now());
+            })
+            ->update(['status' => LightningPayment::STATUS_EXPIRED, 'updated_at' => now()]);
+
+        $incoming = LightningPayment::query()->where('network', $network)
+            ->where('direction', LightningPayment::DIRECTION_INCOMING)
+            ->whereIn('status', [
+                LightningPayment::STATUS_PENDING,
+                LightningPayment::STATUS_SUCCEEDED,
+                LightningPayment::STATUS_EXPIRED,
+                LightningPayment::STATUS_CANCELLED,
+            ])
+            ->whereNull('ledger_posted_at')->orderBy('id')->limit(max(1, min($limit, 250)))->get();
+
+        foreach ($incoming as $payment) {
+            try {
+                $invoice = $this->lnd->lookupInvoice($payment->payment_hash);
+                $beforeStatus = $payment->status;
+                $beforePostedAt = $payment->ledger_posted_at;
+                $updated = $this->applyIncomingInvoiceUpdate($payment, $invoice);
+
+                if ($updated->status !== $beforeStatus || $updated->ledger_posted_at !== $beforePostedAt) {
+                    $processed++;
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        $outgoing = LightningPayment::query()->where('network', $network)
+            ->where('direction', 'outgoing')
+            ->whereIn('status', [LightningPayment::STATUS_IN_FLIGHT, LightningPayment::STATUS_UNKNOWN, LightningPayment::STATUS_SUCCEEDED])
+            ->whereNull('ledger_posted_at')->orderBy('id')->limit(max(1, min($limit, 250)))->get();
+        foreach ($outgoing as $payment) {
+            try {
+                $result = $this->lnd->trackPayment($payment->payment_hash);
+                $this->applyOutgoingUpdate($payment, $result, $payment->user);
+                $processed++;
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return $processed;
+    }
+
+    private function applyOutgoingUpdate(LightningPayment $payment, array $result, ?User $user): LightningPayment
+    {
+        $state = strtoupper((string) ($result['status'] ?? ''));
+        $lockedPayment = DB::transaction(function () use ($payment, $result, $state) {
+            $record = LightningPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+
+            // Terminal states must never be overwritten by a stale in-flight update.
+            if (in_array($record->status, [LightningPayment::STATUS_FAILED, LightningPayment::STATUS_EXPIRED], true)) {
+                return $record;
+            }
+
+            $reportedHash = strtolower((string) ($result['payment_hash'] ?? ''));
+            if ($reportedHash === '' || $reportedHash !== strtolower($record->payment_hash)) {
+                if ($record->status !== LightningPayment::STATUS_SUCCEEDED) {
+                    $record->forceFill([
+                        'status' => LightningPayment::STATUS_UNKNOWN,
+                        'failure_reason' => 'LND returned a payment hash that does not match the authorized invoice.',
+                    ])->save();
+                }
+                return $record->fresh();
+            }
+
+            if ($record->status === LightningPayment::STATUS_SUCCEEDED) {
+                return $record;
+            }
+
+            if ($state === 'SUCCEEDED') {
+                if (! array_key_exists('value_sat', $result) || ! array_key_exists('fee_sat', $result)) {
+                    $record->forceFill([
+                        'status' => LightningPayment::STATUS_UNKNOWN,
+                        'failure_reason' => 'LND omitted the settled amount or actual fee. Manual reconciliation is required.',
+                    ])->save();
+                    return $record->fresh();
+                }
+
+                $paidSats = (int) $result['value_sat'];
+                $feeSats = (int) $result['fee_sat'];
+                if ($paidSats !== (int) $record->amount_sats || $feeSats < 0
+                    || $feeSats > (int) $record->fee_limit_sats
+                    || $paidSats > PHP_INT_MAX - $feeSats) {
+                    $record->forceFill([
+                        'status' => LightningPayment::STATUS_UNKNOWN,
+                        'failure_reason' => 'LND reported a successful payment with values outside the authorized limits. Manual reconciliation is required.',
+                    ])->save();
+                    return $record->fresh();
+                }
+
+                $record->forceFill([
+                    'status' => LightningPayment::STATUS_SUCCEEDED,
+                    'fee_sats' => $feeSats,
+                    'total_debit_sats' => $paidSats + $feeSats,
+                    'settled_at' => now(),
+                    'failure_reason' => null,
+                ])->save();
+                return $record->fresh();
+            }
+
+            if ($state === 'FAILED') {
+                $record->forceFill([
+                    'status' => LightningPayment::STATUS_FAILED,
+                    'reservation_released_at' => now(),
+                    'failure_reason' => 'LND reported that the Lightning payment failed.',
+                ])->save();
+                $failed = $record->fresh();
+                $this->developerWebhooks?->dispatchLightningPaymentFailed($failed);
+                return $failed;
+            }
+
+            if ($state === 'IN_FLIGHT' || $state === '') {
+                $record->forceFill(['status' => LightningPayment::STATUS_IN_FLIGHT])->save();
+            }
+
+            return $record->fresh();
+        }, 3);
+
+        // A process may have stopped after LND confirmed success but before the ledger
+        // journal was posted. Successful records remain reserved until this succeeds.
+        if ($lockedPayment->status === LightningPayment::STATUS_SUCCEEDED && ! $lockedPayment->ledger_posted_at) {
+            // If posting fails, keep status=succeeded and ledger_posted_at=null.
+            // reservingBalance() retains the reservation, and the reconciler retries
+            // only the ledger step after checking LND again.
+            $posted = $this->ledger->debitLightningWalletPayment($lockedPayment);
+            if ($posted) {
+                $this->activityLogger->log('lightning.wallet.payment_settled', $user,
+                    'An outgoing Lightning payment settled and was posted to the BTC ledger.', [
+                        'reference' => $lockedPayment->reference,
+                        'payment_hash' => $lockedPayment->payment_hash,
+                        'amount_sats' => $lockedPayment->amount_sats,
+                        'fee_sats' => $lockedPayment->fee_sats,
+                        'network' => $lockedPayment->network,
+                    ]);
+            }
+        } elseif ($lockedPayment->status === LightningPayment::STATUS_FAILED) {
+            $this->activityLogger->log('lightning.wallet.payment_failed', $user,
+                'An outgoing Lightning payment failed and its reservation was released.', [
+                    'reference' => $lockedPayment->reference,
+                    'payment_hash' => $lockedPayment->payment_hash,
+                    'network' => $lockedPayment->network,
+                ]);
+        }
+
+        return $lockedPayment->fresh();
+    }
+
+   
+
+private function assertNetworkReady(): void
+{
+    if (! config('bitcoin.lightning.enabled')) {
+        throw ValidationException::withMessages([
+            'lightning' => 'Lightning payments are currently disabled.',
+        ]);
+    }
+
+    $bitcoinNetwork = (string) config('bitcoin.network');
+    $configuredLndNetwork = (string) config('bitcoin.lightning.network');
+
+    if ($bitcoinNetwork === '' || $configuredLndNetwork === '') {
+        throw ValidationException::withMessages([
+            'lightning' => 'Bitcoin Core and LND network configurations must both be set.',
+        ]);
+    }
+
+    // Bitcoin Core and LND are validated independently.
+    // "main" is Bitcoin Core's canonical chain name.
+    $expectedBitcoinCoreChain = match ($bitcoinNetwork) {
+        'main', 'mainnet' => 'main',
+        'testnet3' => 'test',
+        'testnet4' => 'testnet4',
+        'regtest' => 'regtest',
+        default => null,
+    };
+
+    if ($expectedBitcoinCoreChain === null || ! config('bitcoin.enabled')) {
+        throw ValidationException::withMessages([
+            'lightning' => 'Bitcoin Core RPC must be enabled and AFRIK must use a supported network before Lightning operations can start.',
+        ]);
+    }
+
+    $bitcoinInfo = $this->bitcoinRpc->getBlockchainInfo();
+
+    if (
+        (string) ($bitcoinInfo['chain'] ?? '') !== $expectedBitcoinCoreChain
+        || (bool) ($bitcoinInfo['initialblockdownload'] ?? true)
+    ) {
+        throw ValidationException::withMessages([
+            'lightning' => 'The connected Bitcoin Core node is not fully synchronized on AFRIK configured network. No Lightning operation was started.',
+        ]);
+    }
+
+    $info = $this->lnd->getInfo();
+
+    $actualNetwork = (string) ($info['chains'][0]['network'] ?? '');
+
+    if (
+        $actualNetwork !== $configuredLndNetwork
+        || ! (bool) ($info['synced_to_chain'] ?? false)
+    ) {
+        throw ValidationException::withMessages([
+            'lightning' => 'The connected LND node is not fully synchronized on its configured Lightning network. No Lightning operation was started.',
+        ]);
+    }
+}
+
+
+
+    private function invoicePrefixForNetwork(string $network): ?string
+    {
+        return match ($network) {
+            'mainnet' => 'lnbc',
+            'testnet', 'testnet3', 'testnet4' => 'lntb',
+            'regtest' => 'lnbcrt',
+            default => null,
+        };
+    }
+
+    private function decodeHash(string $encoded): string
+    {
+        if (preg_match('/^[a-f0-9]{64}$/i', $encoded)) {
+            return strtolower($encoded);
+        }
+        $base64 = strtr($encoded, '-_', '+/');
+        $base64 .= str_repeat('=', (4 - strlen($base64) % 4) % 4);
+        $decoded = base64_decode($base64, true);
+        return is_string($decoded) && strlen($decoded) === 32 ? bin2hex($decoded) : '';
+    }
+}

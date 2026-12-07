@@ -1,0 +1,27 @@
+.env
+.env.*
+!.env.example
+/vendor
+/node_modules
+/public/build
+/public/hot
+/storage/*.key
+/storage/logs/*
+/storage/framework/cache/*
+/storage/framework/sessions/*
+/storage/framework/views/*
+/storage/framework/testing/*
+/bootstrap/cache/*.php
+!/bootstrap/cache/.gitignore
+.phpunit.cache
+.phpunit.result.cache
+.DS_Store
+
+# Runtime uploads and generated application files
+/storage/app/*
+!/storage/app/.gitignore
+/storage/logs/*
+!/storage/logs/.gitignore
+
+# Postman environment may contain local credentials
+/Afrik-Wallet-Core-Sandbox.postman_environment.json
