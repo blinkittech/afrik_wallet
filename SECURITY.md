@@ -4,7 +4,7 @@
 
 This project handles financial operations. Run it behind HTTPS, use private network connectivity for Bitcoin Core and LND, store credentials in a secrets manager or protected environment, and restrict database access.
 
-The sample environment disables Bitcoin payouts, broadcasts, Lightning, CamPay, and BTC-to-Mobile-Money operations by default.
+The sample environment disables Bitcoin payouts, broadcasts, Lightning, Payout Rails, and BTC-to-Momo(Fiat) operations by default.
 
 ## Reporting vulnerabilities
 
@@ -21,5 +21,5 @@ Never commit:
 - `.env` files or production environment values.
 - Bitcoin Core RPC credentials.
 - LND macaroons or TLS private keys.
-- CamPay credentials, tokens, or webhook secrets.
+- Local Payout credentials, tokens, or webhook secrets.
 - Customer personal data or unredacted production logs.
