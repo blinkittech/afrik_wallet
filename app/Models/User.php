@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Models\BtcMobileMoneyPayout;
+use App\Notifications\CustomerPasswordResetNotification;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -51,6 +52,16 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    public function sendEmailVerificationNotification(): void
+    {
+        $this->notify(new \App\Notifications\CustomerVerifyEmailNotification());
+    }
+
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        $this->notify(new CustomerPasswordResetNotification($token));
+    }
+
     public function isAdmin(): bool
     {
         return (bool) $this->is_admin;
@@ -69,6 +80,11 @@ class User extends Authenticatable implements MustVerifyEmail
     public function hasTwoFactorEnabled(): bool
     {
         return $this->two_factor_enabled_at !== null;
+    }
+
+    public function customerAccessTokens(): HasMany
+    {
+        return $this->hasMany(CustomerAccessToken::class, 'user_id', 'uuid');
     }
 
     public function wallets(): HasMany

@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\V1\DeveloperController;
+use App\Http\Controllers\Api\V1\CustomerAuthController;
+use App\Http\Controllers\Api\V1\CustomerWalletController;
 use App\Http\Controllers\Api\V1\TransactionsController;
 use App\Http\Controllers\Api\V1\WalletController;
 use App\Http\Controllers\CamPayBtcMobileMoneyWebhookController;
@@ -15,6 +17,55 @@ use App\Http\Controllers\Api\V1\DeveloperLightningController;
 use App\Http\Controllers\Api\V1\DeveloperMobileMoneyController;
 
 use Illuminate\Support\Facades\Route;
+
+
+/*
+|--------------------------------------------------------------------------
+| Customer authentication and wallet API
+|--------------------------------------------------------------------------
+| Customer bearer tokens authenticate the same users that own the existing
+| wallets and ledger accounts. Financial routes require verified email, a
+| completed profile and enabled Google Authenticator.
+*/
+
+Route::prefix('auth')->name('api.auth.')->group(function (): void {
+    Route::post('/register', [CustomerAuthController::class, 'register'])->middleware('throttle:5,1')->name('register');
+    Route::post('/login', [CustomerAuthController::class, 'login'])->middleware('throttle:10,1')->name('login');
+    Route::post('/two-factor/challenge', [CustomerAuthController::class, 'verifyTwoFactorChallenge'])->middleware('throttle:5,1')->name('two-factor.challenge');
+    Route::get('/email/verify/{id}/{hash}', [CustomerAuthController::class, 'verifyEmail'])->middleware(['signed', 'throttle:10,1'])->name('email.verify');
+    Route::post('/password/forgot', [CustomerAuthController::class, 'forgotPassword'])->middleware('throttle:5,1')->name('password.forgot');
+    Route::post('/password/reset', [CustomerAuthController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.reset');
+
+    Route::middleware('customer.token')->group(function (): void {
+        Route::get('/me', [CustomerAuthController::class, 'me'])->name('me');
+        Route::post('/logout', [CustomerAuthController::class, 'logout'])->name('logout');
+        Route::post('/email/resend', [CustomerAuthController::class, 'resendVerification'])->middleware('throttle:3,1')->name('email.resend');
+        Route::post('/profile', [CustomerAuthController::class, 'completeProfile'])->middleware('throttle:5,1')->name('profile.complete');
+        Route::put('/profile', [CustomerAuthController::class, 'updateProfile'])->middleware('throttle:10,1')->name('profile.update');
+        Route::put('/password', [CustomerAuthController::class, 'changePassword'])->middleware('throttle:5,1')->name('password.change');
+        Route::post('/two-factor/setup', [CustomerAuthController::class, 'setupTwoFactor'])->middleware('throttle:5,1')->name('two-factor.setup');
+        Route::post('/two-factor/confirm', [CustomerAuthController::class, 'confirmTwoFactor'])->middleware('throttle:5,1')->name('two-factor.confirm');
+        Route::get('/two-factor/recovery-codes', [CustomerAuthController::class, 'recoveryCodes'])->name('two-factor.recovery-codes');
+        Route::post('/two-factor/recovery-codes/regenerate', [CustomerAuthController::class, 'regenerateRecoveryCodes'])->middleware('throttle:5,1')->name('two-factor.recovery-codes.regenerate');
+        Route::post('/two-factor/disable', [CustomerAuthController::class, 'disableTwoFactor'])->middleware('throttle:5,1')->name('two-factor.disable');
+
+    });
+});
+
+Route::middleware(['customer.token', 'customer.ready'])
+    ->prefix('customer')
+    ->name('api.customer.')
+    ->group(function (): void {
+        Route::get('/wallet', [CustomerWalletController::class, 'show'])->name('wallet.show');
+        Route::get('/wallet/balance', [CustomerWalletController::class, 'balance'])->name('wallet.balance');
+        Route::post('/wallet/address', [CustomerWalletController::class, 'receiveAddress'])->middleware('throttle:5,1')->name('wallet.address');
+        Route::get('/transactions', [CustomerWalletController::class, 'transactions'])->name('transactions.index');
+        Route::get('/deposits', [CustomerWalletController::class, 'deposits'])->name('deposits.index');
+        Route::get('/deposits/{deposit}', [CustomerWalletController::class, 'showDeposit'])->whereNumber('deposit')->name('deposits.show');
+        Route::get('/transactions/{type}/{reference}', [CustomerWalletController::class, 'showTransaction'])
+            ->whereIn('type', ['deposit', 'withdrawal', 'mobile_money', 'lightning_receive', 'lightning_send'])
+            ->name('transactions.show');
+    });
 
 /*
 |--------------------------------------------------------------------------
