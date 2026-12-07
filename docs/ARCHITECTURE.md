@@ -44,7 +44,7 @@ Its responsibilities include balance authority, reservation and release, double-
 3. The Core Engine validates the request and creates or retrieves the operation using its idempotency reference where required.
 4. Financial controls verify the account, network, available balance, limits, authorization, and policy requirements.
 5. Funds are reserved before an irreversible external action where the workflow requires it.
-6. The relevant adapter communicates with Bitcoin Core, LND, or CamPay.
+6. The relevant adapter communicates with Bitcoin Core, LND, or Cameroon Mobile Payout.
 7. The result is verified against the expected transaction, invoice, payment hash, amount, or provider reference.
 8. The ledger posts the financial result, or the reservation remains in place pending reconciliation.
 9. Background reconciliation refreshes uncertain or asynchronous outcomes and completes only verified transitions.
@@ -68,7 +68,7 @@ Its responsibilities include balance authority, reservation and release, double-
 | PostgreSQL | Persistent accounts, wallets, transactions, ledger and API records |
 | Bitcoin Core | On-chain wallet, address, transaction and broadcast RPC |
 | LND | Lightning invoice and payment operations |
-| CamPay | Cameroon Mobile Money payout integration |
+| Cameroon Momo | Cameroon Mobile Money payout integration | MYN |ORANGE
 | Laravel queue | Asynchronous jobs and webhook delivery |
 | Laravel scheduler | Deposit scanning and reconciliation cycles |
 
