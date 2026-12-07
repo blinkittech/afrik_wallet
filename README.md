@@ -1,178 +1,162 @@
-# Afrik Wallet Core
+# Afrik
 
-**Bitcoin wallet, Lightning, ledger, and payment-processing
-infrastructure with a scoped Developer API.**
+**An African-native custodial Bitcoin wallet and payment platform.**
 
-Afrik Wallet Core is an independent backend service for managing Bitcoin
-wallets and payment flows, processing Lightning payments, coordinating
-Mobile Money operations, maintaining a double-entry financial ledger,
-and exposing controlled capabilities through a versioned Developer API.
+Afrik is an open-source, African-native custodial Bitcoin wallet and payment platform built to make Bitcoin practical for everyday use across Africa.
 
-It is designed to run as a standalone service. Integrating applications
-and developer clients communicate with it through its API and configured
-provider integrations.
+Supporting Bitcoin Layer 1 and the Lightning Network, Afrik enables individuals and businesses to hold, receive, send, and spend Bitcoin through a unified wallet experience. Its financial infrastructure manages wallet balances, deposits, withdrawals, payments, and transaction accounting, while connecting Bitcoin to local payment systems such as Mobile Money.
 
-> **Operational warning:** Start with an isolated development
-> environment and Bitcoin `testnet4`. Do not enable mainnet broadcasts,
-> live payouts, or live Mobile Money operations until deployment,
-> compliance, security, ledger, reconciliation, and provider controls
-> have been reviewed and approved.
+Starting in Cameroon, Afrik is building toward a more connected African financial ecosystem where people and businesses can move between Bitcoin and local currencies with greater accessibility and simplicity.
 
-## Capabilities
+Afrik also provides a scoped Developer API so applications and businesses can integrate wallet and payment capabilities into their own services.
 
-### Bitcoin
+> **Product and custody note:** Afrik is designed around a custodial wallet model. Customer-facing balances are maintained by Afrik's financial ledger and are not necessarily equivalent to individual on-chain UTXOs. Production custody requires documented key-management, access-control, backup, recovery, monitoring, and incident-response procedures. Do not interpret this repository's existence as proof that a production custody operation has completed those reviews.
 
--   Bitcoin Core authenticated JSON-RPC integration.
--   Wallet and address services.
--   Deposit address generation, scanning, and confirmation refresh.
--   On-chain transaction tracking.
--   Bitcoin withdrawal preparation, authorization, execution, and
-    reconciliation.
+> **Operational warning:** Start with an isolated development environment and Bitcoin `testnet4`. Keep Bitcoin broadcasts, Lightning payments, and Mobile Money payouts disabled until the deployment, custody, compliance, security, ledger, reconciliation, and provider controls have been reviewed and approved.
 
-### Lightning
+## What Afrik does
 
--   LND REST integration.
--   Incoming invoice workflows.
--   Outgoing Lightning payment workflows.
--   Payment status tracking and reconciliation.
+### Custodial Bitcoin wallets
 
-### Mobile Money
+- Provides wallet and address services through the Bitcoin Core integration.
+- Generates deposit addresses and scans for incoming Bitcoin transactions.
+- Tracks on-chain transactions and confirmation progress.
+- Maintains customer financial balances through the internal ledger.
+- Supports controlled Bitcoin withdrawal workflows.
+- Separates customer ledger balances from the platform's underlying on-chain wallet balances.
 
--   Cameroon BTC-to-XAF Mobile Money flow through the Cameroon MOMO providers
-    adapter.
--   Quote, funding, payout, webhook, and settlement workflows
-    implemented for that corridor.
--   This does not imply that other African corridors are implemented or
-    live.
+### Bitcoin Layer 1
 
-### Ledger and financial controls
+- Authenticated Bitcoin Core JSON-RPC integration.
+- Wallet and address operations.
+- Deposit scanning and confirmation refresh.
+- On-chain transaction tracking.
+- Withdrawal preparation, authorization, execution, and reconciliation.
 
--   Double-entry ledger accounts, transactions, and entries.
--   Balance calculation from posted ledger entries.
--   Available, reserved, and pending balance calculations.
--   Funds reservation and release for supported payout workflows.
--   Idempotency and duplicate-operation protection.
--   Transaction authorization and policy checks.
--   Provider-result verification and settlement.
--   Reconciliation of Bitcoin, Lightning, and Mobile Money operations.
--   Activity logging and financial event notifications.
+### Lightning Network
 
-Unknown or ambiguous provider outcomes must remain unresolved for
-reconciliation. Do not blindly retry, refund, or release funds when a
-provider outcome is uncertain. An HTTP success response is not proof of
-financial settlement.
+- LND REST integration.
+- Incoming invoice workflows.
+- Outgoing Lightning payment workflows.
+- Payment status tracking and reconciliation.
 
-### Developer API
+### Local payment connectivity
 
-The versioned Developer API is under `/api/v1` and includes: - API-key
-authentication, scope enforcement, per-key rate limiting, and request
-logging. - Wallet, balance, address, transaction, and deposit
-operations. - Developer payment requests. - Bitcoin payout endpoints
-with separate authorization. - Lightning invoice and payment
-endpoints. - Cameroon BTC-to-XAF Mobile Money endpoints. - MOMO
-webhook endpoint at `/api/webhooks/momo/btc-mobile-money`.
+- Implemented Cameroon BTC-to-XAF Mobile Money corridor through the configured MOMO provider adapter.
+- Quote, funding, payout, webhook, and settlement workflows for that corridor.
+- The current implementation does not imply that other African countries or Mobile Money providers are already supported or live.
 
-The Developer API is not customer login authentication. This service
-does not provide general customer registration, login, email
-verification, profile completion, or 2FA setup HTTP endpoints.
-Integrating applications must provide their own customer-facing identity
-layer.
+### Financial ledger and controls
 
-## Architecture
+- Double-entry ledger accounts, transactions, and entries.
+- Balance calculation from posted ledger entries.
+- Available, reserved, and pending balance calculations.
+- Funds reservation and release for supported payout workflows.
+- Idempotency and duplicate-operation protection.
+- Transaction authorization and policy checks.
+- Provider-result verification and settlement.
+- Reconciliation of Bitcoin, Lightning, and Mobile Money operations.
+- Activity logging and financial event notifications.
 
-``` text
-Developer clients / integrating applications
-                    |
-                    v
-                Laravel API
-                    |
-       API keys, scopes, rate limits,
-             request logging
-                    |
-                    v
-               Core services
-        +-----------+------------+
-        |           |            |
-     Bitcoin     Lightning   Mobile Money
-        |           |            |
-        +-----------+------------+
-                    |
-                    v
-        Financial controls and ledger
-        +-----------+------------+
-        |           |            |
-     Balances   Reservations  Idempotency
-        |           |            |
-        +-----------+------------+
-                    |
-                    v
-                PostgreSQL
-                    |
-                    v
-       Audit, events and reconciliation
+Unknown or ambiguous provider outcomes must remain unresolved for reconciliation. Do not blindly retry, refund, or release funds when a provider outcome is uncertain. An HTTP success response is not proof of financial settlement.
+
+## How Afrik works
+
+Afrik separates the customer wallet experience from the underlying payment rails and financial controls.
+
+1. A customer uses an Afrik wallet account through an integrating application or supported client.
+2. Afrik maintains the customer's internal wallet balance and transaction records.
+3. When Bitcoin is received, the platform detects and tracks the on-chain transaction and applies the relevant ledger treatment according to the confirmation and posting rules.
+4. When a customer initiates a payment, Afrik validates the request, authorization, available balance, policy limits, and idempotency requirements.
+5. The relevant payment rail processes the operation, such as Bitcoin Layer 1, Lightning, or the implemented Mobile Money corridor.
+6. Afrik verifies the outcome, posts the appropriate ledger entries, updates the transaction state, and reconciles provider records.
+
+This is a high-level product flow. Consult the implementation and tests for the exact lifecycle and state transitions of each operation.
+
+## Balance terminology
+
+A custodial wallet must distinguish the customer's account balance from the assets held by the platform.
+
+- **Ledger balance:** The customer's balance calculated from posted ledger entries.
+- **Available balance:** Funds currently eligible for a new operation.
+- **Reserved balance:** Funds committed to an operation that has not completed.
+- **Pending balance:** Funds awaiting the required confirmation, provider result, or settlement condition.
+- **On-chain wallet balance:** Bitcoin reported by the underlying Bitcoin wallet infrastructure. It is a platform-level wallet measure and is not automatically identical to the sum of customer available balances.
+
+Never manually edit balances to resolve a discrepancy. Investigate the underlying transactions and ledger entries, then use the approved correction and reconciliation process.
+
+## Developer API
+
+The versioned Developer API is under `/api/v1`. It provides scoped access to supported wallet, balance, address, transaction, deposit, payment request, Bitcoin payout, Lightning, and Cameroon BTC-to-XAF Mobile Money operations.
+
+The Developer API is an integration interface. It is not a general customer registration or login API. The current repository does not provide general customer registration, login, email verification, profile completion, or 2FA setup HTTP endpoints. The customer-facing identity and application experience must be provided by the Afrik application layer or an integrating application.
+
+Developer access is separate from customer identity and from live financial approval. Live API access must remain pending until compliance has been reviewed and an administrator has explicitly approved it.
+
+## Architecture at a glance
+
+```text
+Customers and integrating applications
+                 |
+                 v
+       Afrik wallet application layer
+                 |
+                 v
+           Afrik Laravel API
+                 |
+       Identity / API authorization
+       scopes / limits / audit logs
+                 |
+                 v
+          Wallet and payment core
+       +-----------+------------+
+       |           |            |
+    Bitcoin     Lightning   Mobile Money
+    Layer 1      Network     Cameroon rail
+       |           |            |
+       +-----------+------------+
+                 |
+                 v
+       Financial controls and ledger
+       balances / reservations /
+       idempotency / settlement
+                 |
+                 v
+              PostgreSQL
+                 |
+                 v
+       Audit / events / reconciliation
 ```
 
 See [Architecture](docs/ARCHITECTURE.md).
 
-## Technology and requirements
+## Technology
 
--   PHP `^8.3`
--   Laravel `^13.17`
--   PostgreSQL
--   Bitcoin Core JSON-RPC for Bitcoin operations
--   LND REST API for Lightning operations
--   MOMO credentials for the implemented Cameroon Mobile Money
-    integration
--   Queue worker and Laravel scheduler for background operations
--   Composer and the PHP extensions required by the installed
-    dependencies
+The current project documentation identifies:
 
-Check `composer.json` and `.env.example` in the checked-out release for
-authoritative requirements and environment variable names.
+- PHP `^8.3`
+- Laravel `^13.17`
+- PostgreSQL
+- Bitcoin Core authenticated JSON-RPC
+- LND REST API
+- MOMO provider integration for the implemented Cameroon corridor
+- Laravel queues and scheduler for background operations
+
+Check `composer.json`, `.env.example`, and the checked-out source for authoritative version and configuration requirements.
 
 ## Quick start
 
-``` bash
-git clone YOUR_REPOSITORY_URL afrik-wallet-core
-cd afrik-wallet-core
+```bash
+git clone YOUR_REPOSITORY_URL afrik
+cd afrik
 composer install
 cp .env.example .env
 php artisan key:generate
 ```
 
-Create a dedicated PostgreSQL database and configure `.env`. Example
-local settings:
+Create a dedicated PostgreSQL database and configure `.env` using the exact variable names in the repository. Keep provider integrations and financial execution disabled during initial setup.
 
-``` dotenv
-APP_NAME="Afrik Wallet Core"
-APP_ENV=local
-APP_DEBUG=true
-APP_URL=http://127.0.0.1:8000
-
-DB_CONNECTION=pgsql
-DB_HOST=127.0.0.1
-DB_PORT=5432
-DB_DATABASE=afrik_wallet_core
-DB_USERNAME=afrik_app
-DB_PASSWORD=CHANGE_THIS_LOCALLY
-
-BITCOIN_NETWORK=testnet4
-BITCOIN_RPC_ENABLED=false
-BITCOIN_PAYOUTS_ENABLED=false
-BITCOIN_PAYOUTS_BROADCAST_ENABLED=false
-BITCOIN_PAYOUTS_EXECUTION_HOLD=true
-LND_ENABLED=false
-MOMO_PAYOUTS_ENABLED=false
-BTC_MOBILE_MONEY_ENABLED=false
-```
-
-This is an abbreviated example, not a replacement for `.env.example`.
-Preserve other required settings and use the exact variable names in the
-repository.
-
-Run migrations and inspect the application:
-
-``` bash
+```bash
 php artisan config:clear
 php artisan migrate
 php artisan about
@@ -182,150 +166,80 @@ php artisan schedule:list
 
 Start the local API:
 
-``` bash
+```bash
 php artisan serve --host=127.0.0.1 --port=8000
 ```
 
-Check health:
+Check Laravel's health endpoint:
 
-``` bash
+```bash
 curl -i http://127.0.0.1:8000/up
 ```
 
-The health endpoint confirms Laravel responds. It does not prove Bitcoin
-Core, LND, MOMO, queues, or settlement are healthy.
+This confirms that Laravel responds. It does not prove that PostgreSQL, Bitcoin Core, LND, MOMO, queues, or settlement are healthy.
 
-Full instructions: [Local development](docs/LOCAL_DEVELOPMENT.md).
-
-## Running background processes
-
-Use separate terminals locally:
-
-``` bash
-php artisan queue:work
-```
-
-``` bash
-php artisan schedule:work
-```
-
-Inspect scheduled jobs before running workers:
-
-``` bash
-php artisan schedule:list
-```
-
-Only run workers needed for the feature under test. Keep financial
-execution disabled during initial setup.
+See [Local development](docs/LOCAL_DEVELOPMENT.md).
 
 ## Developer API keys
 
-An eligible existing user must have verified email, completed profile,
-enabled 2FA, and active Developer Mode.
+An eligible existing user must satisfy the account requirements enforced by the application, including verified email, completed profile, enabled 2FA, and active Developer Mode.
 
 Activate sandbox Developer Mode:
 
-``` bash
+```bash
 php artisan afrik:developer:activate USER_ID
 ```
 
 Create a least-privilege sandbox key:
 
-``` bash
+```bash
 php artisan afrik:developer-key:create USER_ID "Local integration" wallet:read transactions:read deposits:read --expires=90
 ```
 
 Revoke a key:
 
-``` bash
+```bash
 php artisan afrik:developer-key:revoke API_KEY_ID
 ```
 
-The secret is displayed once. Only a hash is stored. Save the secret
-directly in a password manager or secure local environment. Never paste
-it into chat, commit it, or embed it in frontend/mobile code.
+The key secret is displayed once. Store it in a password manager or secure local secret store. Never commit it, paste it into chat, or embed it in frontend/mobile code.
 
-See [Developer API access](docs/DEVELOPER_API.md) for account
-prerequisites, scope reference, terminal authentication, Postman,
-rotation, and revocation.
+See [Developer API](docs/DEVELOPER_API.md).
 
 ## Testing
 
-Automated tests use a dedicated test database. The supplied
-configuration expects PostgreSQL database `afrik_test` by default.
-Confirm `phpunit.xml` and the test environment, then run:
+Automated tests must use a dedicated test database. The supplied project configuration has been described as expecting PostgreSQL database `afrik_test`; verify `phpunit.xml` and the test environment before running tests.
 
-``` bash
+```bash
 php artisan test
 ```
 
-Never point automated tests at production or a database containing real
-customer funds.
+Never point tests at production or a database containing real customer funds. See [API testing](docs/API_TESTING.md) and [PostgreSQL](docs/POSTGRESQL.md).
 
-See [API testing](docs/API_TESTING.md) for HTTP acceptance testing.
+## Production
 
-## Production deployment
+Production requires more than a running Laravel process. It requires reviewed custody operations, key-management controls, access restrictions, TLS, database protection, backups, queue supervision, scheduler configuration, monitoring, incident response, reconciliation, compliance review, and approved financial execution settings.
 
-A production installation requires Nginx or an equivalent web server,
-PHP-FPM, TLS, PostgreSQL, queue supervision, scheduler configuration,
-backups, monitoring, secrets management, and a reviewed
-financial-control configuration.
-
-Follow [Production deployment](docs/DEPLOYMENT.md) and [Operations
-checklist](docs/OPERATIONS_CHECKLIST.md).
-
-## Financial safety
-
-The sample environment deliberately disables financial execution:
-
-``` dotenv
-BITCOIN_PAYOUTS_ENABLED=false
-BITCOIN_PAYOUTS_BROADCAST_ENABLED=false
-BITCOIN_PAYOUTS_EXECUTION_HOLD=true
-LND_ENABLED=false
-MOMO_PAYOUTS_ENABLED=false
-BTC_MOBILE_MONEY_ENABLED=false
-```
-
-Never commit `.env`, API secrets, RPC credentials, macaroons, TLS
-private keys, or provider credentials. Never retry an uncertain
-financial operation with a new idempotency key. Do not release
-reservations or issue refunds solely because a provider request timed
-out.
+Follow [Deployment](docs/DEPLOYMENT.md) and [Operations checklist](docs/OPERATIONS_CHECKLIST.md).
 
 ## Documentation
 
-  ------------------------------------------------------------------------------
-  Guide                                      Contents
-  ------------------------------------------ -----------------------------------
-  [Local                                     Install, configure, migrate, start,
-  development](docs/LOCAL_DEVELOPMENT.md)    troubleshoot
-
-  [PostgreSQL](docs/POSTGRESQL.md)           Application and isolated test
-                                             databases
-
-  [Architecture](docs/ARCHITECTURE.md)       Services, ledger, financial
-                                             lifecycle
-
-  [Developer API](docs/DEVELOPER_API.md)     Provisioning, API keys, terminal
-                                             authentication
-
-  [API testing](docs/API_TESTING.md)         Postman, curl, acceptance-test
-                                             sequence
-
-  [Deployment](docs/DEPLOYMENT.md)           Linux, Nginx, PHP-FPM, queues,
-                                             scheduler, backups
-
-  [Operations                                Release and live-readiness
-  checklist](docs/OPERATIONS_CHECKLIST.md)   checklist
-  ------------------------------------------------------------------------------
+| Guide | Purpose |
+|---|---|
+| [Local development](docs/LOCAL_DEVELOPMENT.md) | Install, configure, migrate, run, and troubleshoot |
+| [PostgreSQL](docs/POSTGRESQL.md) | Application and isolated test databases |
+| [Architecture](docs/ARCHITECTURE.md) | Custodial wallet model, services, ledger, and payment lifecycle |
+| [Developer API](docs/DEVELOPER_API.md) | API access, keys, scopes, terminal authentication |
+| [API testing](docs/API_TESTING.md) | Postman, curl, and safe acceptance testing |
+| [Deployment](docs/DEPLOYMENT.md) | Linux, web server, PHP-FPM, queues, scheduler, backups |
+| [Operations checklist](docs/OPERATIONS_CHECKLIST.md) | Custody, security, financial, and release controls |
 
 ## Repository layout
 
-``` text
+```text
 app/
   Console/Commands/       Scanning, execution, reconciliation and recovery
-  Http/Controllers/Api/   Developer API controllers
+  Http/Controllers/Api/   API controllers
   Http/Middleware/        API authentication, scopes, logging and IP controls
   Jobs/                   Queued financial and webhook jobs
   Models/                 Wallet, transaction, ledger and developer models
@@ -336,24 +250,18 @@ app/
     Ledger/               Double-entry ledger
     Lightning/            LND and Lightning payment workflows
     Providers/             Payment provider contracts and adapters
-    Security/             2FA and security services
+    Security/             Security services
 database/migrations/       Database schema
-routes/api.php             Developer API and provider webhook routes
+routes/api.php             API and provider webhook routes
 routes/console.php         Scheduled financial operations
 tests/                     Automated tests
 docs/                      Setup, architecture, API and deployment guides
 ```
 
-## License
+## Open-source licensing
 
-Licensed under the [Apache License, Version 2.0](LICENSE). Third-party
-packages, provider APIs, Bitcoin Core, and LND remain subject to their
-respective licenses and terms.
+This project is described as open source. Confirm that the repository contains the intended `LICENSE` file and that its terms match the project's distribution and contribution model before publishing or claiming a specific license. Third-party packages, provider APIs, Bitcoin Core, and LND remain subject to their own licenses and terms.
 
 ## Contributing
 
-Changes to ledger posting, reservations, idempotency, provider
-callbacks, payout authorization, or reconciliation must include tests
-for success, failure, duplicate requests, concurrency, and uncertain
-outcomes. Do not submit credentials, customer data, or sensitive
-production logs.
+Changes to wallet accounting, ledger posting, reservations, idempotency, provider callbacks, withdrawal authorization, or reconciliation must include tests for success, failure, duplicate requests, concurrency, and uncertain outcomes. Do not submit credentials, customer data, private keys, or sensitive production logs.
