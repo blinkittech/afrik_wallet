@@ -25,3 +25,4 @@
 
 # Postman environment may contain local credentials
 /Afrik-Wallet-Core-Sandbox.postman_environment.json
+/Afrik-Wallet-Core-Production.postman_environment.json

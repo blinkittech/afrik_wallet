@@ -1,25 +1,342 @@
 # Security Policy
 
-## Supported deployment posture
+## 1. Security Commitment
 
-This project handles financial operations. Run it behind HTTPS, use private network connectivity for Bitcoin Core and LND, store credentials in a secrets manager or protected environment, and restrict database access.
+AFRIK Wallet Core is custodial financial infrastructure designed to manage Bitcoin wallets, customer balances, deposits, withdrawals, Lightning transactions, payment requests, and supported fiat payout operations.
 
-The sample environment disables Bitcoin payouts, broadcasts, Lightning, Payout Rails, and BTC-to-Momo(Fiat) operations by default.
+Because the platform operates within a custodial environment, security is fundamental to its architecture and operational procedures.
 
-## Reporting vulnerabilities
+The project follows a security-first approach built around:
 
-Do not publish exploitable vulnerabilities, credentials, provider tokens, macaroons, private keys, or customer information in public issues. Contact the maintainers privately with a minimal reproduction and impact description.
+- Protection of customer funds and financial data.
+- Strict authentication and authorization.
+- Controlled access to wallet and payment operations.
+- Ledger integrity and financial transaction consistency.
+- Cryptographic protection of credentials and sensitive information.
+- Transaction authorization and execution controls.
+- Independent verification of external payment outcomes.
+- Comprehensive auditability and operational accountability.
 
-## Financial safety
+Security controls must not be weakened to simplify integrations, bypass operational restrictions, or accelerate transaction processing.
 
-Do not bypass idempotency, ledger checks, reservation controls, two-factor authorization, provider verification, or reconciliation safeguards. An unknown external outcome must remain pending until it can be authoritatively reconciled.
+## 2. Supported Security Architecture
 
-## Secrets
+Deployments must maintain appropriate separation between the application, financial infrastructure, and external service providers.
 
-Never commit:
+### Application security
 
-- `.env` files or production environment values.
-- Bitcoin Core RPC credentials.
-- LND macaroons or TLS private keys.
-- Local Payout credentials, tokens, or webhook secrets.
-- Customer personal data or unredacted production logs.
+Production deployments should:
+
+- Serve all application traffic over HTTPS.
+- Enforce authenticated access to protected endpoints.
+- Apply API-key authentication and permission-based scope enforcement.
+- Restrict privileged operations to authorized users and approved workflows.
+- Validate all incoming requests and reject unauthorized or malformed operations.
+- Apply rate limiting and appropriate abuse protection.
+- Maintain secure session, authentication, and authorization controls.
+- Keep application dependencies and runtime components updated.
+
+### Infrastructure security
+
+Production infrastructure should:
+
+- Restrict Bitcoin Core and Lightning Network Daemon connectivity to private, trusted network paths.
+- Prevent public exposure of Bitcoin RPC and Lightning administrative interfaces.
+- Restrict database connectivity to authorized application and administrative services.
+- Apply least-privilege access to servers, processes, service accounts, and deployment credentials.
+- Protect application configuration and secrets from unauthorized access.
+- Maintain appropriate system monitoring, backups, and recovery procedures.
+
+Bitcoin Core, Lightning infrastructure, database services, and external payment providers must be treated as sensitive financial infrastructure.
+
+## 3. Custodial Wallet and Fund Protection
+
+Customer funds must be managed through the application's established wallet, ledger, authorization, and transaction-processing controls.
+
+The following safeguards are mandatory:
+
+- Customer balances must be derived from authoritative ledger records.
+- Financial transactions must preserve double-entry accounting principles.
+- Ledger entries must not be silently modified or deleted to correct financial discrepancies.
+- Wallet operations must be associated with the appropriate customer and network.
+- Deposit addresses must be verified against the configured Bitcoin wallet before being accepted.
+- Network mismatches must prevent wallet and transaction operations.
+- Available balances must account for existing reservations and pending financial obligations.
+- Withdrawal and payout operations must enforce the required authorization and balance controls.
+- Transaction execution must not bypass established validation and approval procedures.
+
+Any financial adjustment, correction, reversal, or reconciliation must be traceable and supported by an auditable record.
+
+## 4. Transaction Authorization and Execution
+
+Financial operations must follow their designated authorization and execution workflows.
+
+Depending on the operation, these controls include:
+
+- Authentication of the requesting account or API credential.
+- Verification of the required API permissions.
+- Account and operational eligibility checks.
+- Balance and reservation validation.
+- Two-factor authorization where required.
+- Transaction-specific authorization.
+- Provider response verification.
+- Idempotency enforcement.
+- Final transaction state validation.
+
+API authentication alone must not be treated as sufficient authorization to execute every financial operation.
+
+Privileged operations must not be made available merely because an authenticated API key exists.
+
+### Withdrawal and payout safeguards
+
+Bitcoin withdrawals, Lightning payments, and fiat payout operations must respect their respective execution controls.
+
+In particular:
+
+- Payout initiation and payout execution must remain separate where the workflow requires it.
+- Funds must be reserved and released according to the transaction lifecycle.
+- Duplicate execution must be prevented through idempotency controls.
+- Failed or rejected operations must follow the appropriate reservation release or reversal procedure.
+- Operations with uncertain external outcomes must not be automatically treated as successful or failed.
+
+## 5. Ledger Integrity and Reconciliation
+
+The ledger is a critical financial record and must remain consistent with the application's transaction state.
+
+The following principles apply:
+
+1. Posted financial entries must be immutable through ordinary application workflows.
+2. Financial transactions must be atomic where multiple ledger records are required.
+3. Reservation, settlement, release, and reversal operations must be traceable.
+4. Duplicate financial processing must be prevented.
+5. Ledger balances must be reconciled against relevant wallet and provider records.
+6. Discrepancies must be investigated before corrective financial actions are performed.
+
+### Uncertain external outcomes
+
+An external provider may accept a request without returning a definitive response to the application.
+
+Examples include:
+
+- Bitcoin transaction broadcast timeouts.
+- Lightning payment response interruptions.
+- Mobile Money provider timeouts.
+- Webhook delivery failures.
+- Delayed or conflicting provider status updates.
+
+In these situations, the transaction must remain in an appropriate pending, processing, or reconciliation-required state until its outcome can be authoritatively established.
+
+The application must not assume that a timeout means a transaction failed.
+
+Likewise, it must not assume that an accepted request means a transaction has settled.
+
+Automatic retries must respect idempotency and the provider's transaction semantics.
+
+## 6. Bitcoin and Lightning Network Security
+
+Bitcoin Core and Lightning Network Daemon credentials grant access to sensitive financial operations and must be protected accordingly.
+
+### Bitcoin Core
+
+- RPC authentication must be enabled.
+- RPC access must be restricted to trusted application infrastructure.
+- Wallet-scoped operations must use the intended wallet context.
+- Network verification must be performed before network-sensitive operations.
+- Deposit address generation must verify address ownership.
+- Private wallet credentials and RPC authentication details must never be exposed through application responses or logs.
+
+### Lightning Network
+
+- LND macaroons must be protected and granted only the permissions required by their intended operations.
+- LND TLS credentials and private keys must remain confidential.
+- Lightning operations must verify the configured network compatibility.
+- Invoice creation, payment authorization, and payment execution must follow their designated workflows.
+- Payment status must be established through authoritative Lightning payment records.
+- Replayed, duplicated, or unauthorized payment operations must be rejected.
+
+Bitcoin and Lightning network mismatches must fail safely.
+
+## 7. API Keys, Authentication, and Access Control
+
+Developer API credentials are sensitive authentication material.
+
+The application must enforce:
+
+- Secure API-key generation.
+- Secure storage of API-key hashes rather than plaintext secrets.
+- Scope-based permission enforcement.
+- API-key expiration and revocation.
+- Account status and eligibility verification.
+- Network restrictions.
+- Rate limiting and request monitoring.
+- Secure handling of authentication failures.
+
+API secrets must only be disclosed through the intended credential-generation process.
+
+Lost or compromised credentials must be revoked and replaced.
+
+Administrative access must be restricted to authorized personnel and must not be granted through ordinary developer permissions.
+
+## 8. Two-Factor Authentication
+
+Two-factor authentication is an important safeguard for sensitive account and financial operations.
+
+Where required:
+
+- TOTP verification must be enforced.
+- Recovery codes must be securely hashed and consumed according to their intended single-use behaviour.
+- Replayed authentication challenges must be rejected.
+- Repeated invalid attempts must be subject to security controls.
+- Two-factor status must be checked before allowing protected operations.
+- Sensitive security changes must be recorded in the audit trail.
+
+Two-factor authentication must not be bypassed through alternative application routes or API integrations.
+
+## 9. External Payment Providers and Webhooks
+
+External payment providers must be treated as independent systems whose responses require validation.
+
+The application must:
+
+- Authenticate and validate incoming provider webhooks.
+- Reject invalid or unauthenticated notifications.
+- Verify transaction references and amounts.
+- Prevent duplicate processing of provider events.
+- Validate transaction status before applying financial settlement.
+- Maintain traceability between internal transactions and provider references.
+- Handle delayed, duplicated, missing, and out-of-order notifications safely.
+
+A provider notification must not independently authorize an arbitrary customer balance adjustment.
+
+## 10. Audit Logging and Monitoring
+
+Financial and security-sensitive activities must be auditable.
+
+Important events include:
+
+- Authentication and authorization failures.
+- API-key creation, revocation, and usage.
+- Wallet creation and address generation.
+- Deposit detection and confirmation updates.
+- Ledger postings and reversals.
+- Payment requests and payout operations.
+- Transaction authorization and execution.
+- Two-factor authentication changes.
+- Password and account security changes.
+- Provider communication and reconciliation events.
+- Administrative actions and security configuration changes.
+
+Audit records must provide sufficient information to investigate activity without exposing secrets or unnecessarily sensitive customer information.
+
+Production monitoring should identify suspicious access patterns, repeated failures, unexpected transaction states, and financial inconsistencies.
+
+## 11. Secrets and Sensitive Information
+
+The following information must never be committed to source control, exposed in public repositories, or included in unredacted application logs:
+
+- `.env` files and production environment values.
+- Bitcoin Core RPC usernames and passwords.
+- LND macaroons.
+- LND TLS certificates and private keys.
+- Bitcoin private keys, seed phrases, and wallet recovery material.
+- API secret keys and authentication tokens.
+- Payment provider credentials and access tokens.
+- Webhook signing secrets.
+- Database credentials.
+- Customer personal information and confidential financial records.
+
+Secrets should be stored using an appropriate secrets manager or protected environment configuration.
+
+Production secrets must be accessible only to the services and personnel that require them.
+
+If a secret is exposed, it must be treated as compromised and rotated or revoked as appropriate.
+
+## 12. Deployment Defaults and Operational Restrictions
+
+The sample environment is designed to prevent accidental activation of financial execution capabilities.
+
+The following operations are disabled by default:
+
+- Bitcoin payout execution.
+- Bitcoin transaction broadcasting.
+- Lightning operations.
+- Fiat payout rails.
+- BTC-to-Mobile Money operations.
+
+Production operators must explicitly configure and authorize each supported capability before activation.
+
+Enabling an integration must not automatically authorize live financial operations.
+
+Where live access requires compliance review or administrative approval, the application must enforce that approval before issuing or accepting live credentials and executing live operations.
+
+Test and sandbox access must remain separate from approved live access.
+
+## 13. Backup, Recovery, and Business Continuity
+
+Custodial deployments must maintain appropriate recovery procedures for critical application and financial records.
+
+These procedures should cover:
+
+- Database backups and restoration.
+- Ledger integrity verification.
+- Recovery of application configuration.
+- Secure backup of required wallet and infrastructure recovery material.
+- Restoration of application services.
+- Recovery from interrupted financial operations.
+- Post-recovery transaction reconciliation.
+
+Backup material must receive protection equivalent to the original sensitive data.
+
+Restoration procedures must not result in duplicate financial execution or inconsistent customer balances.
+
+## 14. Security Incident Response
+
+Any suspected compromise involving customer funds, wallet credentials, authentication material, financial records, or payment infrastructure must be treated as a security incident.
+
+The response should include:
+
+1. Identifying and assessing the affected systems and credentials.
+2. Restricting compromised access where necessary.
+3. Revoking or rotating affected credentials.
+4. Preserving relevant audit and application records.
+5. Assessing possible exposure or unauthorized financial activity.
+6. Reconciling affected transactions and ledger records.
+7. Restoring secure operations only after appropriate verification.
+8. Documenting the incident, impact, and corrective actions.
+
+Where customer funds or personal information may be affected, appropriate internal escalation and applicable notification obligations must be followed.
+
+## 15. Vulnerability Reporting
+
+Security vulnerabilities must be reported privately to the project maintainers.
+
+Do not disclose exploitable vulnerabilities through public GitHub issues, public discussions, or other public channels before the maintainers have had an opportunity to investigate.
+
+A vulnerability report should include:
+
+- A clear description of the vulnerability.
+- The affected component or application area.
+- A minimal reproduction where possible.
+- The potential security or financial impact.
+- Any relevant logs or evidence, with sensitive information removed.
+
+Never include production credentials, API secrets, macaroons, private keys, seed phrases, customer information, or other confidential material in a vulnerability report.
+
+The maintainers should assess reported vulnerabilities, determine their impact, and coordinate appropriate remediation and disclosure.
+
+## 16. Security Principles
+
+All contributors, maintainers, integrators, and deployment operators are expected to respect the following principles:
+
+- Customer funds take priority over convenience.
+- Authorization must precede financial execution.
+- Ledger integrity must be preserved.
+- External outcomes must be independently verified.
+- Unknown transaction outcomes must be reconciled, not guessed.
+- Sensitive credentials must remain confidential.
+- Privileged access must follow least-privilege principles.
+- Financial and security-sensitive activities must be auditable.
+- Test environments must remain separated from live financial operations.
+- Security controls must not be bypassed to force successful transactions.
+
+**AFRIK Wallet Core is custodial financial infrastructure. Every component that can affect customer funds, financial records, wallet access, or transaction execution must operate within these security principles.**
