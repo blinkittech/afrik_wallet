@@ -163,7 +163,7 @@ class DeveloperPayoutsController extends Controller
         ]);
 
         $query = BitcoinPayout::query()
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
             ->orderByDesc('created_at')
             ->orderByDesc('id');
@@ -209,7 +209,7 @@ class DeveloperPayoutsController extends Controller
 
         $payout = BitcoinPayout::query()
             ->whereKey($payout->id)
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
             ->first();
 
@@ -250,7 +250,7 @@ class DeveloperPayoutsController extends Controller
 
         $payout = BitcoinPayout::query()
             ->whereKey($payout->id)
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
             ->first();
 

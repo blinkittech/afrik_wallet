@@ -428,7 +428,7 @@ class DeveloperWebhookDeliveryServiceTest extends TestCase
         $user = User::factory()->create();
 
         $account = DeveloperAccount::create(array_merge([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => 'not_requested',

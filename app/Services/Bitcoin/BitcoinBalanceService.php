@@ -20,7 +20,7 @@ class BitcoinBalanceService
     public function getSummary(User $user, ?string $network = null): array
     {
         $accounts = LedgerAccount::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('asset', 'BTC')
             ->where('account_type', 'liability')
             ->where('status', 'active')
@@ -39,7 +39,7 @@ class BitcoinBalanceService
         }
 
         $reservedByNetwork = BitcoinPayout::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->when(
                 $network !== null,
                 fn ($query) => $query->where('network', $network)
@@ -51,7 +51,7 @@ class BitcoinBalanceService
             ->keyBy('network');
 
         $mobileMoneyReserved = BtcMobileMoneyPayout::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->when($network !== null, fn ($query) => $query->where('network', $network))
             ->reservingBalance()
             ->selectRaw('network, COALESCE(SUM(amount_sats), 0) AS reserved_sats')
@@ -71,7 +71,7 @@ class BitcoinBalanceService
         }
 
         $lightningReserved = LightningPayment::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->when($network !== null, fn ($query) => $query->where('network', $network))
             ->reservingBalance()
             ->selectRaw('network, COALESCE(SUM(total_debit_sats), 0) AS reserved_sats')
@@ -90,7 +90,7 @@ class BitcoinBalanceService
         }
 
         $pendingQuery = BitcoinTransaction::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->whereNull('credited_at')
             ->whereIn('status', ['detected', 'confirming', 'confirmed']);
 
@@ -106,7 +106,7 @@ class BitcoinBalanceService
             ->keyBy('network');
 
         $lightningPending = LightningPayment::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('direction', LightningPayment::DIRECTION_INCOMING)
             ->whereIn('status', [LightningPayment::STATUS_PENDING, LightningPayment::STATUS_SUCCEEDED])
             ->whereNull('ledger_posted_at')
@@ -206,7 +206,7 @@ class BitcoinBalanceService
         $perPage = max(1, min($perPage, 100));
 
         return BitcoinTransaction::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->when(
                 $network !== null,
                 fn ($query) => $query->where('network', $network)

@@ -21,7 +21,7 @@ class DeveloperMobileMoneyApiTest extends TestCase
             'two_factor_enabled_at' => now(),
         ]);
         DeveloperAccount::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
@@ -29,7 +29,7 @@ class DeveloperMobileMoneyApiTest extends TestCase
         $secret = bin2hex(random_bytes(32));
         $prefix = 'afrik_test_' . strtoupper(bin2hex(random_bytes(6)));
         DeveloperApiKey::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'name' => 'Mobile Money API test',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),

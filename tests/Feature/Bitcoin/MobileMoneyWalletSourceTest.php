@@ -49,13 +49,13 @@ class MobileMoneyWalletSourceTest extends TestCase
     {
         $user = User::factory()->create();
         $onchain = Wallet::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'main',
             'status' => 'active',
         ]);
         $lightning = Wallet::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'mainnet',
             'status' => 'active',
@@ -133,15 +133,15 @@ class MobileMoneyWalletSourceTest extends TestCase
         ])->save();
 
         $wallet = Wallet::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'mainnet',
             'status' => 'active',
         ]);
 
         $account = LedgerAccount::query()->create([
-            'code' => sprintf('BTC:CUSTOMER:%d:mainnet', $user->id),
-            'user_id' => $user->id,
+            'code' => sprintf('BTC:CUSTOMER:%s:mainnet', $user->getKey()),
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'name' => 'Customer Lightning BTC Liability',
             'account_type' => 'liability',
@@ -159,7 +159,7 @@ class MobileMoneyWalletSourceTest extends TestCase
         ]);
 
         $payout = BtcMobileMoneyPayout::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'AFM-LIGHTNING-INTERNAL-' . fake()->unique()->lexify('????'),
             'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
@@ -237,14 +237,14 @@ class MobileMoneyWalletSourceTest extends TestCase
         ])->save();
 
         $wallet = Wallet::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'mainnet',
             'status' => 'active',
         ]);
 
         $payout = BtcMobileMoneyPayout::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'AFM-LIGHTNING-EXTERNAL-' . fake()->unique()->lexify('????'),
             'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),

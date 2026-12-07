@@ -354,7 +354,7 @@ class LedgerServiceTest extends TestCase
         $user = User::factory()->create();
 
         $wallet = Wallet::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'testnet4',
             'status' => 'active',
@@ -374,7 +374,7 @@ class LedgerServiceTest extends TestCase
         $attributes = [
             'wallet_id' => $wallet->id,
             'wallet_address_id' => $address->id,
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'network' => 'testnet4',
             'txid' => str_repeat('a', 64),
             'vout' => 0,
@@ -400,14 +400,14 @@ class LedgerServiceTest extends TestCase
         $user = User::factory()->create();
 
         $wallet = Wallet::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'testnet4',
             'status' => 'active',
         ]);
 
         return BtcMobileMoneyPayout::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'AFM-LIGHTNING-' . strtolower(fake()->unique()->lexify('??????')),
             'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),

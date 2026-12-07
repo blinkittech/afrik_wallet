@@ -18,9 +18,9 @@ return new class extends Migration
         });
 
         Schema::table('user_profiles', function (Blueprint $table) {
-            $table->foreignId('user_id')
+            $table->foreignUuid('user_id')
                 ->unique()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->cascadeOnDelete();
 
             $table->string('phone_e164', 20)->nullable()->unique();

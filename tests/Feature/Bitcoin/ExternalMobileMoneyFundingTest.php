@@ -222,7 +222,7 @@ class ExternalMobileMoneyFundingTest extends TestCase
         $user = User::factory()->create();
 
         $wallet = Wallet::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'testnet4',
             'status' => 'active',
@@ -244,9 +244,9 @@ class ExternalMobileMoneyFundingTest extends TestCase
         ]);
 
         $account = LedgerAccount::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
-            'code' => 'BTC:CUSTOMER:' . $user->id . ':testnet4',
+            'code' => 'BTC:CUSTOMER:' . $user->getKey() . ':testnet4',
             'name' => 'Customer BTC liability',
             'account_type' => 'liability',
             'asset' => 'BTC',
@@ -264,7 +264,7 @@ class ExternalMobileMoneyFundingTest extends TestCase
         ]);
 
         $payout = BtcMobileMoneyPayout::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'AFM-' . strtoupper(
                 fake()->unique()->bothify('??????????????????')
@@ -295,7 +295,7 @@ class ExternalMobileMoneyFundingTest extends TestCase
         $deposit = BitcoinTransaction::create([
             'wallet_id' => $wallet->id,
             'wallet_address_id' => $address->id,
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'network' => 'testnet4',
             'txid' => hash('sha256', fake()->unique()->uuid()),
             'vout' => 0,

@@ -54,7 +54,7 @@ class BitcoinDepositAddressService
 
             // Find or create the customer's BTC wallet.
             $wallet = Wallet::query()
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->where('asset', $asset)
                 ->where('network', $network)
                 ->lockForUpdate()
@@ -62,7 +62,7 @@ class BitcoinDepositAddressService
 
             if (!$wallet) {
                 $wallet = Wallet::create([
-                    'user_id' => $lockedUser->id,
+                    'user_id' => $lockedUser->getKey(),
                     'asset' => $asset,
                     'network' => $network,
                     'status' => 'active',
@@ -107,7 +107,7 @@ class BitcoinDepositAddressService
                 return $existingAddress;
             }
 
-            $label = 'afrik-user-' . $lockedUser->id;
+            $label = 'afrik-user-' . $lockedUser->getKey();
 
             // Generate a native SegWit deposit address.
             $address = $this->bitcoin->call(
@@ -199,7 +199,7 @@ class BitcoinDepositAddressService
             }
 
             $wallet = Wallet::query()
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->where('asset', 'BTC')
                 ->where('network', $network)
                 ->lockForUpdate()
@@ -218,7 +218,7 @@ class BitcoinDepositAddressService
                     'status' => 'inactive',
                 ]);
 
-            $label = 'afrik-user-' . $lockedUser->id;
+            $label = 'afrik-user-' . $lockedUser->getKey();
 
             $address = $this->bitcoin->call(
                 'getnewaddress',

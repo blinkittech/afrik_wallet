@@ -38,7 +38,7 @@ class BitcoinPayoutReservationService
             $request
         ) {
             $lockedUser = User::query()
-                ->whereKey($user->id)
+                ->whereKey($user->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
@@ -52,7 +52,7 @@ class BitcoinPayoutReservationService
             }
 
             $payout = BitcoinPayout::query()
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->whereKey($payoutId)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -105,13 +105,13 @@ class BitcoinPayoutReservationService
 
             $accountCode = sprintf(
                 'BTC:CUSTOMER:%s:%s',
-                $lockedUser->id,
+                $lockedUser->getKey(),
                 $payout->network
             );
 
             $account = LedgerAccount::query()
                 ->where('code', $accountCode)
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->where('wallet_id', $payout->wallet_id)
                 ->where('account_type', 'liability')
                 ->where('asset', 'BTC')
@@ -128,7 +128,7 @@ class BitcoinPayoutReservationService
 
             $walletMatches = DB::table('wallets')
                 ->where('id', $payout->wallet_id)
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->where('asset', 'BTC')
                 ->where('network', $payout->network)
                 ->where('status', 'active')
@@ -144,21 +144,21 @@ class BitcoinPayoutReservationService
                 ->getPostedBalanceForAccount($account);
 
             $reservedBalance = (int) BitcoinPayout::query()
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->where('network', $payout->network)
                 ->whereKeyNot($payout->id)
                 ->reservingBalance()
                 ->sum('total_debit_sats');
 
             $mobileMoneyReserved = (int) BtcMobileMoneyPayout::query()
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->where('network', $payout->network)
                 ->reservingBalance()
                 ->sum('amount_sats');
 
             $reservedBalance += $mobileMoneyReserved;
             $reservedBalance += (int) LightningPayment::query()
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->where('network', $payout->network)
                 ->reservingBalance()
                 ->sum('total_debit_sats');

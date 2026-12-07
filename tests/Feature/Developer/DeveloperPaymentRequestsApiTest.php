@@ -28,7 +28,7 @@ class DeveloperPaymentRequestsApiTest extends TestCase
         ]);
 
         DeveloperAccount::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
@@ -49,7 +49,7 @@ class DeveloperPaymentRequestsApiTest extends TestCase
         $secret = bin2hex(random_bytes(32));
 
         $key = DeveloperApiKey::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'name' => 'Payment request test key',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),
@@ -70,7 +70,7 @@ private function createWalletAddress(
 
     $wallet = Wallet::query()->firstOrCreate(
         [
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => $network,
         ],
@@ -98,13 +98,13 @@ private function createWalletAddress(
         array $overrides = []
     ): DeveloperPaymentRequest {
         $account = DeveloperAccount::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->firstOrFail();
 
         return DeveloperPaymentRequest::query()->create(array_merge([
             'uuid' => (string) Str::uuid(),
             'developer_account_id' => $account->id,
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $address->wallet_id,
             'wallet_address_id' => $address->id,
             'network' => $address->network,
@@ -128,7 +128,7 @@ private function createWalletAddress(
         return BitcoinTransaction::query()->create([
             'wallet_id' => $address->wallet_id,
             'wallet_address_id' => $address->id,
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'network' => $address->network,
             'txid' => hash('sha256', (string) Str::uuid()),
             'vout' => 0,
@@ -208,7 +208,7 @@ private function createWalletAddress(
             ->assertJsonPath('data.status', 'pending');
 
         $this->assertDatabaseHas('developer_payment_requests', [
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_address_id' => $address->id,
             'amount_sats' => 125000,
             'reference' => 'ORDER-1001',

@@ -22,7 +22,7 @@ class DeveloperDepositsApiTest extends TestCase
         ]);
 
         DeveloperAccount::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
@@ -39,7 +39,7 @@ class DeveloperDepositsApiTest extends TestCase
         $secret = bin2hex(random_bytes(32));
 
         $key = DeveloperApiKey::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'name' => 'Deposits API test key',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),
@@ -56,7 +56,7 @@ class DeveloperDepositsApiTest extends TestCase
         array $attributes = []
     ): BitcoinTransaction {
         return BitcoinTransaction::query()->create(array_merge([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => null,
             'wallet_address_id' => null,
             'network' => config('bitcoin.network', 'testnet4'),

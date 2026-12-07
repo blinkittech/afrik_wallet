@@ -10,7 +10,7 @@ use Illuminate\Console\Command;
 class ActivateDeveloperAccount extends Command
 {
     protected $signature = 'afrik:developer:activate
-        {user_id : ID of the existing user account}';
+        {user_id : UUID of the existing user account}';
 
     protected $description = 'Activate sandbox Developer Mode for an existing user account.';
 
@@ -24,7 +24,7 @@ class ActivateDeveloperAccount extends Command
         }
 
         $account = DeveloperAccount::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->first();
 
         if ($account?->isSuspended()) {
@@ -38,7 +38,7 @@ class ActivateDeveloperAccount extends Command
         }
 
         $account = DeveloperAccount::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,

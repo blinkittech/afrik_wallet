@@ -320,7 +320,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
 
     private function ledgerAccounts(BtcMobileMoneyPayout $payout): array
     {
-        $customerCode = sprintf('BTC:CUSTOMER:%d:%s', $payout->user_id, $payout->network);
+        $customerCode = sprintf('BTC:CUSTOMER:%s:%s', $payout->user_id, $payout->network);
         $custodyCode = $payout->wallet_source === 'lightning'
             ? 'BTC:LIGHTNING:CUSTODY:' . $payout->network
             : 'BTC:CUSTODY:' . $payout->network;
@@ -328,7 +328,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
         $custody = LedgerAccount::query()->where('code', $custodyCode)->lockForUpdate()->first();
 
         if (! $customer || ! $custody
-            || (int) $customer->user_id !== (int) $payout->user_id
+            || $customer->user_id !== $payout->user_id
             || (int) $customer->wallet_id !== (int) $payout->wallet_id
             || $customer->account_type !== 'liability' || $customer->asset !== 'BTC'
             || $customer->network !== $payout->network || $customer->status !== 'active'

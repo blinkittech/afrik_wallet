@@ -9,9 +9,9 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('activity_logs', function (Blueprint $table) {
-            $table->foreignId('user_id')
+            $table->foreignUuid('user_id')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->nullOnDelete();
 
             $table->string('event', 100);

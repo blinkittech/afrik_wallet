@@ -32,7 +32,7 @@ class CreateDeveloperApiKey extends Command
     ];
 
     protected $signature = 'afrik:developer-key:create
-        {user_id : ID of the existing user account}
+        {user_id : UUID of the existing user account}
         {name : Human-readable integration name}
         {scopes* : One or more permitted API scopes}
         {--expires=90 : Expiry in days, either 90 or 365}
@@ -59,7 +59,7 @@ class CreateDeveloperApiKey extends Command
         }
 
         $developerAccount = DeveloperAccount::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->first();
 
         if (! $developerAccount || ! $developerAccount->isActive()) {
@@ -123,7 +123,7 @@ class CreateDeveloperApiKey extends Command
             $secret
         ): DeveloperApiKey {
             return DeveloperApiKey::query()->create([
-                'user_id' => $user->id,
+                'user_id' => $user->getKey(),
                 'name' => Str::limit((string) $this->argument('name'), 80, ''),
                 'key_prefix' => $keyPrefix,
                 'publishable_key' => $publishableKey,

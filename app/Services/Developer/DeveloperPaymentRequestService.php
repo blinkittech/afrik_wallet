@@ -80,7 +80,7 @@ class DeveloperPaymentRequestService
             $requestData
         ) {
             $account = DeveloperAccount::query()
-                ->where('user_id', $user->id)
+                ->where('user_id', $user->getKey())
                 ->lockForUpdate()
                 ->first();
 
@@ -141,7 +141,7 @@ class DeveloperPaymentRequestService
             $paymentRequest = DeveloperPaymentRequest::query()->create([
                 'uuid' => $uuid,
                 'developer_account_id' => $account->id,
-                'user_id' => $user->id,
+                'user_id' => $user->getKey(),
                 'wallet_id' => $walletAddress->wallet_id,
                 'wallet_address_id' => $walletAddress->id,
                 'network' => $network,

@@ -11,7 +11,7 @@ return new class extends Migration
         Schema::create('developer_lightning_api_requests', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('developer_account_id')->constrained('developer_accounts')->restrictOnDelete();
-            $table->foreignId('user_id')->constrained()->restrictOnDelete();
+            $table->foreignUuid('user_id')->constrained('users', 'uuid')->restrictOnDelete();
             $table->foreignId('api_key_id')->nullable()->constrained('developer_api_keys')->nullOnDelete();
             $table->string('operation', 32);
             $table->char('idempotency_hash', 64);

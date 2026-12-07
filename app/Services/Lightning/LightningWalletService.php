@@ -55,7 +55,7 @@ class LightningWalletService
         $network = (string) config('bitcoin.lightning.network');
         $lightningNetwork = $network;
         $wallet = Wallet::query()->firstOrCreate([
-            'user_id' => $user->id, 'asset' => 'BTC', 'network' => $network,
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => $network,
         ], ['status' => 'active']);
         if ($wallet->status !== 'active') {
             throw ValidationException::withMessages(['amount_sats' => 'Your BTC wallet is not available on this network.']);
@@ -83,7 +83,7 @@ class LightningWalletService
 
         $expiresAt = now()->addSeconds($expirySeconds);
         $payment = LightningPayment::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'LN-IN-' . Str::upper(Str::random(18)),
             'network' => $network,
@@ -150,7 +150,7 @@ class LightningWalletService
         // This intentionally remains separate from Bitcoin Core's configured network.
         $network = $lightningNetwork;
         $wallet = Wallet::query()->firstOrCreate([
-            'user_id' => $user->id, 'asset' => 'BTC', 'network' => $network,
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => $network,
         ], ['status' => 'active']);
         if ($wallet->status !== 'active') {
             throw ValidationException::withMessages(['payment_request' => 'Your BTC wallet is not available on this network.']);
@@ -169,7 +169,7 @@ class LightningWalletService
         }
 
         $payment = LightningPayment::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'LN-OUT-' . Str::upper(Str::random(18)),
             'network' => $network,
@@ -206,8 +206,8 @@ class LightningWalletService
     {
         $this->assertNetworkReady();
         $payment = DB::transaction(function () use ($user, $paymentId, $code, $request) {
-            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $record = LightningPayment::query()->where('user_id', $lockedUser->id)
+            $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            $record = LightningPayment::query()->where('user_id', $lockedUser->getKey())
                 ->whereKey($paymentId)->lockForUpdate()->firstOrFail();
 
             if ($record->direction !== 'outgoing'
@@ -227,7 +227,7 @@ class LightningWalletService
                 throw ValidationException::withMessages(['code' => 'The authenticator code is invalid or has already been used.']);
             }
 
-            $account = LedgerAccount::query()->where('user_id', $lockedUser->id)
+            $account = LedgerAccount::query()->where('user_id', $lockedUser->getKey())
                 ->where('wallet_id', $record->wallet_id)->where('network', $record->network)
                 ->where('asset', 'BTC')->where('account_type', 'liability')->where('status', 'active')
                 ->lockForUpdate()->first();
@@ -236,9 +236,9 @@ class LightningWalletService
             }
 
             $posted = $this->customerBalance->getPostedBalanceForAccount($account);
-            $reserved = (int) BitcoinPayout::query()->where('user_id', $lockedUser->id)->where('network', $record->network)->reservingBalance()->sum('total_debit_sats');
-            $reserved += (int) BtcMobileMoneyPayout::query()->where('user_id', $lockedUser->id)->where('network', $record->network)->reservingBalance()->sum('amount_sats');
-            $reserved += (int) LightningPayment::query()->where('user_id', $lockedUser->id)->where('network', $record->network)->whereKeyNot($record->id)->reservingBalance()->sum('total_debit_sats');
+            $reserved = (int) BitcoinPayout::query()->where('user_id', $lockedUser->getKey())->where('network', $record->network)->reservingBalance()->sum('total_debit_sats');
+            $reserved += (int) BtcMobileMoneyPayout::query()->where('user_id', $lockedUser->getKey())->where('network', $record->network)->reservingBalance()->sum('amount_sats');
+            $reserved += (int) LightningPayment::query()->where('user_id', $lockedUser->getKey())->where('network', $record->network)->whereKeyNot($record->id)->reservingBalance()->sum('total_debit_sats');
             $required = (int) $record->amount_sats + (int) $record->fee_limit_sats;
             if ($required > max(0, $posted - $reserved)) {
                 throw ValidationException::withMessages(['code' => 'Insufficient available BTC balance for this Lightning payment and its fee limit.']);
@@ -315,7 +315,7 @@ class LightningWalletService
     public function refreshIncomingInvoice(User $user, int $paymentId): LightningPayment
     {
         $payment = LightningPayment::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('network', (string) config('bitcoin.lightning.network'))
             ->where('direction', LightningPayment::DIRECTION_INCOMING)
             ->whereKey($paymentId)
@@ -336,7 +336,7 @@ class LightningWalletService
         // unavailable. LndRestClient still enforces the enabled flag, loopback host,
         // TLS certificate, and macaroon checks before contacting LND.
         $payment = LightningPayment::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('network', (string) config('bitcoin.lightning.network'))
             ->where('direction', LightningPayment::DIRECTION_INCOMING)
             ->whereKey($paymentId)
@@ -363,7 +363,7 @@ class LightningWalletService
         // after LND cancels the invoice, reconciliation can still label it correctly.
         $metadata = (array) $payment->metadata;
         $metadata['cancel_requested_at'] = now()->toIso8601String();
-        $metadata['cancelled_by_user_id'] = $user->id;
+        $metadata['cancelled_by_user_id'] = $user->getKey();
         $payment->forceFill(['metadata' => $metadata])->save();
 
         try {
@@ -626,7 +626,7 @@ class LightningWalletService
     {
         $this->assertNetworkReady();
         $payment = LightningPayment::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('network', (string) config('bitcoin.lightning.network'))
             ->where('direction', LightningPayment::DIRECTION_OUTGOING)
             ->whereKey($paymentId)

@@ -42,16 +42,18 @@ class DeveloperApiKey extends Model
             && in_array($scope, $this->scopes, true);
     }
 
+    /**
+     * The user_id column references users.uuid.
+     */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'user_id', 'uuid');
     }
 
     public function requests(): HasMany
     {
         return $this->hasMany(DeveloperApiRequest::class, 'api_key_id');
     }
-
 
     public function isUsable(): bool
     {

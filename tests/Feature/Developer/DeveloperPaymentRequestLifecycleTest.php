@@ -40,14 +40,14 @@ class DeveloperPaymentRequestLifecycleTest extends TestCase
         $user = User::factory()->create();
 
         $account = DeveloperAccount::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
         ]);
 
         $wallet = Wallet::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'testnet4',
             'status' => 'active',
@@ -69,7 +69,7 @@ class DeveloperPaymentRequestLifecycleTest extends TestCase
         $paymentRequest = DeveloperPaymentRequest::create([
             'uuid' => (string) Str::uuid(),
             'developer_account_id' => $account->id,
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'wallet_address_id' => $address->id,
             'network' => 'testnet4',
@@ -98,7 +98,7 @@ class DeveloperPaymentRequestLifecycleTest extends TestCase
         return BitcoinTransaction::create([
             'wallet_id' => $context['wallet']->id,
             'wallet_address_id' => $context['address']->id,
-            'user_id' => $context['user']->id,
+            'user_id' => $context['user']->getKey(),
             'network' => 'testnet4',
             'txid' => hash('sha256', (string) Str::uuid()),
             'vout' => 0,

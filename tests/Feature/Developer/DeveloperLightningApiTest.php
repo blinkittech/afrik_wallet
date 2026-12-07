@@ -41,7 +41,7 @@ class DeveloperLightningApiTest extends TestCase
         ]);
 
         DeveloperAccount::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_APPROVED,
@@ -56,7 +56,7 @@ class DeveloperLightningApiTest extends TestCase
         $prefix = 'afrik_test_' . strtoupper(bin2hex(random_bytes(6)));
         $secret = bin2hex(random_bytes(32));
         $key = DeveloperApiKey::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'name' => 'Lightning API test key',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),
@@ -91,13 +91,13 @@ class DeveloperLightningApiTest extends TestCase
     private function createLightningPayment(User $user, string $direction, string $status): LightningPayment
     {
         $wallet = Wallet::query()->firstOrCreate([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'mainnet',
         ], ['status' => 'active']);
 
         return LightningPayment::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'LN-API-' . Str::upper(Str::random(16)),
             'network' => 'mainnet',
@@ -145,7 +145,7 @@ class DeveloperLightningApiTest extends TestCase
         $this->assertDatabaseCount('lightning_payments', 1);
         $this->assertDatabaseCount('developer_lightning_api_requests', 1);
         $this->assertDatabaseHas('developer_lightning_api_requests', [
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperLightningApiRequest::STATUS_READY,
             'lightning_payment_id' => $payment->id,
         ]);

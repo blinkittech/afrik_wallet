@@ -30,7 +30,7 @@ class DeveloperPayoutsApiTest extends TestCase
         ]);
 
         DeveloperAccount::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
@@ -48,7 +48,7 @@ class DeveloperPayoutsApiTest extends TestCase
         $secret = bin2hex(random_bytes(32));
 
         $key = DeveloperApiKey::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'name' => 'Payout API test key',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),
@@ -64,7 +64,7 @@ class DeveloperPayoutsApiTest extends TestCase
     {
         return Wallet::query()->firstOrCreate(
             [
-                'user_id' => $user->id,
+                'user_id' => $user->getKey(),
                 'asset' => 'BTC',
                 'network' => $network ?? config('bitcoin.network', 'testnet4'),
             ],
@@ -84,7 +84,7 @@ class DeveloperPayoutsApiTest extends TestCase
         $wallet = $this->walletFor($user, $network);
 
         return BitcoinPayout::query()->create(array_merge([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'BTC-API-' . Str::upper(Str::random(16)),
             'idempotency_key' => hash('sha256', Str::uuid()->toString()),
@@ -203,7 +203,7 @@ class DeveloperPayoutsApiTest extends TestCase
         $this->assertDatabaseCount('bitcoin_payouts', 1);
 
         $this->assertDatabaseHas('bitcoin_payouts', [
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'amount_sats' => 100000,
             'fee_sats' => 250,
             'total_debit_sats' => 100250,
@@ -371,7 +371,7 @@ class DeveloperPayoutsApiTest extends TestCase
                 ->once()
                 ->withArgs(function ($actualUser, $payoutId, $code, $request) use ($payout) {
                     return $actualUser instanceof User
-                        && (int) $actualUser->id === (int) $payout->user_id
+                        && $actualUser->getKey() === $payout->user_id
                         && (int) $payoutId === (int) $payout->id
                         && $code === '123456'
                         && $request instanceof Request;

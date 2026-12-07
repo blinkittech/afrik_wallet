@@ -786,7 +786,7 @@ class BitcoinPayoutExecutionService
                 || $customerAccount->asset !== 'BTC'
                 || $customerAccount->network !== $lockedPayout->network
                 || $customerAccount->status !== 'active'
-                || (int) $customerAccount->user_id !== (int) $lockedPayout->user_id
+                || $customerAccount->user_id !== $lockedPayout->user_id
                 || (int) $customerAccount->wallet_id !== (int) $lockedPayout->wallet_id
             ) {
                 throw new RuntimeException(

@@ -10,7 +10,7 @@ return new class extends Migration {
             $table->id();
             $table->string('event_key', 191)->unique();
             $table->string('event_type', 64)->index();
-            $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignUuid('user_id')->nullable()->constrained('users', 'uuid')->nullOnDelete();
             $table->string('subject_type')->nullable();
             $table->string('subject_id', 64)->nullable();
             $table->json('payload');

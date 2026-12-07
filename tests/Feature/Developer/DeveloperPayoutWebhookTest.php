@@ -25,7 +25,7 @@ class DeveloperPayoutWebhookTest extends TestCase
         $user = User::factory()->create();
 
         $account = DeveloperAccount::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
@@ -34,7 +34,7 @@ class DeveloperPayoutWebhookTest extends TestCase
         $secret = bin2hex(random_bytes(32));
 
         $apiKey = DeveloperApiKey::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'name' => 'Payout webhook test key',
             'key_prefix' => 'afrik_test_' . strtoupper(Str::random(12)),
             'secret_hash' => hash('sha256', $secret),
@@ -71,7 +71,7 @@ class DeveloperPayoutWebhookTest extends TestCase
 
         $wallet = Wallet::query()->firstOrCreate(
             [
-                'user_id' => $user->id,
+                'user_id' => $user->getKey(),
                 'asset' => 'BTC',
                 'network' => 'testnet4',
             ],
@@ -81,7 +81,7 @@ class DeveloperPayoutWebhookTest extends TestCase
         );
 
         return BitcoinPayout::create(array_merge([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'BTC-API-' . Str::upper(Str::random(16)),
             'idempotency_key' => hash('sha256', Str::uuid()->toString()),

@@ -41,8 +41,8 @@ class LightningMobileMoneyFundingService
         }
 
         return DB::transaction(function () use ($user, $payoutId, $code) {
-            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $payout = BtcMobileMoneyPayout::query()->where('user_id', $lockedUser->id)
+            $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            $payout = BtcMobileMoneyPayout::query()->where('user_id', $lockedUser->getKey())
                 ->whereKey($payoutId)->lockForUpdate()->firstOrFail();
 
             if ($payout->wallet_source !== 'lightning' || $payout->funding_source !== 'external' || $payout->status !== BtcMobileMoneyPayout::STATUS_PENDING_2FA) {
@@ -61,7 +61,7 @@ class LightningMobileMoneyFundingService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            if (! $wallet || (int) $wallet->user_id !== (int) $lockedUser->id || $wallet->asset !== 'BTC'
+            if (! $wallet || $wallet->user_id !== $lockedUser->getKey() || $wallet->asset !== 'BTC'
                 || $wallet->network !== $payout->network || $wallet->status !== 'active'
                 || $payout->network !== config('bitcoin.lightning.network')) {
                 throw ValidationException::withMessages(['code' => 'The Bitcoin wallet or Lightning network does not match this quote.']);
@@ -263,7 +263,7 @@ class LightningMobileMoneyFundingService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            $accountCode = sprintf('BTC:CUSTOMER:%d:%s', $payout->user_id, $payout->network);
+            $accountCode = sprintf('BTC:CUSTOMER:%s:%s', $payout->user_id, $payout->network);
             $account = LedgerAccount::query()->where('code', $accountCode)
                 ->where('user_id', $payout->user_id)->where('wallet_id', $payout->wallet_id)
                 ->where('account_type', 'liability')->where('asset', 'BTC')

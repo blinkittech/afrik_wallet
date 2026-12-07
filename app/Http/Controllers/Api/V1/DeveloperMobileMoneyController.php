@@ -56,7 +56,7 @@ class DeveloperMobileMoneyController extends Controller
         } catch (ValidationException $e) {
             return $this->validationError($e);
         } catch (ConflictHttpException $e) {
-            $reference = DeveloperMobileMoneyApiRequest::query()->where('user_id', $request->user()->id)
+            $reference = DeveloperMobileMoneyApiRequest::query()->where('user_id', $request->user()->getKey())
                 ->where('operation', 'create_quote')->where('idempotency_hash', hash('sha256', $key))->value('reference');
             return response()->json(['success' => false, 'error' => [
                 'code' => 'idempotency_conflict', 'message' => $e->getMessage(), 'request_reference' => $reference,
@@ -65,7 +65,7 @@ class DeveloperMobileMoneyController extends Controller
             return $this->error('mobile_money_not_permitted', $e->getMessage(), 403);
         } catch (Throwable $e) {
             report($e);
-            $reference = DeveloperMobileMoneyApiRequest::query()->where('user_id', $request->user()->id)
+            $reference = DeveloperMobileMoneyApiRequest::query()->where('user_id', $request->user()->getKey())
                 ->where('operation', 'create_quote')->where('idempotency_hash', hash('sha256', $key))->value('reference');
             return response()->json(['success' => false, 'error' => [
                 'code' => 'mobile_money_quote_unavailable',

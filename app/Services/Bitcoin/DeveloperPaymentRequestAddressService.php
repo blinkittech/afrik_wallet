@@ -52,7 +52,7 @@ class DeveloperPaymentRequestAddressService
             }
 
             $wallet = Wallet::query()
-                ->where('user_id', $lockedUser->id)
+                ->where('user_id', $lockedUser->getKey())
                 ->where('asset', 'BTC')
                 ->where('network', $network)
                 ->lockForUpdate()
@@ -60,7 +60,7 @@ class DeveloperPaymentRequestAddressService
 
             if (! $wallet) {
                 $wallet = Wallet::create([
-                    'user_id' => $lockedUser->id,
+                    'user_id' => $lockedUser->getKey(),
                     'asset' => 'BTC',
                     'network' => $network,
                     'status' => 'active',

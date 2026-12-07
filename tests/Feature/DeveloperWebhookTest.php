@@ -26,7 +26,7 @@ class DeveloperWebhookTest extends TestCase
         $user = User::factory()->create();
 
         $account = DeveloperAccount::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
@@ -45,7 +45,7 @@ class DeveloperWebhookTest extends TestCase
         ]);
 
         $wallet = Wallet::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'testnet4',
             'status' => 'active',
@@ -67,7 +67,7 @@ class DeveloperWebhookTest extends TestCase
         $deposit = BitcoinTransaction::create([
             'wallet_id' => $wallet->id,
             'wallet_address_id' => $address->id,
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'network' => 'testnet4',
             'txid' => str_repeat('c', 64),
             'vout' => 0,

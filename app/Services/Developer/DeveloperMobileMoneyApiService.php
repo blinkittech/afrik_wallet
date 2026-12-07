@@ -28,11 +28,11 @@ class DeveloperMobileMoneyApiService
     public function assertAccess(User $user, DeveloperApiKey $key): void
     {
         $network = (string) config('bitcoin.network', '');
-        if ($network === '' || $key->network !== $network || (int) $key->user_id !== (int) $user->id) {
+        if ($network === '' || $key->network !== $network || $key->user_id !== $user->getKey()) {
             throw new ForbiddenHttpException('The API key is not authorized for the configured Bitcoin network.');
         }
 
-        $account = DeveloperAccount::query()->where('user_id', $user->id)->where('status', DeveloperAccount::STATUS_ACTIVE)->first();
+        $account = DeveloperAccount::query()->where('user_id', $user->getKey())->where('status', DeveloperAccount::STATUS_ACTIVE)->first();
         if (! $account) {
             throw new ForbiddenHttpException('An active Developer Mode account is required.');
         }
@@ -53,7 +53,7 @@ class DeveloperMobileMoneyApiService
             ? (string) config('bitcoin.lightning.network', '')
             : (string) config('bitcoin.network', '');
         if ($walletSource === 'lightning' && $expectedNetwork === 'mainnet') {
-            $account = DeveloperAccount::query()->where('user_id', $user->id)->first();
+            $account = DeveloperAccount::query()->where('user_id', $user->getKey())->first();
             if (! $account?->canUseLiveApi()) {
                 throw new ForbiddenHttpException('Approved live API access is required for mainnet Lightning-funded Mobile Money payouts.');
             }
@@ -127,10 +127,10 @@ class DeveloperMobileMoneyApiService
     public function requestStatus(User $user, string $reference): DeveloperMobileMoneyApiRequest
     {
         return DB::transaction(function () use ($user, $reference): DeveloperMobileMoneyApiRequest {
-            $claim = DeveloperMobileMoneyApiRequest::query()->where('user_id', $user->id)
+            $claim = DeveloperMobileMoneyApiRequest::query()->where('user_id', $user->getKey())
                 ->where('reference', $reference)->lockForUpdate()->firstOrFail();
             if (! $claim->btc_mobile_money_payout_id) {
-                $payout = BtcMobileMoneyPayout::query()->where('user_id', $user->id)
+                $payout = BtcMobileMoneyPayout::query()->where('user_id', $user->getKey())
                     ->where('metadata->developer_api->request_reference', $claim->reference)->first();
                 if ($payout) {
                     $claim->forceFill(['status' => 'ready', 'btc_mobile_money_payout_id' => $payout->id])->save();
@@ -150,9 +150,9 @@ class DeveloperMobileMoneyApiService
     private function visiblePayouts(User $user, DeveloperApiKey $key)
     {
         $lightningNetwork = (string) ($key->lightning_network ?: $this->legacyLightningNetwork((string) $key->network));
-        $account = DeveloperAccount::query()->where('user_id', $user->id)->first();
+        $account = DeveloperAccount::query()->where('user_id', $user->getKey())->first();
         $canReadLightningNetwork = $lightningNetwork !== 'mainnet' || (bool) $account?->canUseLiveApi();
-        return BtcMobileMoneyPayout::query()->where('user_id', $user->id)
+        return BtcMobileMoneyPayout::query()->where('user_id', $user->getKey())
             ->where(function ($query) use ($key, $lightningNetwork, $canReadLightningNetwork): void {
                 $query->where(function ($onchain) use ($key): void {
                     $onchain->where('wallet_source', 'onchain')->where('network', $key->network);
@@ -184,7 +184,7 @@ class DeveloperMobileMoneyApiService
     private function claim(User $user, DeveloperApiKey $key, string $operation, string $idempotencyKey, string $requestHash): array
     {
         return DB::transaction(function () use ($user, $key, $operation, $idempotencyKey, $requestHash): array {
-            $account = DeveloperAccount::query()->where('user_id', $user->id)
+            $account = DeveloperAccount::query()->where('user_id', $user->getKey())
                 ->where('status', DeveloperAccount::STATUS_ACTIVE)->lockForUpdate()->firstOrFail();
             $hash = hash('sha256', $idempotencyKey);
             $claim = DeveloperMobileMoneyApiRequest::query()->where('developer_account_id', $account->id)
@@ -194,13 +194,13 @@ class DeveloperMobileMoneyApiService
                     throw new ConflictHttpException('This Idempotency-Key was already used with different Mobile Money details.');
                 }
                 if ($claim->btc_mobile_money_payout_id) {
-                    $payout = BtcMobileMoneyPayout::query()->where('user_id', $user->id)->find($claim->btc_mobile_money_payout_id);
+                    $payout = BtcMobileMoneyPayout::query()->where('user_id', $user->getKey())->find($claim->btc_mobile_money_payout_id);
                     if ($payout) return [$claim, $payout];
                 }
                 throw new ConflictHttpException('This Mobile Money request is still being processed or has an unknown outcome. Check its request reference and do not retry with a new key.');
             }
             $claim = DeveloperMobileMoneyApiRequest::query()->create([
-                'developer_account_id' => $account->id, 'user_id' => $user->id,
+                'developer_account_id' => $account->id, 'user_id' => $user->getKey(),
                 'api_key_id' => $key->id, 'operation' => $operation,
                 'idempotency_hash' => $hash, 'request_hash' => $requestHash,
                 'reference' => (string) Str::uuid(), 'status' => 'initiating',

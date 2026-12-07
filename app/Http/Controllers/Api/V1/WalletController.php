@@ -19,7 +19,7 @@ class WalletController extends Controller
         $network = $request->attributes->get('developer_api_key')->network;
 
         $wallet = Wallet::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('asset', 'BTC')
             ->where('network', $network)
             ->first();
@@ -89,7 +89,7 @@ class WalletController extends Controller
             ], 200);
         } catch (Throwable $exception) {
             Log::warning('Developer API could not retrieve a Bitcoin receiving address.', [
-                'user_id' => $user->id,
+                'user_id' => $user->getKey(),
                 'exception' => $exception::class,
             ]);
 

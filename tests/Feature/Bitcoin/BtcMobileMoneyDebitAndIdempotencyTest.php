@@ -227,14 +227,14 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
     {
         $user = User::factory()->create();
         $wallet = Wallet::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'asset' => 'BTC',
             'network' => 'main',
             'status' => 'active',
         ]);
         $customer = LedgerAccount::query()->create([
-            'code' => 'BTC:CUSTOMER:' . $user->id . ':main',
-            'user_id' => $user->id,
+            'code' => 'BTC:CUSTOMER:' . $user->getKey() . ':main',
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'name' => 'Customer BTC Liability',
             'account_type' => 'liability',
@@ -252,7 +252,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         ]);
 
         $payout = BtcMobileMoneyPayout::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'AFM-IDEMP-' . strtoupper(fake()->unique()->lexify('????????')),
             'idempotency_key' => (string) fake()->uuid(),

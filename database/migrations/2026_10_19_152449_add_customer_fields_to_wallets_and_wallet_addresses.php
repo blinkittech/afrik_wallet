@@ -10,9 +10,9 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('wallets', function (Blueprint $table) {
-            $table->foreignId('user_id')
+            $table->foreignUuid('user_id')
                 ->after('id')
-                ->constrained()
+                ->constrained('users', 'uuid')
                 ->cascadeOnDelete();
 
             $table->string('asset', 10)->default('BTC');

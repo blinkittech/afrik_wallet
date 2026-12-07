@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('developer_api_keys', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('user_id')->constrained('users', 'uuid')->cascadeOnDelete();
             $table->string('name', 80);
             $table->string('key_prefix', 40)->unique();
             $table->char('secret_hash', 64);
@@ -27,7 +27,7 @@ return new class extends Migration
 
         Schema::create('developer_api_requests', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('user_id')->constrained('users', 'uuid')->cascadeOnDelete();
             $table->foreignId('api_key_id')->nullable()
                 ->constrained('developer_api_keys')->nullOnDelete();
             $table->uuid('request_id')->unique();

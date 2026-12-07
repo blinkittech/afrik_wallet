@@ -18,7 +18,7 @@ class ActivityLogger
         $request ??= request();
 
         ActivityLog::create([
-            'user_id' => $user?->id,
+            'user_id' => $user?->getKey(),
             'event' => $event,
             'description' => $description,
             'ip_address' => $request->ip(),

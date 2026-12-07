@@ -20,8 +20,8 @@ return new class extends Migration
                 ->constrained('developer_accounts')
                 ->restrictOnDelete();
 
-            $table->foreignId('user_id')
-                ->constrained('users')
+            $table->foreignUuid('user_id')
+                ->constrained('users', 'uuid')
                 ->restrictOnDelete();
 
             $table->foreignId('api_key_id')

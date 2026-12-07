@@ -11,8 +11,8 @@ return new class extends Migration
         Schema::create('lightning_payments', function (Blueprint $table) {
             $table->id();
 
-            $table->foreignId('user_id')->constrained()->restrictOnDelete();
-            $table->foreignId('wallet_id')->constrained()->restrictOnDelete();
+            $table->foreignUuid('user_id')->constrained('users', 'uuid')->restrictOnDelete();
+            $table->foreignId('wallet_id')->constrained('wallets')->restrictOnDelete();
 
             $table->string('reference', 80)->unique();
             $table->string('network', 20);

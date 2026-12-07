@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('btc_mobile_money_payouts', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('user_id')->constrained()->restrictOnDelete();
+            $table->foreignUuid('user_id')->constrained('users', 'uuid')->restrictOnDelete();
             $table->foreignId('wallet_id')->constrained()->restrictOnDelete();
             $table->string('reference', 40)->unique();
             $table->uuid('idempotency_key')->unique();

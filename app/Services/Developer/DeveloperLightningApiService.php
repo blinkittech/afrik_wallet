@@ -48,7 +48,7 @@ class DeveloperLightningApiService
             );
         }
 
-        if ((int) $apiKey->user_id !== (int) $user->id) {
+        if ($apiKey->user_id !== $user->getKey()) {
             throw new HttpException(
                 403,
                 'The API key does not belong to this account.'
@@ -56,7 +56,7 @@ class DeveloperLightningApiService
         }
 
         $account = DeveloperAccount::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('status', DeveloperAccount::STATUS_ACTIVE)
             ->first();
 
@@ -187,7 +187,7 @@ class DeveloperLightningApiService
             throw $exception;
         } catch (Throwable $exception) {
             $recovered = LightningPayment::query()
-                ->where('user_id', $user->id)
+                ->where('user_id', $user->getKey())
                 ->where('direction', LightningPayment::DIRECTION_INCOMING)
                 ->where('metadata->developer_api->request_id', $claim->reference)
                 ->first();
@@ -269,7 +269,7 @@ class DeveloperLightningApiService
             // Preparing a payment never sends it to LND. If the service created
             // the local record before an ancillary operation failed, recover it.
             $payment = LightningPayment::query()
-                ->where('user_id', $user->id)
+                ->where('user_id', $user->getKey())
                 ->where('direction', LightningPayment::DIRECTION_OUTGOING)
                 ->where('metadata->developer_api->request_id', $claim->reference)
                 ->first();
@@ -372,7 +372,7 @@ class DeveloperLightningApiService
     {
         return DB::transaction(function () use ($user, $reference): DeveloperLightningApiRequest {
             $record = DeveloperLightningApiRequest::query()
-                ->where('user_id', $user->id)
+                ->where('user_id', $user->getKey())
                 ->where('reference', $reference)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -383,7 +383,7 @@ class DeveloperLightningApiService
                     : LightningPayment::DIRECTION_OUTGOING;
 
                 $payment = LightningPayment::query()
-                    ->where('user_id', $user->id)
+                    ->where('user_id', $user->getKey())
                     ->where('direction', $direction)
                     ->where('metadata->developer_api->request_id', $record->reference)
                     ->first();
@@ -403,7 +403,7 @@ class DeveloperLightningApiService
     public function listPayments(User $user, array $filters, int $perPage = 20)
     {
         return LightningPayment::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('network', (string) config('bitcoin.lightning.network'))
             ->when(isset($filters['direction']), fn ($query) => $query->where('direction', $filters['direction']))
             ->when(isset($filters['status']), fn ($query) => $query->where('status', $filters['status']))
@@ -421,7 +421,7 @@ class DeveloperLightningApiService
     ): array {
         return DB::transaction(function () use ($user, $apiKey, $operation, $idempotencyKey, $requestHash): array {
             $account = DeveloperAccount::query()
-                ->where('user_id', $user->id)
+                ->where('user_id', $user->getKey())
                 ->where('status', DeveloperAccount::STATUS_ACTIVE)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -441,7 +441,7 @@ class DeveloperLightningApiService
 
                 if ($existing->lightning_payment_id) {
                     $payment = LightningPayment::query()
-                        ->where('user_id', $user->id)
+                        ->where('user_id', $user->getKey())
                         ->whereKey($existing->lightning_payment_id)
                         ->first();
                     if ($payment) {
@@ -456,7 +456,7 @@ class DeveloperLightningApiService
 
             $claim = DeveloperLightningApiRequest::query()->create([
                 'developer_account_id' => $account->id,
-                'user_id' => $user->id,
+                'user_id' => $user->getKey(),
                 'api_key_id' => $apiKey->id,
                 'operation' => $operation,
                 'idempotency_hash' => $idempotencyHash,
@@ -472,7 +472,7 @@ class DeveloperLightningApiService
     private function ownedPayment(User $user, int $paymentId): LightningPayment
     {
         return LightningPayment::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('network', (string) config('bitcoin.lightning.network'))
             ->whereKey($paymentId)
             ->firstOrFail();

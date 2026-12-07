@@ -89,7 +89,7 @@ class BtcMobileMoneyQuoteService
             ]);
         }
         $wallet = Wallet::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('asset', 'BTC')
             ->where('network', $network)
             ->where('status', 'active')
@@ -108,7 +108,7 @@ class BtcMobileMoneyQuoteService
         $fxRetrievedAt = $quote['usd_xaf_retrieved_at'];
 
         return BtcMobileMoneyPayout::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'AFM-' . Str::upper(Str::random(18)),
             'idempotency_key' => (string) Str::uuid(),

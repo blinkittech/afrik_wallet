@@ -58,7 +58,7 @@ class DeveloperPayoutService
         }
 
         $account = DeveloperAccount::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('status', DeveloperAccount::STATUS_ACTIVE)
             ->first();
 
@@ -224,7 +224,7 @@ class DeveloperPayoutService
         $totalDebitSats = $amountSats + $feeSats;
 
         $wallet = Wallet::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('asset', 'BTC')
             ->where('network', $network)
             ->where('status', 'active')
@@ -264,7 +264,7 @@ class DeveloperPayoutService
 
             if ($existing) {
                 if (
-                    $existing->user_id !== $user->id
+                    $existing->user_id !== $user->getKey()
                     || $existing->network !== $network
                     || ! hash_equals(
                         (string) data_get(
@@ -284,7 +284,7 @@ class DeveloperPayoutService
             }
 
             $payout = BitcoinPayout::query()->create([
-                'user_id' => $user->id,
+                'user_id' => $user->getKey(),
                 'wallet_id' => $wallet->id,
                 'reference' => 'BTC-API-' . Str::upper(Str::random(16)),
                 'idempotency_key' => $storedIdempotencyKey,
@@ -343,7 +343,7 @@ public function authorize(
 
     $payout = BitcoinPayout::query()
         ->whereKey($payout->id)
-        ->where('user_id', $request->user()->id)
+        ->where('user_id', $request->user()->getKey())
         ->where('network', $apiKey->network)
         ->first();
 
@@ -403,7 +403,7 @@ public function authorize(
         // Persist the failed attempt separately, just as the website flow does.
         DB::transaction(function () use ($request, $payout) {
             $current = BitcoinPayout::query()
-                ->where('user_id', $request->user()->id)
+                ->where('user_id', $request->user()->getKey())
                 ->whereKey($payout->id)
                 ->lockForUpdate()
                 ->first();

@@ -43,9 +43,9 @@ class BtcMobileMoneyExternalFundingService
         }
 
         return DB::transaction(function () use ($user, $payoutId, $code, $request) {
-            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $payout = BtcMobileMoneyPayout::query()
-                ->where('user_id', $lockedUser->id)->whereKey($payoutId)
+                ->where('user_id', $lockedUser->getKey())->whereKey($payoutId)
                 ->lockForUpdate()->firstOrFail();
 
             if ($payout->wallet_source !== 'onchain' || $payout->funding_source !== 'external'
@@ -64,7 +64,7 @@ class BtcMobileMoneyExternalFundingService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            if (! $wallet || (int) $wallet->user_id !== (int) $lockedUser->id
+            if (! $wallet || $wallet->user_id !== $lockedUser->getKey()
                 || $wallet->asset !== 'BTC' || $wallet->network !== $payout->network
                 || $wallet->status !== 'active' || $payout->network !== config('bitcoin.network')) {
                 throw ValidationException::withMessages(['code' => 'The Bitcoin wallet for this transfer is not valid.']);
@@ -261,7 +261,7 @@ class BtcMobileMoneyExternalFundingService
 
             if (! $payout || $payout->wallet_source !== 'onchain' || $payout->funding_source !== 'external'
                 || (int) $lockedDeposit->wallet_id !== (int) $payout->wallet_id
-                || (int) $lockedDeposit->user_id !== (int) $payout->user_id
+                || $lockedDeposit->user_id !== $payout->user_id
                 || $lockedDeposit->network !== $payout->network
                 || ! in_array($payout->status, [BtcMobileMoneyPayout::STATUS_AWAITING_PAYMENT, BtcMobileMoneyPayout::STATUS_EXPIRED], true)) {
                 return null;
@@ -355,7 +355,7 @@ class BtcMobileMoneyExternalFundingService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            $accountCode = sprintf('BTC:CUSTOMER:%d:%s', $payout->user_id, $payout->network);
+            $accountCode = sprintf('BTC:CUSTOMER:%s:%s', $payout->user_id, $payout->network);
             $account = LedgerAccount::query()->where('code', $accountCode)
                 ->where('user_id', $payout->user_id)->where('wallet_id', $payout->wallet_id)
                 ->where('account_type', 'liability')->where('asset', 'BTC')

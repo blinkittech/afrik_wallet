@@ -19,7 +19,7 @@ class BitcoinTransactionHistoryService
     private function query(User $user, ?string $network = null): Builder
     {
         $deposits = DB::table('bitcoin_transactions')
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->when($network !== null, function ($query) use ($network) {
                 $query->where('network', $network);
             })
@@ -46,7 +46,7 @@ class BitcoinTransactionHistoryService
             ]);
 
         $withdrawals = DB::table('bitcoin_payouts')
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->when($network !== null, function ($query) use ($network) {
                 $query->where('network', $network);
             })
@@ -68,7 +68,7 @@ class BitcoinTransactionHistoryService
             ]);
 
         $mobileMoney = DB::table('btc_mobile_money_payouts')
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->when($network !== null, function ($query) use ($network) {
                 $query->where('network', $network);
             })
@@ -108,7 +108,7 @@ class BitcoinTransactionHistoryService
         ]);
 
         $lightningReceives = DB::table('lightning_payments')
-            ->where('user_id', $user->id)->where('direction', 'incoming')
+            ->where('user_id', $user->getKey())->where('direction', 'incoming')
             ->when($network !== null, fn ($query) => $query->where('network', $network))
             ->select([
                 'id', DB::raw("'lightning_receive' as type"), 'reference', 'network',
@@ -121,7 +121,7 @@ class BitcoinTransactionHistoryService
             ]);
 
         $lightningSends = DB::table('lightning_payments')
-            ->where('user_id', $user->id)->where('direction', 'outgoing')
+            ->where('user_id', $user->getKey())->where('direction', 'outgoing')
             ->when($network !== null, fn ($query) => $query->where('network', $network))
             ->select([
                 'id', DB::raw("'lightning_send' as type"), 'reference', 'network',

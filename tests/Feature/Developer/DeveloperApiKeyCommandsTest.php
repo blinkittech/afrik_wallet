@@ -17,11 +17,11 @@ class DeveloperApiKeyCommandsTest extends TestCase
         $user = User::factory()->create();
 
         $this->artisan('afrik:developer:activate', [
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
         ])->assertExitCode(0);
 
         $this->assertDatabaseHas('developer_accounts', [
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
         ]);
@@ -38,14 +38,14 @@ class DeveloperApiKeyCommandsTest extends TestCase
         ]);
 
         DeveloperAccount::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => DeveloperAccount::STATUS_ACTIVE,
             'activated_at' => now(),
             'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
         ]);
 
         $this->artisan('afrik:developer-key:create', [
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'name' => 'Sandbox integration',
             'scopes' => [
                 'wallet:read',
@@ -59,7 +59,7 @@ class DeveloperApiKeyCommandsTest extends TestCase
             ->expectsOutputToContain('Secret API key: afrik_test_sk_')
             ->assertExitCode(0);
 
-        $key = DeveloperApiKey::query()->where('user_id', $user->id)->firstOrFail();
+        $key = DeveloperApiKey::query()->where('user_id', $user->getKey())->firstOrFail();
 
         $this->assertSame('testnet4', $key->network);
         $this->assertSame([
@@ -77,7 +77,7 @@ class DeveloperApiKeyCommandsTest extends TestCase
         $user = User::factory()->create();
 
         $key = DeveloperApiKey::query()->create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'name' => 'Revocation test',
             'key_prefix' => 'afrik_test_sk_example',
             'secret_hash' => hash('sha256', 'test-secret'),

@@ -19,7 +19,7 @@ class LightningWalletLedgerTest extends TestCase
     public function test_settled_lightning_receive_credits_customer_balance_idempotently(): void
     {
         [$user, $wallet] = $this->wallet();
-        $payment = $this->payment($user->id, $wallet->id, [
+        $payment = $this->payment($user->getKey(), $wallet->id, [
             'direction' => 'incoming',
             'status' => 'succeeded',
             'amount_sats' => 12000,
@@ -40,21 +40,21 @@ class LightningWalletLedgerTest extends TestCase
         $this->assertSame(12000, (int) $credit->amount_sats);
 
         $account = \App\Models\LedgerAccount::query()
-            ->where('code', 'BTC:CUSTOMER:' . $user->id . ':testnet4')->firstOrFail();
+            ->where('code', 'BTC:CUSTOMER:' . $user->getKey() . ':testnet4')->firstOrFail();
         $this->assertSame(12000, app(BitcoinCustomerBalanceService::class)->getPostedBalanceForAccount($account));
     }
 
     public function test_successful_lightning_send_debits_amount_and_actual_fee(): void
     {
         [$user, $wallet] = $this->wallet();
-        $incoming = $this->payment($user->id, $wallet->id, [
+        $incoming = $this->payment($user->getKey(), $wallet->id, [
             'direction' => 'incoming', 'status' => 'succeeded', 'amount_sats' => 50000,
             'amount_msat' => 50000000, 'settled_at' => now(),
         ]);
         $ledger = app(LedgerService::class);
         $ledger->creditLightningWalletReceive($incoming);
 
-        $outgoing = $this->payment($user->id, $wallet->id, [
+        $outgoing = $this->payment($user->getKey(), $wallet->id, [
             'direction' => 'outgoing', 'status' => 'succeeded', 'amount_sats' => 20000,
             'amount_msat' => 20000000, 'fee_limit_sats' => 100,
             'fee_sats' => 3, 'total_debit_sats' => 20003, 'settled_at' => now(),
@@ -64,11 +64,11 @@ class LightningWalletLedgerTest extends TestCase
         $journal = LedgerTransaction::query()->where('reference', 'lightning-wallet-payment:' . $outgoing->payment_hash)->firstOrFail();
         $entries = LedgerEntry::query()->where('ledger_transaction_id', $journal->id)->with('ledgerAccount')->get();
         $this->assertCount(3, $entries);
-        $customerDebit = $entries->first(fn ($entry) => $entry->ledgerAccount->code === 'BTC:CUSTOMER:' . $user->id . ':testnet4');
+        $customerDebit = $entries->first(fn ($entry) => $entry->ledgerAccount->code === 'BTC:CUSTOMER:' . $user->getKey() . ':testnet4');
         $this->assertSame(20003, (int) $customerDebit->amount_sats);
 
         $account = \App\Models\LedgerAccount::query()
-            ->where('code', 'BTC:CUSTOMER:' . $user->id . ':testnet4')->firstOrFail();
+            ->where('code', 'BTC:CUSTOMER:' . $user->getKey() . ':testnet4')->firstOrFail();
         $this->assertSame(29997, app(BitcoinCustomerBalanceService::class)->getPostedBalanceForAccount($account));
     }
 
@@ -76,12 +76,12 @@ class LightningWalletLedgerTest extends TestCase
     {
         $user = User::factory()->create();
         $wallet = Wallet::query()->create([
-            'user_id' => $user->id, 'asset' => 'BTC', 'network' => 'testnet4', 'status' => 'active',
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'testnet4', 'status' => 'active',
         ]);
         return [$user, $wallet];
     }
 
-    private function payment(int $userId, int $walletId, array $overrides = []): LightningPayment
+    private function payment(string $userId, int $walletId, array $overrides = []): LightningPayment
     {
         static $counter = 0;
         $counter++;

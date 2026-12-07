@@ -36,7 +36,7 @@ class RecoverDeveloperWebhookDeliveriesTest extends TestCase
         $user = User::factory()->create();
 
         $account = DeveloperAccount::create([
-            'user_id' => $user->id,
+            'user_id' => $user->getKey(),
             'status' => 'active',
             'activated_at' => now(),
             'live_access_status' => 'not_requested',

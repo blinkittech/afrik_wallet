@@ -44,9 +44,9 @@ return new class extends Migration
                 ->constrained('wallet_addresses')
                 ->restrictOnDelete();
 
-            $table->foreignId('user_id')
+            $table->foreignUuid('user_id')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->restrictOnDelete();
 
             $table->string('network', 20);
@@ -85,9 +85,9 @@ return new class extends Migration
 
         // Extend the existing ledger_accounts table.
         Schema::table('ledger_accounts', function (Blueprint $table) {
-            $table->foreignId('user_id')
+            $table->foreignUuid('user_id')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->restrictOnDelete();
 
             $table->foreignId('wallet_id')

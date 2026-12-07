@@ -14,9 +14,9 @@ return new class extends Migration
             $table->string('ip_address', 45)->unique();
             $table->text('reason')->nullable();
 
-            $table->foreignId('blocked_by')
+            $table->foreignUuid('blocked_by')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->nullOnDelete();
 
             $table->timestamp('expires_at')->nullable();

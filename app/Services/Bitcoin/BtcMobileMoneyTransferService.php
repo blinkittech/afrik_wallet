@@ -36,9 +36,9 @@ class BtcMobileMoneyTransferService
 
         $expired = false;
         $payout = DB::transaction(function () use ($user, $id, $code, $request, &$expired) {
-            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $payout = BtcMobileMoneyPayout::query()
-                ->where('user_id', $lockedUser->id)->whereKey($id)
+                ->where('user_id', $lockedUser->getKey())->whereKey($id)
                 ->lockForUpdate()->firstOrFail();
 
             if ($payout->status !== BtcMobileMoneyPayout::STATUS_PENDING_2FA) {
@@ -70,15 +70,15 @@ class BtcMobileMoneyTransferService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            if (! $wallet || (int) $wallet->user_id !== (int) $lockedUser->id
+            if (! $wallet || $wallet->user_id !== $lockedUser->getKey()
                 || $wallet->asset !== 'BTC' || $wallet->network !== $payout->network
                 || $wallet->status !== 'active') {
                 throw ValidationException::withMessages(['code' => 'The Bitcoin wallet for this transfer is not valid.']);
             }
 
-            $codeAccount = sprintf('BTC:CUSTOMER:%d:%s', $lockedUser->id, $payout->network);
+            $codeAccount = sprintf('BTC:CUSTOMER:%s:%s', $lockedUser->getKey(), $payout->network);
             $account = LedgerAccount::query()->where('code', $codeAccount)
-                ->where('user_id', $lockedUser->id)->where('wallet_id', $wallet->id)
+                ->where('user_id', $lockedUser->getKey())->where('wallet_id', $wallet->id)
                 ->where('account_type', 'liability')->where('asset', 'BTC')
                 ->where('network', $payout->network)->where('status', 'active')
                 ->lockForUpdate()->first();
@@ -89,13 +89,13 @@ class BtcMobileMoneyTransferService
 
             $posted = $this->customerBalance->getPostedBalanceForAccount($account);
             $bitcoinReserved = (int) BitcoinPayout::query()
-                ->where('user_id', $lockedUser->id)->where('network', $payout->network)
+                ->where('user_id', $lockedUser->getKey())->where('network', $payout->network)
                 ->reservingBalance()->sum('total_debit_sats');
             $fiatReserved = (int) BtcMobileMoneyPayout::query()
-                ->where('user_id', $lockedUser->id)->where('network', $payout->network)
+                ->where('user_id', $lockedUser->getKey())->where('network', $payout->network)
                 ->whereKeyNot($payout->id)->reservingBalance()->sum('amount_sats');
             $lightningReserved = (int) \App\Models\LightningPayment::query()
-                ->where('user_id', $lockedUser->id)->where('network', $payout->network)
+                ->where('user_id', $lockedUser->getKey())->where('network', $payout->network)
                 ->reservingBalance()->sum('total_debit_sats');
             $available = max(0, $posted - $bitcoinReserved - $fiatReserved - $lightningReserved);
 

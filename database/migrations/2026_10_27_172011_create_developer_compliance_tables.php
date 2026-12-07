@@ -18,9 +18,9 @@ return new class extends Migration
         Schema::create('developer_accounts', function (Blueprint $table): void {
             $table->id();
 
-            $table->foreignId('user_id')
+            $table->foreignUuid('user_id')
                 ->unique()
-                ->constrained()
+                ->constrained('users', 'uuid')
                 ->cascadeOnDelete();
 
             // active | suspended
@@ -37,18 +37,18 @@ return new class extends Migration
 
             $table->timestamp('live_reviewed_at')->nullable();
 
-            $table->foreignId('live_reviewed_by')
+            $table->foreignUuid('live_reviewed_by')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->nullOnDelete();
 
             $table->text('live_rejection_reason')->nullable();
 
             $table->timestamp('suspended_at')->nullable();
 
-            $table->foreignId('suspended_by')
+            $table->foreignUuid('suspended_by')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->nullOnDelete();
 
             $table->text('suspension_reason')->nullable();
@@ -117,9 +117,9 @@ return new class extends Migration
 
             $table->timestamp('reviewed_at')->nullable();
 
-            $table->foreignId('reviewed_by')
+            $table->foreignUuid('reviewed_by')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->nullOnDelete();
 
             $table->text('review_notes')->nullable();
@@ -156,9 +156,9 @@ return new class extends Migration
                 ->constrained('developer_compliance_applications')
                 ->cascadeOnDelete();
 
-            $table->foreignId('uploaded_by')
+            $table->foreignUuid('uploaded_by')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->nullOnDelete();
 
             $table->string('document_type', 80);
@@ -179,9 +179,9 @@ return new class extends Migration
             $table->string('verification_status', 30)
                 ->default('pending');
 
-            $table->foreignId('reviewed_by')
+            $table->foreignUuid('reviewed_by')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('users', 'uuid')
                 ->nullOnDelete();
 
             $table->timestamp('reviewed_at')->nullable();

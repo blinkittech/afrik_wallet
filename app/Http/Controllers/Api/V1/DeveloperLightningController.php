@@ -190,7 +190,7 @@ class DeveloperLightningController extends Controller
             $service->assertAccess($request->user(), $this->apiKey($request));
             $record = $service->requestStatus($request->user(), $reference);
             $payment = $record->lightning_payment_id
-                ? LightningPayment::query()->where('user_id', $request->user()->id)->find($record->lightning_payment_id)
+                ? LightningPayment::query()->where('user_id', $request->user()->getKey())->find($record->lightning_payment_id)
                 : null;
 
             return response()->json([
@@ -320,7 +320,7 @@ class DeveloperLightningController extends Controller
         }
 
         return DeveloperLightningApiRequest::query()
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $request->user()->getKey())
             ->where('operation', $operation)
             ->where('idempotency_hash', hash('sha256', $key))
             ->value('reference');

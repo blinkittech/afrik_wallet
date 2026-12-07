@@ -7,6 +7,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Models\BtcMobileMoneyPayout;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -27,7 +28,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory, Notifiable, HasUuids;
+
+    protected $primaryKey = 'uuid';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
 
     protected function casts(): array
     {
@@ -68,15 +75,15 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasMany(Wallet::class);
     }
-    
+
     public function bitcoinTransactions(): HasMany
     {
         return $this->hasMany(BitcoinTransaction::class);
     }
 
-    public function bitcoinPayouts()
+    public function bitcoinPayouts(): HasMany
     {
-        return $this->hasMany(\App\Models\BitcoinPayout::class);
+        return $this->hasMany(BitcoinPayout::class);
     }
 
     public function btcMobileMoneyPayouts(): HasMany
@@ -89,11 +96,9 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(LightningPayment::class);
     }
 
-
-    // Developer accounts
     public function developerAccount(): HasOne
     {
-        return $this->hasOne(DeveloperAccount::class);
+        return $this->hasOne(DeveloperAccount::class, 'user_id', 'uuid');
     }
 
     public function developerApiKeys(): HasMany
@@ -147,5 +152,4 @@ class User extends Authenticatable implements MustVerifyEmail
             )
             ->exists();
     }
-
 }

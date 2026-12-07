@@ -33,7 +33,7 @@ class DeveloperWebhookEventDispatcher
         }
 
         $account = DeveloperAccount::query()
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->getKey())
             ->where('status', DeveloperAccount::STATUS_ACTIVE)
             ->first();
 

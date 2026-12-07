@@ -46,7 +46,7 @@ class DeveloperDepositsController extends Controller
         $apiKey = $request->attributes->get('developer_api_key');
 
         $query = BitcoinTransaction::query()
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network);
 
         if (!empty($validated['status'])) {
@@ -89,7 +89,7 @@ class DeveloperDepositsController extends Controller
         $apiKey = $request->attributes->get('developer_api_key');
 
         $record = BitcoinTransaction::query()
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
             ->whereKey($deposit)
             ->first();

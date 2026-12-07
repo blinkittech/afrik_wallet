@@ -123,7 +123,7 @@ class DeveloperPaymentRequestsController extends Controller
             Log::warning(
                 'Developer API payment request could not be created.',
                 [
-                    'user_id' => $request->user()?->id,
+                    'user_id' => $request->user()?->getKey(),
                     'api_key_id' => $apiKey->id,
                     'exception' => $exception::class,
                 ]
@@ -141,7 +141,7 @@ class DeveloperPaymentRequestsController extends Controller
             Log::error(
                 'Unexpected error while creating a Developer API payment request.',
                 [
-                    'user_id' => $request->user()?->id,
+                    'user_id' => $request->user()?->getKey(),
                     'api_key_id' => $apiKey->id,
                     'exception' => $exception::class,
                 ]
@@ -194,7 +194,7 @@ class DeveloperPaymentRequestsController extends Controller
         $apiKey = $request->attributes->get('developer_api_key');
 
         $account = DeveloperAccount::query()
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $request->user()->getKey())
             ->first();
 
         if (! $account) {
@@ -209,7 +209,7 @@ class DeveloperPaymentRequestsController extends Controller
 
         $query = DeveloperPaymentRequest::query()
             ->where('developer_account_id', $account->id)
-            ->where('user_id', $request->user()->id)
+            ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
             ->with('walletAddress')
             ->withSum('creditedDeposits', 'amount_sats')
@@ -257,7 +257,7 @@ public function show(
     $apiKey = $request->attributes->get('developer_api_key');
 
     $account = DeveloperAccount::query()
-        ->where('user_id', $request->user()->id)
+        ->where('user_id', $request->user()->getKey())
         ->first();
 
     if (! $account) {
@@ -269,7 +269,7 @@ public function show(
     $paymentRequest = DeveloperPaymentRequest::query()
         ->whereKey($paymentRequest->getKey())
         ->where('developer_account_id', $account->id)
-        ->where('user_id', $request->user()->id)
+        ->where('user_id', $request->user()->getKey())
         ->where('network', $apiKey->network)
         ->with([
             'walletAddress',
