@@ -28,7 +28,7 @@ class DeveloperMobileMoneyApiService
     public function assertAccess(User $user, DeveloperApiKey $key): void
     {
         $network = (string) config('bitcoin.network', '');
-        if ($network === '' || $key->network !== $network || $key->user_id !== $user->getKey()) {
+        if ($network === '' || $key->network !== $network || (string) $key->user_id !== (string) $user->getKey()) {
             throw new ForbiddenHttpException('The API key is not authorized for the configured Bitcoin network.');
         }
 

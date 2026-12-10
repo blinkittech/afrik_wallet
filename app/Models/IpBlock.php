@@ -25,7 +25,7 @@ class IpBlock extends Model
 
     public function blockedBy(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'blocked_by');
+        return $this->belongsTo(User::class, 'blocked_by', 'uuid');
     }
 
     public function scopeCurrentlyActive($query)

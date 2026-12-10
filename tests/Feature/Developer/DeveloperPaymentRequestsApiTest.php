@@ -186,7 +186,7 @@ private function createWalletAddress(
             [
                 'amount_sats' => 125000,
                 'reference' => 'ORDER-1001',
-                'description' => 'Customer order 1001',
+                'description' => 'User order 1001',
                 'expires_in_minutes' => 30,
             ],
             [
@@ -202,7 +202,7 @@ private function createWalletAddress(
             ->assertJsonPath('data.credited_amount_sats', 0)
             ->assertJsonPath('data.pending_amount_sats', 0)
             ->assertJsonPath('data.reference', 'ORDER-1001')
-            ->assertJsonPath('data.description', 'Customer order 1001')
+            ->assertJsonPath('data.description', 'User order 1001')
             ->assertJsonPath('data.address', $address->address)
             ->assertJsonPath('data.network', $address->network)
             ->assertJsonPath('data.status', 'pending');

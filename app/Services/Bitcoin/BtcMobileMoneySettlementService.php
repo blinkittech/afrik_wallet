@@ -20,7 +20,7 @@ class BtcMobileMoneySettlementService
     ) {}
 
     /**
-     * Debit the customer's BTC liability before the CamPay request is sent.
+     * Debit the user's BTC liability before the CamPay request is sent.
      * Must be called in the same transaction that moves the payout into its
      * processing state. The unique journal reference makes retries idempotent.
      */
@@ -43,7 +43,7 @@ class BtcMobileMoneySettlementService
                 $this->activityLogger->log(
                     'bitcoin.mobile_money.debited',
                     $payout->user,
-                    'BTC was debited from the customer ledger before the CamPay payout request was dispatched.',
+                    'BTC was debited from the user ledger before the CamPay payout request was dispatched.',
                     [
                         'transfer_reference' => $payout->reference,
                         'ledger_transaction_id' => $journal->id,
@@ -187,7 +187,7 @@ class BtcMobileMoneySettlementService
                 'provider_status' => 'FAILED',
                 'provider_checked_at' => now(),
                 'reservation_released_at' => now(),
-                'failure_reason' => 'CamPay confirmed that the Mobile Money payout failed. The BTC debit was refunded to the customer ledger.',
+                'failure_reason' => 'CamPay confirmed that the Mobile Money payout failed. The BTC debit was refunded to the user ledger.',
                 'provider_response' => $this->safeResponse($providerResult),
             ])->save();
 
@@ -320,24 +320,24 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
 
     private function ledgerAccounts(BtcMobileMoneyPayout $payout): array
     {
-        $customerCode = sprintf('BTC:CUSTOMER:%s:%s', $payout->user_id, $payout->network);
+        $userCode = sprintf('BTC:USER:%s:%s', $payout->user_id, $payout->network);
         $custodyCode = $payout->wallet_source === 'lightning'
             ? 'BTC:LIGHTNING:CUSTODY:' . $payout->network
             : 'BTC:CUSTODY:' . $payout->network;
-        $customer = LedgerAccount::query()->where('code', $customerCode)->lockForUpdate()->first();
+        $user = LedgerAccount::query()->where('code', $userCode)->lockForUpdate()->first();
         $custody = LedgerAccount::query()->where('code', $custodyCode)->lockForUpdate()->first();
 
-        if (! $customer || ! $custody
-            || $customer->user_id !== $payout->user_id
-            || (int) $customer->wallet_id !== (int) $payout->wallet_id
-            || $customer->account_type !== 'liability' || $customer->asset !== 'BTC'
-            || $customer->network !== $payout->network || $customer->status !== 'active'
+        if (! $user || ! $custody
+            || (string) $user->user_id !== (string) $payout->user_id
+            || (int) $user->wallet_id !== (int) $payout->wallet_id
+            || $user->account_type !== 'liability' || $user->asset !== 'BTC'
+            || $user->network !== $payout->network || $user->status !== 'active'
             || $custody->account_type !== 'asset' || $custody->asset !== 'BTC'
             || $custody->network !== $payout->network || $custody->status !== 'active') {
             throw new RuntimeException('BTC ledger accounts are not valid for this Mobile Money payout.');
         }
 
-        return [$customer, $custody];
+        return [$user, $custody];
     }
 
     private function postPayoutDebit(BtcMobileMoneyPayout $payout): LedgerTransaction
@@ -346,13 +346,13 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
             throw new RuntimeException('BTC Mobile Money funding is not independently verified for ledger debit.');
         }
 
-        [$customer, $custody] = $this->ledgerAccounts($payout);
+        [$user, $custody] = $this->ledgerAccounts($payout);
         $reference = 'btc-mobile-money:' . $payout->reference;
         $journal = LedgerTransaction::query()->where('reference', $reference)->lockForUpdate()->first();
 
         if ($journal) {
             $this->assertJournal($journal, 'btc_mobile_money_payout', $payout, [
-                ['account_id' => $customer->id, 'direction' => 'debit'],
+                ['account_id' => $user->id, 'direction' => 'debit'],
                 ['account_id' => $custody->id, 'direction' => 'credit'],
             ]);
             return $journal;
@@ -384,7 +384,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
 
         LedgerEntry::create([
             'ledger_transaction_id' => $journal->id,
-            'ledger_account_id' => $customer->id,
+            'ledger_account_id' => $user->id,
             'direction' => 'debit',
             'amount_sats' => $payout->amount_sats,
         ]);
@@ -400,14 +400,14 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
 
     private function postPayoutRefund(BtcMobileMoneyPayout $payout): LedgerTransaction
     {
-        [$customer, $custody] = $this->ledgerAccounts($payout);
+        [$user, $custody] = $this->ledgerAccounts($payout);
         $reference = 'btc-mobile-money-refund:' . $payout->reference;
         $journal = LedgerTransaction::query()->where('reference', $reference)->lockForUpdate()->first();
 
         if ($journal) {
             $this->assertJournal($journal, 'btc_mobile_money_refund', $payout, [
                 ['account_id' => $custody->id, 'direction' => 'debit'],
-                ['account_id' => $customer->id, 'direction' => 'credit'],
+                ['account_id' => $user->id, 'direction' => 'credit'],
             ]);
         } else {
             $journal = LedgerTransaction::create([
@@ -433,7 +433,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
             ]);
             LedgerEntry::create([
                 'ledger_transaction_id' => $journal->id,
-                'ledger_account_id' => $customer->id,
+                'ledger_account_id' => $user->id,
                 'direction' => 'credit',
                 'amount_sats' => $payout->amount_sats,
             ]);

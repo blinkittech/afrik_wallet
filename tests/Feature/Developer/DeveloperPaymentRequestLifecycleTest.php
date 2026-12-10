@@ -98,7 +98,7 @@ class DeveloperPaymentRequestLifecycleTest extends TestCase
         return BitcoinTransaction::create([
             'wallet_id' => $context['wallet']->id,
             'wallet_address_id' => $context['address']->id,
-            'user_id' => $context['user']->getKey(),
+            'user_id' => $context['user']->id,
             'network' => 'testnet4',
             'txid' => hash('sha256', (string) Str::uuid()),
             'vout' => 0,

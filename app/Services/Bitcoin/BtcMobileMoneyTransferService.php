@@ -20,7 +20,7 @@ use Throwable;
 class BtcMobileMoneyTransferService
 {
     public function __construct(
-        private readonly BitcoinCustomerBalanceService $customerBalance,
+        private readonly BitcoinUserBalanceService $userBalance,
         private readonly TwoFactorService $twoFactor,
         private readonly FiatPayoutProvider $provider,
         private readonly BtcMobileMoneySettlementService $settlement,
@@ -70,13 +70,13 @@ class BtcMobileMoneyTransferService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            if (! $wallet || $wallet->user_id !== $lockedUser->getKey()
+            if (! $wallet || (string) $wallet->user_id !== (string) $lockedUser->getKey()
                 || $wallet->asset !== 'BTC' || $wallet->network !== $payout->network
                 || $wallet->status !== 'active') {
                 throw ValidationException::withMessages(['code' => 'The Bitcoin wallet for this transfer is not valid.']);
             }
 
-            $codeAccount = sprintf('BTC:CUSTOMER:%s:%s', $lockedUser->getKey(), $payout->network);
+            $codeAccount = sprintf('BTC:USER:%s:%s', $lockedUser->getKey(), $payout->network);
             $account = LedgerAccount::query()->where('code', $codeAccount)
                 ->where('user_id', $lockedUser->getKey())->where('wallet_id', $wallet->id)
                 ->where('account_type', 'liability')->where('asset', 'BTC')
@@ -87,7 +87,7 @@ class BtcMobileMoneyTransferService
                 throw ValidationException::withMessages(['code' => 'Your BTC ledger account is not available.']);
             }
 
-            $posted = $this->customerBalance->getPostedBalanceForAccount($account);
+            $posted = $this->userBalance->getPostedBalanceForAccount($account);
             $bitcoinReserved = (int) BitcoinPayout::query()
                 ->where('user_id', $lockedUser->getKey())->where('network', $payout->network)
                 ->reservingBalance()->sum('total_debit_sats');
@@ -122,12 +122,12 @@ class BtcMobileMoneyTransferService
                 'reservation_released_at' => null,
             ])->save();
 
-            // Post the customer debit in this same transaction. Once this
+            // Post the user debit in this same transaction. Once this
             // commits, the amount is no longer available for another spend.
             $this->settlement->debitForDispatch($payout->fresh());
 
             $this->activityLogger->log('bitcoin.mobile_money.authorized', $lockedUser,
-                'BTC to Mobile Money transfer authorized; the customer BTC ledger was debited before CamPay dispatch.',
+                'BTC to Mobile Money transfer authorized; the user BTC ledger was debited before CamPay dispatch.',
                 [
                     'transfer_reference' => $payout->reference,
                     'wallet_source' => $payout->wallet_source,

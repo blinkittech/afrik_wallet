@@ -5,7 +5,6 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Models\BtcMobileMoneyPayout;
-use App\Notifications\CustomerPasswordResetNotification;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -22,20 +21,25 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 #[Hidden([
     'password',
-    'remember_token',
     'two_factor_secret',
     'two_factor_recovery_codes',
+    'api_token_hash',
+    'api_auth_challenge_hash',
+    'api_token_expires_at',
+    'api_token_last_used_at',
+    'api_auth_challenge_expires_at',
+    'api_auth_challenge_attempts',
+    'two_factor_setup_secret',
 ])]
 class User extends Authenticatable implements MustVerifyEmail
 {
-    /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, HasUuids;
-
     protected $primaryKey = 'uuid';
 
-    public $incrementing = false;
-
     protected $keyType = 'string';
+
+    public $incrementing = false;
+    /** @use HasFactory<UserFactory> */
+    use HasFactory, Notifiable, HasUuids;
 
     protected function casts(): array
     {
@@ -48,18 +52,22 @@ class User extends Authenticatable implements MustVerifyEmail
             'two_factor_enabled_at' => 'datetime',
             'last_login_at' => 'datetime',
             'password_changed_at' => 'datetime',
+            'api_token_expires_at' => 'datetime',
+            'api_token_last_used_at' => 'datetime',
+            'api_auth_challenge_expires_at' => 'datetime',
+            'two_factor_setup_secret' => 'encrypted',
             'is_admin' => 'boolean',
         ];
     }
 
     public function sendEmailVerificationNotification(): void
     {
-        $this->notify(new \App\Notifications\CustomerVerifyEmailNotification());
+        $this->notify(new \App\Notifications\UserVerifyEmailNotification());
     }
 
-    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    public function sendPasswordResetNotification($token): void
     {
-        $this->notify(new CustomerPasswordResetNotification($token));
+        $this->notify(new \App\Notifications\UserPasswordResetNotification($token));
     }
 
     public function isAdmin(): bool
@@ -69,7 +77,7 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function profile(): HasOne
     {
-        return $this->hasOne(UserProfile::class);
+        return $this->hasOne(UserProfile::class, 'user_id', 'uuid');
     }
 
     public function hasCompletedProfile(): bool
@@ -82,36 +90,33 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->two_factor_enabled_at !== null;
     }
 
-    public function customerAccessTokens(): HasMany
-    {
-        return $this->hasMany(CustomerAccessToken::class, 'user_id', 'uuid');
-    }
-
     public function wallets(): HasMany
     {
-        return $this->hasMany(Wallet::class);
+        return $this->hasMany(Wallet::class, 'user_id', 'uuid');
     }
-
+    
     public function bitcoinTransactions(): HasMany
     {
-        return $this->hasMany(BitcoinTransaction::class);
+        return $this->hasMany(BitcoinTransaction::class, 'user_id', 'uuid');
     }
 
-    public function bitcoinPayouts(): HasMany
+    public function bitcoinPayouts()
     {
-        return $this->hasMany(BitcoinPayout::class);
+        return $this->hasMany(\App\Models\BitcoinPayout::class, 'user_id', 'uuid');
     }
 
     public function btcMobileMoneyPayouts(): HasMany
     {
-        return $this->hasMany(BtcMobileMoneyPayout::class);
+        return $this->hasMany(BtcMobileMoneyPayout::class, 'user_id', 'uuid');
     }
 
     public function lightningPayments(): HasMany
     {
-        return $this->hasMany(LightningPayment::class);
+        return $this->hasMany(LightningPayment::class, 'user_id', 'uuid');
     }
 
+
+    // Developer accounts
     public function developerAccount(): HasOne
     {
         return $this->hasOne(DeveloperAccount::class, 'user_id', 'uuid');
@@ -119,14 +124,15 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function developerApiKeys(): HasMany
     {
-        return $this->hasMany(DeveloperApiKey::class);
+        return $this->hasMany(DeveloperApiKey::class, 'user_id', 'uuid');
     }
 
     public function reviewedDeveloperApplications(): HasMany
     {
         return $this->hasMany(
             DeveloperComplianceApplication::class,
-            'reviewed_by'
+            'reviewed_by',
+            'uuid'
         );
     }
 
@@ -134,7 +140,8 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasMany(
             DeveloperComplianceDocument::class,
-            'reviewed_by'
+            'reviewed_by',
+            'uuid'
         );
     }
 
@@ -142,7 +149,8 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasMany(
             DeveloperComplianceDocument::class,
-            'uploaded_by'
+            'uploaded_by',
+            'uuid'
         );
     }
 
@@ -168,4 +176,5 @@ class User extends Authenticatable implements MustVerifyEmail
             )
             ->exists();
     }
+
 }

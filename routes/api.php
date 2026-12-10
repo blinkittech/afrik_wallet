@@ -1,8 +1,23 @@
 <?php
 
+use App\Http\Controllers\Api\UserAuthController;
+use App\Http\Controllers\Api\UserWalletController;
+use App\Http\Controllers\Api\UserBitcoinPayoutController;
+use App\Http\Controllers\Api\UserLightningController;
+use App\Http\Controllers\Api\UserMobileMoneyController;
+use App\Http\Controllers\Api\UserActivityController;
+use App\Http\Controllers\Api\DeveloperAccountController;
+use App\Http\Controllers\Api\DeveloperComplianceController;
+use App\Http\Controllers\Api\DeveloperWebhookController;
+use App\Http\Controllers\Api\Admin\DeveloperComplianceController as AdminDeveloperComplianceController;
+use App\Http\Controllers\Api\Admin\IpBlockController as AdminIpBlockController;
+use App\Http\Controllers\Api\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Api\Admin\ActivityLogController as AdminActivityLogController;
+use App\Http\Middleware\EnsureAdminUser;
+use App\Http\Middleware\AuthenticateUserApiToken;
+use App\Http\Middleware\EnsureUserAccountReady;
+
 use App\Http\Controllers\Api\V1\DeveloperController;
-use App\Http\Controllers\Api\V1\CustomerAuthController;
-use App\Http\Controllers\Api\V1\CustomerWalletController;
 use App\Http\Controllers\Api\V1\TransactionsController;
 use App\Http\Controllers\Api\V1\WalletController;
 use App\Http\Controllers\CamPayBtcMobileMoneyWebhookController;
@@ -21,50 +36,128 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| Customer authentication and wallet API
+| User authentication and custodial wallet API
 |--------------------------------------------------------------------------
-| Customer bearer tokens authenticate the same users that own the existing
-| wallets and ledger accounts. Financial routes require verified email, a
-| completed profile and enabled Google Authenticator.
+| User identity is the UUID primary key on users. These bearer tokens are
+| separate from Developer API keys and do not require a new token table.
 */
-
 Route::prefix('auth')->name('api.auth.')->group(function (): void {
-    Route::post('/register', [CustomerAuthController::class, 'register'])->middleware('throttle:5,1')->name('register');
-    Route::post('/login', [CustomerAuthController::class, 'login'])->middleware('throttle:10,1')->name('login');
-    Route::post('/two-factor/challenge', [CustomerAuthController::class, 'verifyTwoFactorChallenge'])->middleware('throttle:5,1')->name('two-factor.challenge');
-    Route::get('/email/verify/{id}/{hash}', [CustomerAuthController::class, 'verifyEmail'])->middleware(['signed', 'throttle:10,1'])->name('email.verify');
-    Route::post('/password/forgot', [CustomerAuthController::class, 'forgotPassword'])->middleware('throttle:5,1')->name('password.forgot');
-    Route::post('/password/reset', [CustomerAuthController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.reset');
+    Route::post('/register', [UserAuthController::class, 'register'])->middleware('throttle:5,1')->name('register');
+    Route::post('/login', [UserAuthController::class, 'login'])->middleware('throttle:10,1')->name('login');
+    Route::post('/password/forgot', [UserAuthController::class, 'forgotPassword'])->middleware('throttle:3,1')->name('password.forgot');
+    Route::post('/password/reset', [UserAuthController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.reset');
+    Route::get('/email/verify/{uuid}/{hash}', [UserAuthController::class, 'verifyEmail'])->whereUuid('uuid')->middleware(['signed', 'throttle:6,1'])->name('email.verify');
+    Route::post('/two-factor/challenge', [UserAuthController::class, 'completeTwoFactorChallenge'])->middleware('throttle:10,1')->name('two-factor.challenge');
 
-    Route::middleware('customer.token')->group(function (): void {
-        Route::get('/me', [CustomerAuthController::class, 'me'])->name('me');
-        Route::post('/logout', [CustomerAuthController::class, 'logout'])->name('logout');
-        Route::post('/email/resend', [CustomerAuthController::class, 'resendVerification'])->middleware('throttle:3,1')->name('email.resend');
-        Route::post('/profile', [CustomerAuthController::class, 'completeProfile'])->middleware('throttle:5,1')->name('profile.complete');
-        Route::put('/profile', [CustomerAuthController::class, 'updateProfile'])->middleware('throttle:10,1')->name('profile.update');
-        Route::put('/password', [CustomerAuthController::class, 'changePassword'])->middleware('throttle:5,1')->name('password.change');
-        Route::post('/two-factor/setup', [CustomerAuthController::class, 'setupTwoFactor'])->middleware('throttle:5,1')->name('two-factor.setup');
-        Route::post('/two-factor/confirm', [CustomerAuthController::class, 'confirmTwoFactor'])->middleware('throttle:5,1')->name('two-factor.confirm');
-        Route::get('/two-factor/recovery-codes', [CustomerAuthController::class, 'recoveryCodes'])->name('two-factor.recovery-codes');
-        Route::post('/two-factor/recovery-codes/regenerate', [CustomerAuthController::class, 'regenerateRecoveryCodes'])->middleware('throttle:5,1')->name('two-factor.recovery-codes.regenerate');
-        Route::post('/two-factor/disable', [CustomerAuthController::class, 'disableTwoFactor'])->middleware('throttle:5,1')->name('two-factor.disable');
-
+    Route::middleware([AuthenticateUserApiToken::class, 'throttle:120,1'])->group(function (): void {
+        Route::get('/me', [UserAuthController::class, 'me'])->name('me');
+        Route::post('/logout', [UserAuthController::class, 'logout'])->name('logout');
+        Route::post('/password/change', [UserAuthController::class, 'changePassword'])->name('password.change');
+        Route::post('/email/resend', [UserAuthController::class, 'resendVerification'])->middleware('throttle:3,1')->name('email.resend');
+        Route::put('/profile', [UserAuthController::class, 'completeProfile'])->name('profile.complete');
+        Route::post('/two-factor/setup', [UserAuthController::class, 'setupTwoFactor'])->name('two-factor.setup');
+        Route::post('/two-factor/confirm', [UserAuthController::class, 'confirmTwoFactor'])->name('two-factor.confirm');
+        Route::post('/two-factor/recovery-codes', [UserAuthController::class, 'regenerateRecoveryCodes'])->middleware('throttle:5,1')->name('two-factor.recovery-codes');
+        Route::post('/two-factor/disable', [UserAuthController::class, 'disableTwoFactor'])->middleware('throttle:5,1')->name('two-factor.disable');
     });
 });
 
-Route::middleware(['customer.token', 'customer.ready'])
-    ->prefix('customer')
-    ->name('api.customer.')
+Route::middleware([AuthenticateUserApiToken::class, 'throttle:120,1'])->group(function (): void {
+    Route::get('/activity', [UserActivityController::class, 'index']);
+});
+
+Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::class, 'throttle:120,1'])->group(function (): void {
+    // Custodial Bitcoin wallet and transaction history.
+    Route::get('/wallet', [UserWalletController::class, 'show']);
+    Route::get('/wallet/balance', [UserWalletController::class, 'balance']);
+    Route::post('/wallet/address', [UserWalletController::class, 'address']);
+    Route::get('/transactions', [UserWalletController::class, 'transactions']);
+
+    // Bitcoin withdrawals use a prepare, TOTP authorize, and scheduled execute lifecycle.
+    Route::get('/bitcoin/payouts', [UserBitcoinPayoutController::class, 'index']);
+    Route::post('/bitcoin/payouts', [UserBitcoinPayoutController::class, 'store']);
+    Route::get('/bitcoin/payouts/{payout}', [UserBitcoinPayoutController::class, 'show'])->whereNumber('payout');
+    Route::post('/bitcoin/payouts/{payout}/authorize', [UserBitcoinPayoutController::class, 'authorize'])->whereNumber('payout');
+    Route::post('/bitcoin/payouts/{payout}/cancel', [UserBitcoinPayoutController::class, 'cancel'])->whereNumber('payout');
+
+    // Lightning receive and send workflows.
+    Route::get('/lightning/payments', [UserLightningController::class, 'index']);
+    Route::post('/lightning/invoices', [UserLightningController::class, 'createInvoice']);
+    Route::post('/lightning/payments', [UserLightningController::class, 'preparePayment']);
+    Route::get('/lightning/payments/{payment}', [UserLightningController::class, 'show'])->whereNumber('payment');
+    Route::post('/lightning/payments/{payment}/authorize', [UserLightningController::class, 'authorizePayment'])->whereNumber('payment');
+    Route::post('/lightning/payments/{payment}/refresh', [UserLightningController::class, 'refresh'])->whereNumber('payment');
+    Route::post('/lightning/invoices/{payment}/cancel', [UserLightningController::class, 'cancelInvoice'])->whereNumber('payment');
+
+    // Cameroon BTC-to-XAF Mobile Money workflows.
+    Route::get('/mobile-money/rates', [UserMobileMoneyController::class, 'rates']);
+    Route::post('/mobile-money/quotes/preview', [UserMobileMoneyController::class, 'preview']);
+    Route::post('/mobile-money/quotes', [UserMobileMoneyController::class, 'quote']);
+    Route::get('/mobile-money/payouts', [UserMobileMoneyController::class, 'index']);
+    Route::get('/mobile-money/payouts/{payout}', [UserMobileMoneyController::class, 'show'])->whereNumber('payout');
+    Route::post('/mobile-money/payouts/{payout}/authorize', [UserMobileMoneyController::class, 'authorize'])->whereNumber('payout');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Developer account, key management, and compliance API
+|--------------------------------------------------------------------------
+*/
+Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::class, 'throttle:120,1'])
+    ->prefix('developer')
+    ->name('api.developer.')
     ->group(function (): void {
-        Route::get('/wallet', [CustomerWalletController::class, 'show'])->name('wallet.show');
-        Route::get('/wallet/balance', [CustomerWalletController::class, 'balance'])->name('wallet.balance');
-        Route::post('/wallet/address', [CustomerWalletController::class, 'receiveAddress'])->middleware('throttle:5,1')->name('wallet.address');
-        Route::get('/transactions', [CustomerWalletController::class, 'transactions'])->name('transactions.index');
-        Route::get('/deposits', [CustomerWalletController::class, 'deposits'])->name('deposits.index');
-        Route::get('/deposits/{deposit}', [CustomerWalletController::class, 'showDeposit'])->whereNumber('deposit')->name('deposits.show');
-        Route::get('/transactions/{type}/{reference}', [CustomerWalletController::class, 'showTransaction'])
-            ->whereIn('type', ['deposit', 'withdrawal', 'mobile_money', 'lightning_receive', 'lightning_send'])
-            ->name('transactions.show');
+        Route::get('/', [DeveloperAccountController::class, 'show'])->name('show');
+        Route::post('/activate', [DeveloperAccountController::class, 'activate'])->name('activate');
+        Route::get('/api-keys', [DeveloperAccountController::class, 'keys'])->name('api-keys.index');
+        Route::post('/api-keys', [DeveloperAccountController::class, 'createKey'])->name('api-keys.store');
+        Route::post('/api-keys/{apiKey}/rotate', [DeveloperAccountController::class, 'rotateKey'])->whereNumber('apiKey')->name('api-keys.rotate');
+        Route::post('/api-keys/{apiKey}/revoke', [DeveloperAccountController::class, 'revokeKey'])->whereNumber('apiKey')->name('api-keys.revoke');
+        Route::delete('/api-keys/{apiKey}', [DeveloperAccountController::class, 'deleteTestKey'])->whereNumber('apiKey')->name('api-keys.destroy');
+
+        Route::get('/webhooks', [DeveloperWebhookController::class, 'index'])->name('webhooks.index');
+        Route::post('/webhooks', [DeveloperWebhookController::class, 'store'])->name('webhooks.store');
+        Route::post('/webhooks/{webhook}/toggle', [DeveloperWebhookController::class, 'toggle'])->whereNumber('webhook')->name('webhooks.toggle');
+        Route::post('/webhooks/{webhook}/rotate-secret', [DeveloperWebhookController::class, 'rotateSecret'])->whereNumber('webhook')->name('webhooks.rotate-secret');
+        Route::get('/webhooks/{webhook}/deliveries', [DeveloperWebhookController::class, 'deliveries'])->whereNumber('webhook')->name('webhooks.deliveries');
+        Route::delete('/webhooks/{webhook}', [DeveloperWebhookController::class, 'destroy'])->whereNumber('webhook')->name('webhooks.destroy');
+
+        Route::get('/compliance', [DeveloperComplianceController::class, 'show'])->name('compliance.show');
+        Route::post('/compliance/applications', [DeveloperComplianceController::class, 'store'])->name('compliance.applications.store');
+        Route::post('/compliance/additional-information', [DeveloperComplianceController::class, 'submitAdditionalInformation'])->name('compliance.additional-information');
+        Route::post('/compliance/documents', [DeveloperComplianceController::class, 'uploadDocument'])->name('compliance.documents.store');
+        Route::get('/compliance/documents/{document}/download', [DeveloperComplianceController::class, 'downloadDocument'])->whereNumber('document')->name('compliance.documents.download');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Administrator API
+|--------------------------------------------------------------------------
+| Administrator access is an additional capability on the existing User
+| identity. It does not replace user authentication or Developer API keys.
+*/
+Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::class, EnsureAdminUser::class, 'throttle:120,1'])
+    ->prefix('admin')
+    ->name('api.admin.')
+    ->group(function (): void {
+        Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+        Route::get('/users/{user}', [AdminUserController::class, 'show'])->whereUuid('user')->name('users.show');
+        Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])->name('activity-logs.index');
+        Route::get('/activity-logs/{activityLog}', [AdminActivityLogController::class, 'show'])->whereNumber('activityLog')->name('activity-logs.show');
+
+        Route::get('/developer/compliance/applications', [AdminDeveloperComplianceController::class, 'index'])->name('developer.compliance.index');
+        Route::get('/developer/compliance/applications/{application}', [AdminDeveloperComplianceController::class, 'show'])->whereNumber('application')->name('developer.compliance.show');
+        Route::post('/developer/compliance/applications/{application}/start-review', [AdminDeveloperComplianceController::class, 'startReview'])->whereNumber('application')->name('developer.compliance.start-review');
+        Route::post('/developer/compliance/applications/{application}/request-information', [AdminDeveloperComplianceController::class, 'requestInformation'])->whereNumber('application')->name('developer.compliance.request-information');
+        Route::post('/developer/compliance/applications/{application}/approve', [AdminDeveloperComplianceController::class, 'approve'])->whereNumber('application')->name('developer.compliance.approve');
+        Route::post('/developer/compliance/applications/{application}/reject', [AdminDeveloperComplianceController::class, 'reject'])->whereNumber('application')->name('developer.compliance.reject');
+        Route::post('/developer/compliance/applications/{application}/documents/{document}/review', [AdminDeveloperComplianceController::class, 'reviewDocument'])->whereNumber('application')->whereNumber('document')->name('developer.compliance.documents.review');
+        Route::get('/developer/compliance/applications/{application}/documents/{document}/download', [AdminDeveloperComplianceController::class, 'downloadDocument'])->whereNumber('application')->whereNumber('document')->name('developer.compliance.documents.download');
+
+        Route::get('/ip-blocks', [AdminIpBlockController::class, 'index'])->name('ip-blocks.index');
+        Route::post('/ip-blocks', [AdminIpBlockController::class, 'store'])->name('ip-blocks.store');
+        Route::post('/ip-blocks/{ipBlock}/toggle', [AdminIpBlockController::class, 'toggle'])->whereNumber('ipBlock')->name('ip-blocks.toggle');
+        Route::delete('/ip-blocks/{ipBlock}', [AdminIpBlockController::class, 'destroy'])->whereNumber('ipBlock')->name('ip-blocks.destroy');
     });
 
 /*
@@ -88,7 +181,8 @@ Route::post(
 |--------------------------------------------------------------------------
 |
 | API keys are scoped to the currently configured Bitcoin network.
-| Payout endpoints require their dedicated authorization and financial controls.
+| Financial operations remain subject to explicit scopes, compliance gates,
+| authorization checks, payout controls, and scheduled reconciliation.
 |
 */
 

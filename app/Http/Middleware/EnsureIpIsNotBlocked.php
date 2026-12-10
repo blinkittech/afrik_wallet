@@ -54,17 +54,14 @@ class EnsureIpIsNotBlocked
             return $next($request);
         }
 
-        if ($request->expectsJson() || $request->is('api/*')) {
-            return response()->json([
-                'success' => false,
+        return response()->json([
+            'success' => false,
+            'error' => [
+                'code' => 'ip_blocked',
                 'message' => 'Access from this IP address has been restricted.',
-                'code' => 'IP_BLOCKED',
-            ], 403);
-        }
-
-        return response()->view('errors.ip-blocked', [
-            'reason' => $block->reason,
-            'expiresAt' => $block->expires_at,
+                'reason' => $block->reason,
+                'expires_at' => $block->expires_at?->toIso8601String(),
+            ],
         ], 403);
     }
 }

@@ -25,7 +25,7 @@ class LedgerService
      * Credit a confirmed Bitcoin deposit using a balanced journal.
      *
      * Debit:  AFRIK Bitcoin custody asset.
-     * Credit: Customer Bitcoin liability.
+     * Credit: User Bitcoin liability.
      *
      * Returns true when a new credit is posted.
      * Returns false when the deposit was already credited.
@@ -93,7 +93,7 @@ class LedgerService
                 ->firstOrFail();
 
             if (
-                $wallet->user_id !== $deposit->user_id
+                (string) $wallet->user_id !== (string) $deposit->user_id
                 || $wallet->network !== $deposit->network
                 || $wallet->asset !== 'BTC'
                 || $wallet->status !== 'active'
@@ -199,21 +199,21 @@ class LedgerService
             }
 
             /*
-             * Create or retrieve the customer's Bitcoin liability account.
+             * Create or retrieve the user's Bitcoin liability account.
              */
-            $customerCode = sprintf(
-                'BTC:CUSTOMER:%s:%s',
+            $userCode = sprintf(
+                'BTC:USER:%s:%s',
                 $user->getKey(),
                 $deposit->network
             );
 
-            $customerAccount = LedgerAccount::query()
+            $userAccount = LedgerAccount::query()
                 ->firstOrCreate(
-                    ['code' => $customerCode],
+                    ['code' => $userCode],
                     [
                         'user_id' => $user->getKey(),
                         'wallet_id' => $wallet->id,
-                        'name' => 'Customer Bitcoin Liability',
+                        'name' => 'User Bitcoin Liability',
                         'account_type' => 'liability',
                         'asset' => 'BTC',
                         'network' => $deposit->network,
@@ -221,21 +221,21 @@ class LedgerService
                     ]
                 );
 
-            $customerAccount = LedgerAccount::query()
-                ->whereKey($customerAccount->id)
+            $userAccount = LedgerAccount::query()
+                ->whereKey($userAccount->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
             if (
-                $customerAccount->user_id !== $user->getKey()
-                || (int) $customerAccount->wallet_id !== (int) $wallet->id
-                || $customerAccount->account_type !== 'liability'
-                || $customerAccount->asset !== 'BTC'
-                || $customerAccount->network !== $deposit->network
-                || $customerAccount->status !== 'active'
+                (string) $userAccount->user_id !== (string) $user->getKey()
+                || (int) $userAccount->wallet_id !== (int) $wallet->id
+                || $userAccount->account_type !== 'liability'
+                || $userAccount->asset !== 'BTC'
+                || $userAccount->network !== $deposit->network
+                || $userAccount->status !== 'active'
             ) {
                 throw new RuntimeException(
-                    'Customer Bitcoin liability account validation failed.'
+                    'User Bitcoin liability account validation failed.'
                 );
             }
 
@@ -247,7 +247,7 @@ class LedgerService
                 'type' => 'bitcoin_deposit',
                 'asset' => 'BTC',
                 'network' => $deposit->network,
-                'description' => 'Confirmed Bitcoin customer deposit.',
+                'description' => 'Confirmed Bitcoin user deposit.',
                 'bitcoin_transaction_id' => $deposit->id,
                 'metadata' => [
                     'txid' => $deposit->txid,
@@ -270,7 +270,7 @@ class LedgerService
 
             LedgerEntry::create([
                 'ledger_transaction_id' => $journal->id,
-                'ledger_account_id' => $customerAccount->id,
+                'ledger_account_id' => $userAccount->id,
                 'direction' => 'credit',
                 'amount_sats' => $deposit->amount_sats,
             ]);
@@ -300,7 +300,7 @@ class LedgerService
             $this->activityLogger->log(
                 'bitcoin.deposit.credited',
                 $user,
-                'Bitcoin deposit credited to customer ledger.',
+                'Bitcoin deposit credited to user ledger.',
                 [
                     'bitcoin_transaction_id' => $deposit->id,
                     'ledger_transaction_id' => $journal->id,
@@ -327,7 +327,7 @@ class LedgerService
 
     /**
      * Post a verified Lightning-funded BTC-to-Mobile-Money invoice.
-     * Debit Lightning channel custody and credit the customer's BTC liability.
+     * Debit Lightning channel custody and credit the user's BTC liability.
      * Idempotency is enforced by a unique payment-hash-derived journal reference.
      */
     public function creditLightningMobileMoneyFunding(\App\Models\BtcMobileMoneyPayout $payout): bool
@@ -346,7 +346,7 @@ class LedgerService
             $existing = LedgerTransaction::query()->where('reference', $reference)->lockForUpdate()->first();
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->firstOrFail();
-            if ($wallet->user_id !== $payout->user_id || $wallet->asset !== 'BTC'
+            if ((string) $wallet->user_id !== (string) $payout->user_id || $wallet->asset !== 'BTC'
                 || $wallet->network !== $payout->network || $wallet->status !== 'active') {
                 throw new RuntimeException('Lightning funding wallet validation failed.');
             }
@@ -361,17 +361,17 @@ class LedgerService
                 throw new RuntimeException('Lightning custody ledger account validation failed.');
             }
 
-            $customerCode = sprintf('BTC:CUSTOMER:%s:%s', $payout->user_id, $payout->network);
-            $customer = LedgerAccount::query()->firstOrCreate(['code' => $customerCode], [
+            $userCode = sprintf('BTC:USER:%s:%s', $payout->user_id, $payout->network);
+            $user = LedgerAccount::query()->firstOrCreate(['code' => $userCode], [
                 'user_id' => $payout->user_id, 'wallet_id' => $wallet->id,
-                'name' => 'Customer Bitcoin Liability', 'account_type' => 'liability',
+                'name' => 'User Bitcoin Liability', 'account_type' => 'liability',
                 'asset' => 'BTC', 'network' => $payout->network, 'status' => 'active',
             ]);
-            $customer = LedgerAccount::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
-            if ($customer->user_id !== $payout->user_id || (int) $customer->wallet_id !== (int) $wallet->id
-                || $customer->account_type !== 'liability' || $customer->asset !== 'BTC'
-                || $customer->network !== $payout->network || $customer->status !== 'active') {
-                throw new RuntimeException('Customer BTC liability account validation failed.');
+            $user = LedgerAccount::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if ((string) $user->user_id !== (string) $payout->user_id || (int) $user->wallet_id !== (int) $wallet->id
+                || $user->account_type !== 'liability' || $user->asset !== 'BTC'
+                || $user->network !== $payout->network || $user->status !== 'active') {
+                throw new RuntimeException('User BTC liability account validation failed.');
             }
 
             if ($existing) {
@@ -398,7 +398,7 @@ class LedgerService
                         'amount_sats' => (int) $payout->amount_sats,
                     ],
                     [
-                        'code' => $customerCode,
+                        'code' => $userCode,
                         'direction' => 'credit',
                         'amount_sats' => (int) $payout->amount_sats,
                     ],
@@ -439,14 +439,14 @@ class LedgerService
             ]);
             LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $custody->id,
                 'direction' => 'debit', 'amount_sats' => (int) $payout->amount_sats]);
-            LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $customer->id,
+            LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $user->id,
                 'direction' => 'credit', 'amount_sats' => (int) $payout->amount_sats]);
 
             return true;
         }, 3);
     }
 
-    /** Post a settled generic Lightning receive invoice to the customer BTC liability. */
+    /** Post a settled generic Lightning receive invoice to the user BTC liability. */
     public function creditLightningWalletReceive(\App\Models\LightningPayment $payment): bool
     {
         return DB::transaction(function () use ($payment): bool {
@@ -458,7 +458,7 @@ class LedgerService
             }
 
             $wallet = Wallet::query()->whereKey($payment->wallet_id)->lockForUpdate()->firstOrFail();
-            if ($wallet->user_id !== $payment->user_id || $wallet->asset !== 'BTC'
+            if ((string) $wallet->user_id !== (string) $payment->user_id || $wallet->asset !== 'BTC'
                 || $wallet->network !== $payment->network || $wallet->status !== 'active') {
                 throw new RuntimeException('Lightning receive wallet validation failed.');
             }
@@ -477,7 +477,7 @@ class LedgerService
                 }
                 $this->assertLightningJournalEntries($existing, [
                     ['code' => 'BTC:LIGHTNING:CUSTODY:' . $payment->network, 'direction' => 'debit', 'amount' => (int) $payment->amount_sats, 'account_type' => 'asset'],
-                    ['code' => sprintf('BTC:CUSTOMER:%s:%s', $payment->user_id, $payment->network), 'direction' => 'credit', 'amount' => (int) $payment->amount_sats, 'account_type' => 'liability'],
+                    ['code' => sprintf('BTC:USER:%s:%s', $payment->user_id, $payment->network), 'direction' => 'credit', 'amount' => (int) $payment->amount_sats, 'account_type' => 'liability'],
                 ]);
                 $payment->forceFill(['ledger_posted_at' => $existing->posted_at])->save();
                 $this->webhookEventDispatcher->dispatchLightningDepositConfirmed($payment->fresh());
@@ -488,9 +488,9 @@ class LedgerService
                 'BTC:LIGHTNING:CUSTODY:' . $payment->network,
                 'Lightning Channel Custody Asset', 'asset', null, null, $payment->network
             );
-            $customer = $this->lightningLedgerAccount(
-                sprintf('BTC:CUSTOMER:%s:%s', $payment->user_id, $payment->network),
-                'Customer Bitcoin Liability', 'liability', $payment->user_id, $wallet->id, $payment->network
+            $user = $this->lightningLedgerAccount(
+                sprintf('BTC:USER:%s:%s', $payment->user_id, $payment->network),
+                'User Bitcoin Liability', 'liability', $payment->user_id, $wallet->id, $payment->network
             );
 
             $journal = LedgerTransaction::create([
@@ -511,7 +511,7 @@ class LedgerService
             ]);
 
             LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $custody->id, 'direction' => 'debit', 'amount_sats' => (int) $payment->amount_sats]);
-            LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $customer->id, 'direction' => 'credit', 'amount_sats' => (int) $payment->amount_sats]);
+            LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $user->id, 'direction' => 'credit', 'amount_sats' => (int) $payment->amount_sats]);
             $payment->forceFill(['ledger_posted_at' => $journal->posted_at])->save();
             $this->webhookEventDispatcher->dispatchLightningDepositConfirmed($payment->fresh());
             return true;
@@ -532,7 +532,7 @@ class LedgerService
             }
 
             $wallet = Wallet::query()->whereKey($payment->wallet_id)->lockForUpdate()->firstOrFail();
-            if ($wallet->user_id !== $payment->user_id || $wallet->asset !== 'BTC'
+            if ((string) $wallet->user_id !== (string) $payment->user_id || $wallet->asset !== 'BTC'
                 || $wallet->network !== $payment->network || $wallet->status !== 'active') {
                 throw new RuntimeException('Lightning payment wallet validation failed.');
             }
@@ -551,7 +551,7 @@ class LedgerService
                     throw new RuntimeException('Existing Lightning payment journal conflicts with the successful payment.');
                 }
                 $expectedEntries = [
-                    ['code' => sprintf('BTC:CUSTOMER:%s:%s', $payment->user_id, $payment->network), 'direction' => 'debit', 'amount' => (int) $payment->total_debit_sats, 'account_type' => 'liability'],
+                    ['code' => sprintf('BTC:USER:%s:%s', $payment->user_id, $payment->network), 'direction' => 'debit', 'amount' => (int) $payment->total_debit_sats, 'account_type' => 'liability'],
                     ['code' => 'BTC:LIGHTNING:CUSTODY:' . $payment->network, 'direction' => 'credit', 'amount' => (int) $payment->amount_sats, 'account_type' => 'asset'],
                 ];
                 if ((int) $payment->fee_sats > 0) {
@@ -567,13 +567,13 @@ class LedgerService
                 'BTC:LIGHTNING:CUSTODY:' . $payment->network,
                 'Lightning Channel Custody Asset', 'asset', null, null, $payment->network
             );
-            $customer = $this->lightningLedgerAccount(
-                sprintf('BTC:CUSTOMER:%s:%s', $payment->user_id, $payment->network),
-                'Customer Bitcoin Liability', 'liability', $payment->user_id, $wallet->id, $payment->network
+            $user = $this->lightningLedgerAccount(
+                sprintf('BTC:USER:%s:%s', $payment->user_id, $payment->network),
+                'User Bitcoin Liability', 'liability', $payment->user_id, $wallet->id, $payment->network
             );
 
             $entries = [
-                ['account' => $customer, 'direction' => 'debit', 'amount' => (int) $payment->total_debit_sats],
+                ['account' => $user, 'direction' => 'debit', 'amount' => (int) $payment->total_debit_sats],
                 ['account' => $custody, 'direction' => 'credit', 'amount' => (int) $payment->amount_sats],
             ];
             if ((int) $payment->fee_sats > 0) {
@@ -655,7 +655,7 @@ class LedgerService
         $account = LedgerAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
         $userMatches = $userId === null
             ? $account->user_id === null
-            : $account->user_id === $userId;
+            : (string) $account->user_id === (string) $userId;
         $walletMatches = $walletId === null
             ? $account->wallet_id === null
             : (int) $account->wallet_id === $walletId;
@@ -691,8 +691,8 @@ class LedgerService
 
         $expectedCustodyCode = 'BTC:CUSTODY:' . $deposit->network;
 
-        $expectedCustomerCode = sprintf(
-            'BTC:CUSTOMER:%s:%s',
+        $expectedUserCode = sprintf(
+            'BTC:USER:%s:%s',
             $deposit->user_id,
             $deposit->network
         );
@@ -737,7 +737,7 @@ class LedgerService
             !$debit->ledgerAccount
             || !$credit->ledgerAccount
             || $debit->ledgerAccount->code !== $expectedCustodyCode
-            || $credit->ledgerAccount->code !== $expectedCustomerCode
+            || $credit->ledgerAccount->code !== $expectedUserCode
             || $debit->ledgerAccount->account_type !== 'asset'
             || $credit->ledgerAccount->account_type !== 'liability'
             || $debit->ledgerAccount->asset !== 'BTC'

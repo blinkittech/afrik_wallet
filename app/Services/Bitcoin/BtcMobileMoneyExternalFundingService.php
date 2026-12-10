@@ -30,7 +30,7 @@ class BtcMobileMoneyExternalFundingService
     public function __construct(
         private readonly BitcoinRpcClient $bitcoin,
         private readonly TwoFactorService $twoFactor,
-        private readonly BitcoinCustomerBalanceService $customerBalance,
+        private readonly BitcoinUserBalanceService $userBalance,
         private readonly BtcMobileMoneyPayoutDispatchService $dispatch,
         private readonly BtcMobileMoneySettlementService $settlement,
         private readonly ActivityLogger $activityLogger,
@@ -64,7 +64,7 @@ class BtcMobileMoneyExternalFundingService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            if (! $wallet || $wallet->user_id !== $lockedUser->getKey()
+            if (! $wallet || (string) $wallet->user_id !== (string) $lockedUser->getKey()
                 || $wallet->asset !== 'BTC' || $wallet->network !== $payout->network
                 || $wallet->status !== 'active' || $payout->network !== config('bitcoin.network')) {
                 throw ValidationException::withMessages(['code' => 'The Bitcoin wallet for this transfer is not valid.']);
@@ -85,7 +85,7 @@ class BtcMobileMoneyExternalFundingService
             }
 
             // A new address is generated for this payout only. Never reuse the
-            // customer's general deposit address or another payout's address.
+            // user's general deposit address or another payout's address.
             $label = 'afrik-mm-' . $payout->reference;
             $address = $this->bitcoin->call('getnewaddress', [$label, 'bech32'], true);
             if (! is_string($address) || $address === '') {
@@ -139,7 +139,7 @@ class BtcMobileMoneyExternalFundingService
     /**
      * Process a confirmed transaction after its outputs have been credited.
      * Exactly one output to the unique address must match the quote. Any
-     * mismatch stays in the customer's wallet ledger and never triggers CamPay.
+     * mismatch stays in the user's wallet ledger and never triggers CamPay.
      */
     public function processConfirmedDeposit(BitcoinTransaction $deposit): void
     {
@@ -173,7 +173,7 @@ class BtcMobileMoneyExternalFundingService
 
         /*
          * Inspect the complete wallet transaction, not just the vout that
-         * happened to trigger this callback. A customer must pay this unique
+         * happened to trigger this callback. A user must pay this unique
          * address with exactly one output, and that output must equal the
          * quote in satoshis. This prevents a split/multi-output transaction
          * from triggering CamPay merely because one vout matches.
@@ -207,7 +207,7 @@ class BtcMobileMoneyExternalFundingService
         /*
          * Do not evaluate the payout until every output to this payment
          * address in the transaction has been independently detected,
-         * confirmed and credited to the customer's ledger. The scanner calls
+         * confirmed and credited to the user's ledger. The scanner calls
          * this method after each output, so a multi-output transaction will
          * be evaluated when its final output has been credited.
          */
@@ -261,7 +261,7 @@ class BtcMobileMoneyExternalFundingService
 
             if (! $payout || $payout->wallet_source !== 'onchain' || $payout->funding_source !== 'external'
                 || (int) $lockedDeposit->wallet_id !== (int) $payout->wallet_id
-                || $lockedDeposit->user_id !== $payout->user_id
+                || (string) $lockedDeposit->user_id !== (string) $payout->user_id
                 || $lockedDeposit->network !== $payout->network
                 || ! in_array($payout->status, [BtcMobileMoneyPayout::STATUS_AWAITING_PAYMENT, BtcMobileMoneyPayout::STATUS_EXPIRED], true)) {
                 return null;
@@ -355,7 +355,7 @@ class BtcMobileMoneyExternalFundingService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            $accountCode = sprintf('BTC:CUSTOMER:%s:%s', $payout->user_id, $payout->network);
+            $accountCode = sprintf('BTC:USER:%s:%s', $payout->user_id, $payout->network);
             $account = LedgerAccount::query()->where('code', $accountCode)
                 ->where('user_id', $payout->user_id)->where('wallet_id', $payout->wallet_id)
                 ->where('account_type', 'liability')->where('asset', 'BTC')
@@ -366,7 +366,7 @@ class BtcMobileMoneyExternalFundingService
                 $payout->forceFill($common + [
                     'status' => BtcMobileMoneyPayout::STATUS_FUNDING_REVIEW,
                     'funding_status' => 'ledger_account_review',
-                    'funding_failure_reason' => 'The customer BTC ledger account could not be safely reserved.',
+                    'funding_failure_reason' => 'The user BTC ledger account could not be safely reserved.',
                 ])->save();
                 $this->notify($payout, 'mobile_money_funding_review', [
                     'reference' => $payout->reference,
@@ -377,7 +377,7 @@ class BtcMobileMoneyExternalFundingService
                 return null;
             }
 
-            $posted = $this->customerBalance->getPostedBalanceForAccount($account);
+            $posted = $this->userBalance->getPostedBalanceForAccount($account);
             $bitcoinReserved = (int) BitcoinPayout::query()
                 ->where('user_id', $payout->user_id)->where('network', $payout->network)
                 ->reservingBalance()->sum('total_debit_sats');
@@ -393,7 +393,7 @@ class BtcMobileMoneyExternalFundingService
                 $payout->forceFill($common + [
                     'status' => BtcMobileMoneyPayout::STATUS_FUNDING_REVIEW,
                     'funding_status' => 'insufficient_available_balance',
-                    'funding_failure_reason' => 'The credited amount is exact, but the available customer balance could not be reserved safely.',
+                    'funding_failure_reason' => 'The credited amount is exact, but the available user balance could not be reserved safely.',
                 ])->save();
                 $this->notify($payout, 'mobile_money_funding_review', [
                     'reference' => $payout->reference,
@@ -412,7 +412,7 @@ class BtcMobileMoneyExternalFundingService
                 'reservation_released_at' => null,
                             ])->save();
 
-            // The verified external deposit is already credited to the customer
+            // The verified external deposit is already credited to the user
             // liability. Debit it now, before any CamPay request can be queued.
             $this->settlement->debitForDispatch($payout->fresh());
 
@@ -425,7 +425,7 @@ class BtcMobileMoneyExternalFundingService
             ]);
 
             $this->activityLogger->log('bitcoin.mobile_money.external_payment_credited', $payout->user,
-                'Exact Bitcoin amount was verified and debited from the customer ledger before CamPay dispatch.', [
+                'Exact Bitcoin amount was verified and debited from the user ledger before CamPay dispatch.', [
                     'transfer_reference' => $payout->reference,
                     'amount_sats' => $expected,
                     'txid' => $lockedDeposit->txid,
@@ -501,7 +501,7 @@ class BtcMobileMoneyExternalFundingService
             ->get()->each(function (BtcMobileMoneyPayout $payout) {
                 $payout->forceFill([
                     'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-                    'failure_reason' => 'No provider feedback was received within five minutes. The payout is timed out for customer visibility, but the BTC debit remains reserved until CamPay confirms the outcome. AFRIK will not submit it again.',
+                    'failure_reason' => 'No provider feedback was received within five minutes. The payout is timed out for user visibility, but the BTC debit remains reserved until CamPay confirms the outcome. AFRIK will not submit it again.',
                 ])->save();
                 $this->notify($payout, 'mobile_money_provider_unknown', ['reference' => $payout->reference, 'amount_sats' => (int) $payout->amount_sats]);
                 $this->activityLogger->log('bitcoin.mobile_money.external_submission_unknown', $payout->user,

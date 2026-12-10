@@ -16,7 +16,7 @@ class DeveloperController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'id' => $user->getKey(),
+                'uuid' => $user->getKey(),
                 'name' => $user->name,
                 'email' => $user->email,
                 'network' => $apiKey->network,

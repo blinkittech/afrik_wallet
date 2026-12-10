@@ -11,6 +11,7 @@ class LightningPayment extends Model
     public const DIRECTION_INCOMING = 'incoming';
     public const DIRECTION_OUTGOING = 'outgoing';
 
+    public const STATUS_CREATING = 'creating';
     public const STATUS_PENDING = 'pending';
     public const STATUS_PENDING_2FA = 'pending_2fa';
     public const STATUS_IN_FLIGHT = 'in_flight';
@@ -21,7 +22,7 @@ class LightningPayment extends Model
     public const STATUS_CANCELLED = 'cancelled';
 
     protected $fillable = [
-        'user_id', 'wallet_id', 'reference', 'network', 'direction', 'payment_hash',
+        'user_id', 'wallet_id', 'reference', 'idempotency_key', 'network', 'direction', 'payment_hash',
         'payment_request', 'amount_sats', 'amount_msat', 'fee_limit_sats', 'fee_sats',
         'total_debit_sats', 'status', 'expires_at', 'authorized_at', 'reserved_at',
         'reservation_released_at', 'settled_at', 'ledger_posted_at',
@@ -50,7 +51,7 @@ class LightningPayment extends Model
 
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'user_id', 'uuid');
     }
 
     public function wallet(): BelongsTo

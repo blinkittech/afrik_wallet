@@ -21,7 +21,7 @@ class BitcoinTransactionService
     ) {}
 
     /**
-     * Scan Bitcoin Core for incoming customer deposits.
+     * Scan Bitcoin Core for incoming user deposits.
      */
     public function scanDeposits(): array
     {
@@ -162,7 +162,7 @@ class BitcoinTransactionService
      * Refresh deposits already detected by AFRIK.
      *
      * listsinceblock is incremental. A transaction can remain in the mempool
-     * without being returned on every subsequent scan, so pending customer
+     * without being returned on every subsequent scan, so pending user
      * deposits must also be checked directly through the wallet RPC.
      */
     private function refreshPendingDeposits(
@@ -313,7 +313,7 @@ class BitcoinTransactionService
             ->first();
 
         /*
-         * Ignore payments that do not belong to an AFRIK customer address.
+         * Ignore payments that do not belong to an AFRIK user address.
          */
         if (!$walletAddress || !$walletAddress->wallet) {
             return 'ignored';

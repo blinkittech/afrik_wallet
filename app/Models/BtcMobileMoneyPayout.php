@@ -105,7 +105,7 @@ class BtcMobileMoneyPayout extends Model
         ];
     }
 
-    public function user(): BelongsTo { return $this->belongsTo(User::class); }
+    public function user(): BelongsTo { return $this->belongsTo(User::class, 'user_id', 'uuid'); }
     public function wallet(): BelongsTo { return $this->belongsTo(Wallet::class); }
     public function paymentAddress(): BelongsTo { return $this->belongsTo(WalletAddress::class, 'payment_wallet_address_id'); }
     public function paymentBitcoinTransaction(): BelongsTo { return $this->belongsTo(BitcoinTransaction::class, 'payment_bitcoin_transaction_id'); }

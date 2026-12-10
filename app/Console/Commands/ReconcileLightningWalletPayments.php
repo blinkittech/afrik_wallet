@@ -9,12 +9,12 @@ use Throwable;
 class ReconcileLightningWalletPayments extends Command
 {
     protected $signature = 'bitcoin:lightning-wallet:reconcile {--limit=50}';
-    protected $description = 'Reconcile AFRIK customer Lightning wallet invoices and outgoing payments with LND.';
+    protected $description = 'Reconcile AFRIK user Lightning wallet invoices and outgoing payments with LND.';
 
     public function handle(LightningWalletService $lightning): int
     {
         if (! config('bitcoin.lightning.enabled')) {
-            $this->comment('Lightning is disabled. No customer Lightning wallet payments were queried.');
+            $this->comment('Lightning is disabled. No user Lightning wallet payments were queried.');
             return self::SUCCESS;
         }
 

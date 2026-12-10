@@ -8,7 +8,7 @@ use App\Models\LedgerAccount;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletAddress;
-use App\Services\Bitcoin\BitcoinCustomerBalanceService;
+use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BitcoinRpcClient;
 use App\Services\Bitcoin\BtcMobileMoneyExternalFundingService;
 use App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService;
@@ -87,7 +87,7 @@ class ExternalMobileMoneyFundingTest extends TestCase
 
         $this->mockBitcoinTransaction($deposit, 100_000);
 
-        $balance = Mockery::mock(BitcoinCustomerBalanceService::class);
+        $balance = Mockery::mock(BitcoinUserBalanceService::class);
 
         $balance->shouldReceive('getPostedBalanceForAccount')
             ->once()
@@ -96,7 +96,7 @@ class ExternalMobileMoneyFundingTest extends TestCase
             ))
             ->andReturn(100_000);
 
-        $this->app->instance(BitcoinCustomerBalanceService::class, $balance);
+        $this->app->instance(BitcoinUserBalanceService::class, $balance);
 
         $provider = Mockery::mock(FiatPayoutProvider::class);
         $provider->shouldNotReceive('submit');
@@ -246,8 +246,8 @@ class ExternalMobileMoneyFundingTest extends TestCase
         $account = LedgerAccount::create([
             'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
-            'code' => 'BTC:CUSTOMER:' . $user->getKey() . ':testnet4',
-            'name' => 'Customer BTC liability',
+            'code' => 'BTC:USER:' . $user->getKey() . ':testnet4',
+            'name' => 'User BTC liability',
             'account_type' => 'liability',
             'asset' => 'BTC',
             'network' => 'testnet4',

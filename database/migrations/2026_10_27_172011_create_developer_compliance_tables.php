@@ -12,7 +12,7 @@ return new class extends Migration
         /*
          * Developer accounts
          *
-         * A customer can activate Developer Mode without
+         * A user can activate Developer Mode without
          * automatically receiving permission to use live APIs.
          */
         Schema::create('developer_accounts', function (Blueprint $table): void {
@@ -102,7 +102,7 @@ return new class extends Migration
 
             $table->jsonb('operating_countries')->nullable();
 
-            $table->jsonb('target_customer_types')->nullable();
+            $table->jsonb('target_user_types')->nullable();
 
             $table->jsonb('requested_services')->nullable();
 

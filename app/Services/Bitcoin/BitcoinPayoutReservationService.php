@@ -20,7 +20,7 @@ class BitcoinPayoutReservationService
     public function __construct(
         private TwoFactorService $twoFactorService,
         private ActivityLogger $activityLogger,
-        private BitcoinCustomerBalanceService $customerBalance,
+        private BitcoinUserBalanceService $userBalance,
         private DeveloperWebhookEventDispatcher $webhookDispatcher
     ) {
     }
@@ -104,7 +104,7 @@ class BitcoinPayoutReservationService
             }
 
             $accountCode = sprintf(
-                'BTC:CUSTOMER:%s:%s',
+                'BTC:USER:%s:%s',
                 $lockedUser->getKey(),
                 $payout->network
             );
@@ -140,7 +140,7 @@ class BitcoinPayoutReservationService
                 ]);
             }
 
-            $postedBalance = $this->customerBalance
+            $postedBalance = $this->userBalance
                 ->getPostedBalanceForAccount($account);
 
             $reservedBalance = (int) BitcoinPayout::query()

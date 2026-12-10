@@ -13,7 +13,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 class BitcoinBalanceService
 {
     public function __construct(
-        private BitcoinCustomerBalanceService $customerBalance
+        private BitcoinUserBalanceService $userBalance
     ) {
     }
 
@@ -35,7 +35,7 @@ class BitcoinBalanceService
             $networkName = $account->network;
 
             $balances[$networkName] = ($balances[$networkName] ?? 0)
-                + $this->customerBalance->getPostedBalanceForAccount($account);
+                + $this->userBalance->getPostedBalanceForAccount($account);
         }
 
         $reservedByNetwork = BitcoinPayout::query()

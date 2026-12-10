@@ -270,7 +270,7 @@ class DeveloperWebhookEventDispatcher
      * Dispatch a payout lifecycle event to matching developer webhooks.
      *
      * Only payouts created through the Developer API are eligible.
-     * Manual and dashboard payouts are excluded.
+     * Non-Developer-API payouts are excluded.
      *
      * The source_event_key provides durable deduplication per webhook
      * and payout lifecycle event.

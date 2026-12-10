@@ -9,7 +9,7 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Bitcoin\BitcoinMarketPriceService;
 use App\Services\Activity\ActivityLogger;
-use App\Services\Bitcoin\BitcoinCustomerBalanceService;
+use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Bitcoin\BtcMobileMoneyTransferService;
@@ -140,10 +140,10 @@ class MobileMoneyWalletSourceTest extends TestCase
         ]);
 
         $account = LedgerAccount::query()->create([
-            'code' => sprintf('BTC:CUSTOMER:%s:mainnet', $user->getKey()),
+            'code' => sprintf('BTC:USER:%s:mainnet', $user->getKey()),
             'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
-            'name' => 'Customer Lightning BTC Liability',
+            'name' => 'User Lightning BTC Liability',
             'account_type' => 'liability',
             'asset' => 'BTC',
             'network' => 'mainnet',
@@ -184,7 +184,7 @@ class MobileMoneyWalletSourceTest extends TestCase
             'funding_status' => 'not_required',
         ]);
 
-        $balance = Mockery::mock(BitcoinCustomerBalanceService::class);
+        $balance = Mockery::mock(BitcoinUserBalanceService::class);
         $balance->shouldReceive('getPostedBalanceForAccount')->once()->with(Mockery::on(
             fn ($candidate) => (int) $candidate->id === (int) $account->id
         ))->andReturn(150_000);
@@ -284,7 +284,7 @@ class MobileMoneyWalletSourceTest extends TestCase
         $twoFactor->shouldReceive('verifyCodeAndGetTimeStep')->once()->andReturn(123457);
 
         $ledger = Mockery::mock(LedgerService::class);
-        $balance = Mockery::mock(BitcoinCustomerBalanceService::class);
+        $balance = Mockery::mock(BitcoinUserBalanceService::class);
         $externalFunding = Mockery::mock(BtcMobileMoneyExternalFundingService::class);
         $activity = Mockery::mock(ActivityLogger::class);
         $activity->shouldReceive('log')->once();

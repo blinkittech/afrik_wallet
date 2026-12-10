@@ -10,7 +10,7 @@ class BitcoinScanDeposits extends Command
 {
     protected $signature = 'bitcoin:scan-deposits';
 
-    protected $description = 'Scan Bitcoin Core for customer deposits and process confirmations.';
+    protected $description = 'Scan Bitcoin Core for user deposits and process confirmations.';
 
     public function handle(
         BitcoinTransactionService $service

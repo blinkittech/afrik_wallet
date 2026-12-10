@@ -89,14 +89,16 @@ Never manually edit balances to resolve a discrepancy. Investigate the underlyin
 
 The versioned Developer API is under `/api/v1`. It provides scoped access to supported wallet, balance, address, transaction, deposit, payment request, Bitcoin payout, Lightning, and Cameroon BTC-to-XAF Mobile Money operations.
 
-The Developer API is an integration interface. It is not a general customer registration or login API. The current repository does not provide general customer registration, login, email verification, profile completion, or 2FA setup HTTP endpoints. The customer-facing identity and application experience must be provided by the Afrik application layer or an integrating application.
+User account registration and authentication are handled by the existing `User` model and `UserAuthController`. The `/api/auth` routes provide registration, login, password recovery and reset, email verification, profile completion, two-factor setup and challenge flows, recovery-code management, and logout. The same `User` identity is used throughout the wallet, ledger, Bitcoin, Lightning, Mobile Money, and Developer infrastructure.
 
-Developer access is separate from customer identity and from live financial approval. Live API access must remain pending until compliance has been reviewed and an administrator has explicitly approved it.
+The `users.uuid` column is the sole user primary key. Related tables retain their established `user_id` columns, which reference `users.uuid`. Do not introduce a second user identifier or a parallel user identity model.
+
+Developer access is a capability associated with the existing user account. It remains separate from administrator privileges and from live financial approval. Live API access must remain pending until compliance has been reviewed and an administrator has explicitly approved it.
 
 ## Architecture at a glance
 
 ```text
-Customers and integrating applications
+Users and integrating applications
                  |
                  v
        Afrik wallet application layer

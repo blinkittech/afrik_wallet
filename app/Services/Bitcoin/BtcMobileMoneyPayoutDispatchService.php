@@ -30,7 +30,7 @@ class BtcMobileMoneyPayoutDispatchService
             DispatchBtcMobileMoneyPayoutJob::dispatch((int) $payout->id)->afterCommit();
         } catch (Throwable $exception) {
             // The scheduled recovery command will enqueue any still-unclaimed
-            // debit-posted payout. Never undo a committed customer debit here.
+            // debit-posted payout. Never undo a committed user debit here.
             report($exception);
             try {
                 $this->activityLogger->log(

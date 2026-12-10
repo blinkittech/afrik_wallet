@@ -51,17 +51,17 @@ class DeveloperAccount extends Model
 
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'user_id', 'uuid');
     }
 
     public function liveReviewer(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'live_reviewed_by');
+        return $this->belongsTo(User::class, 'live_reviewed_by', 'uuid');
     }
 
     public function suspendedBy(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'suspended_by');
+        return $this->belongsTo(User::class, 'suspended_by', 'uuid');
     }
 
     public function applications(): HasMany

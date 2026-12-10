@@ -105,7 +105,7 @@ Schedule::command('bitcoin:mobile-money:lightning-reconcile --limit=50')
     ->everyMinute()
     ->withoutOverlapping(5);
 
-/* Generic customer Lightning wallet invoice and payment reconciliation. */
+/* Generic user Lightning wallet invoice and payment reconciliation. */
 Schedule::command('bitcoin:lightning-wallet:reconcile --limit=50')
     ->everyMinute()
     ->withoutOverlapping(5);

@@ -7,7 +7,7 @@ use App\Models\LedgerTransaction;
 use App\Models\LightningPayment;
 use App\Models\User;
 use App\Models\Wallet;
-use App\Services\Bitcoin\BitcoinCustomerBalanceService;
+use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Ledger\LedgerService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -16,7 +16,7 @@ class LightningWalletLedgerTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_settled_lightning_receive_credits_customer_balance_idempotently(): void
+    public function test_settled_lightning_receive_credits_user_balance_idempotently(): void
     {
         [$user, $wallet] = $this->wallet();
         $payment = $this->payment($user->getKey(), $wallet->id, [
@@ -40,8 +40,8 @@ class LightningWalletLedgerTest extends TestCase
         $this->assertSame(12000, (int) $credit->amount_sats);
 
         $account = \App\Models\LedgerAccount::query()
-            ->where('code', 'BTC:CUSTOMER:' . $user->getKey() . ':testnet4')->firstOrFail();
-        $this->assertSame(12000, app(BitcoinCustomerBalanceService::class)->getPostedBalanceForAccount($account));
+            ->where('code', 'BTC:USER:' . $user->getKey() . ':testnet4')->firstOrFail();
+        $this->assertSame(12000, app(BitcoinUserBalanceService::class)->getPostedBalanceForAccount($account));
     }
 
     public function test_successful_lightning_send_debits_amount_and_actual_fee(): void
@@ -64,12 +64,12 @@ class LightningWalletLedgerTest extends TestCase
         $journal = LedgerTransaction::query()->where('reference', 'lightning-wallet-payment:' . $outgoing->payment_hash)->firstOrFail();
         $entries = LedgerEntry::query()->where('ledger_transaction_id', $journal->id)->with('ledgerAccount')->get();
         $this->assertCount(3, $entries);
-        $customerDebit = $entries->first(fn ($entry) => $entry->ledgerAccount->code === 'BTC:CUSTOMER:' . $user->getKey() . ':testnet4');
-        $this->assertSame(20003, (int) $customerDebit->amount_sats);
+        $userDebit = $entries->first(fn ($entry) => $entry->ledgerAccount->code === 'BTC:USER:' . $user->getKey() . ':testnet4');
+        $this->assertSame(20003, (int) $userDebit->amount_sats);
 
         $account = \App\Models\LedgerAccount::query()
-            ->where('code', 'BTC:CUSTOMER:' . $user->getKey() . ':testnet4')->firstOrFail();
-        $this->assertSame(29997, app(BitcoinCustomerBalanceService::class)->getPostedBalanceForAccount($account));
+            ->where('code', 'BTC:USER:' . $user->getKey() . ':testnet4')->firstOrFail();
+        $this->assertSame(29997, app(BitcoinUserBalanceService::class)->getPostedBalanceForAccount($account));
     }
 
     private function wallet(): array

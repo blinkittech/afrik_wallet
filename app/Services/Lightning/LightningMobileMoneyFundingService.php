@@ -7,7 +7,7 @@ use App\Models\LedgerAccount;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
-use App\Services\Bitcoin\BitcoinCustomerBalanceService;
+use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BtcMobileMoneyExternalFundingService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Ledger\LedgerService;
@@ -27,7 +27,7 @@ class LightningMobileMoneyFundingService
         private readonly LndRestClient $lnd,
         private readonly TwoFactorService $twoFactor,
         private readonly LedgerService $ledger,
-        private readonly BitcoinCustomerBalanceService $customerBalance,
+        private readonly BitcoinUserBalanceService $userBalance,
         private readonly BtcMobileMoneyExternalFundingService $externalFunding,
         private readonly BtcMobileMoneySettlementService $settlement,
         private readonly ActivityLogger $activityLogger,
@@ -61,7 +61,7 @@ class LightningMobileMoneyFundingService
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            if (! $wallet || $wallet->user_id !== $lockedUser->getKey() || $wallet->asset !== 'BTC'
+            if (! $wallet || (string) $wallet->user_id !== (string) $lockedUser->getKey() || $wallet->asset !== 'BTC'
                 || $wallet->network !== $payout->network || $wallet->status !== 'active'
                 || $payout->network !== config('bitcoin.lightning.network')) {
                 throw ValidationException::withMessages(['code' => 'The Bitcoin wallet or Lightning network does not match this quote.']);
@@ -251,19 +251,19 @@ class LightningMobileMoneyFundingService
             ])->save();
 
             // Post the verified receipt even if it arrived late. Late funds belong
-            // to the customer's BTC liability, but must not trigger the MoMo payout.
+            // to the user's BTC liability, but must not trigger the MoMo payout.
             $this->ledger->creditLightningMobileMoneyFunding($payout);
 
             if ($payout->lightning_expires_at && $settledAt->gt($payout->lightning_expires_at)) {
                 $payout->forceFill([
                     'status' => BtcMobileMoneyPayout::STATUS_FUNDING_REVIEW,
-                    'lightning_failure_reason' => 'The Lightning invoice was settled after its expiry. Funds were credited to the customer BTC ledger, but no CamPay payout was submitted.',
+                    'lightning_failure_reason' => 'The Lightning invoice was settled after its expiry. Funds were credited to the user BTC ledger, but no CamPay payout was submitted.',
                 ])->save();
                 return null;
             }
 
             $wallet = Wallet::query()->whereKey($payout->wallet_id)->lockForUpdate()->first();
-            $accountCode = sprintf('BTC:CUSTOMER:%s:%s', $payout->user_id, $payout->network);
+            $accountCode = sprintf('BTC:USER:%s:%s', $payout->user_id, $payout->network);
             $account = LedgerAccount::query()->where('code', $accountCode)
                 ->where('user_id', $payout->user_id)->where('wallet_id', $payout->wallet_id)
                 ->where('account_type', 'liability')->where('asset', 'BTC')
@@ -275,7 +275,7 @@ class LightningMobileMoneyFundingService
                 return null;
             }
 
-            $posted = $this->customerBalance->getPostedBalanceForAccount($account);
+            $posted = $this->userBalance->getPostedBalanceForAccount($account);
             $bitcoinReserved = (int) \App\Models\BitcoinPayout::query()
                 ->where('user_id', $payout->user_id)->where('network', $payout->network)
                 ->reservingBalance()->sum('total_debit_sats');
@@ -305,7 +305,7 @@ class LightningMobileMoneyFundingService
             $this->settlement->debitForDispatch($payout->fresh());
 
             $this->activityLogger->log('bitcoin.mobile_money.lightning_payment_credited', $payout->user,
-                'Verified Lightning payment was posted and debited from the customer BTC ledger before CamPay dispatch.', [
+                'Verified Lightning payment was posted and debited from the user BTC ledger before CamPay dispatch.', [
                     'transfer_reference' => $payout->reference,
                     'payment_hash' => $payout->lightning_payment_hash,
                     'amount_sats' => (int) $payout->amount_sats,

@@ -12,9 +12,10 @@ return new class extends Migration
             $table->id();
 
             $table->foreignUuid('user_id')->constrained('users', 'uuid')->restrictOnDelete();
-            $table->foreignId('wallet_id')->constrained('wallets')->restrictOnDelete();
+            $table->foreignId('wallet_id')->constrained()->restrictOnDelete();
 
             $table->string('reference', 80)->unique();
+            $table->uuid('idempotency_key')->nullable()->unique();
             $table->string('network', 20);
             $table->string('direction', 10);
             $table->char('payment_hash', 64)->unique();

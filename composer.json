@@ -1,18 +1,12 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "afrik-wallet/core-engine",
+    "name": "blinkittech/afrik-wallet-core",
     "type": "project",
-    "description": "Open-source Bitcoin wallet, payment processing, Lightning and financial ledger engine for Africa.",
+    "description": "API-only custodial Bitcoin, Lightning, ledger, and Mobile Money wallet infrastructure.",
     "keywords": [
-        "bitcoin",
-        "bitcoin-wallet",
-        "bitcoin-payments",
-        "lightning-network",
-        "payment-processor",
-        "africa",
-        "laravel"
+        "laravel",
+        "framework"
     ],
-    "license": "Apache-2.0",
     "require": {
         "php": "^8.3",
         "bacon/bacon-qr-code": "^3.1",
@@ -42,6 +36,7 @@
         }
     },
     "scripts": {
+        "dev": "@php artisan serve --host=127.0.0.1 --port=8000",
         "test": [
             "@php artisan config:clear --ansi",
             "@php artisan test"
@@ -49,6 +44,9 @@
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
+        ],
+        "post-root-package-install": [
+            "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
         ],
         "pre-package-uninstall": [
             "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"

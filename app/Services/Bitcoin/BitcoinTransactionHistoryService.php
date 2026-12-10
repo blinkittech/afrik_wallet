@@ -140,7 +140,7 @@ class BitcoinTransactionHistoryService
     }
 
     /**
-     * Paginated history for the signed-in customer.
+     * Paginated history for the signed-in user.
      */
     public function paginate(
         User $user,

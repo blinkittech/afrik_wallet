@@ -1,0 +1,286 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\BitcoinPayout;
+use App\Models\Wallet;
+use App\Models\User;
+use App\Services\Activity\ActivityLogger;
+use App\Services\Bitcoin\BitcoinPayoutReservationService;
+use App\Services\Bitcoin\BitcoinRpcClient;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+class UserBitcoinPayoutController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $payouts = BitcoinPayout::query()
+            ->where('user_id', $request->user()->getKey())
+            ->latest('id')
+            ->paginate(min(50, max(1, (int) $request->query('per_page', 20))));
+
+        return response()->json([
+            'success' => true,
+            'data' => $payouts->through(fn (BitcoinPayout $payout) => $this->present($payout)),
+        ]);
+    }
+
+    public function show(Request $request, int $payout): JsonResponse
+    {
+        $record = BitcoinPayout::query()
+            ->where('user_id', $request->user()->getKey())
+            ->whereKey($payout)
+            ->firstOrFail();
+
+        return response()->json(['success' => true, 'data' => $this->present($record)]);
+    }
+
+    public function store(
+        Request $request,
+        BitcoinRpcClient $bitcoin,
+        ActivityLogger $activity
+    ): JsonResponse {
+        if (! (bool) config('bitcoin.payouts.enabled', false)) {
+            return response()->json([
+                'success' => false,
+                'error' => ['code' => 'bitcoin_payouts_disabled', 'message' => 'Bitcoin withdrawals are currently unavailable.'],
+            ], 503);
+        }
+
+        $data = $request->validate([
+            'recipient_address' => ['required', 'string', 'min:14', 'max:120'],
+            'amount_btc' => ['required', 'string', 'regex:/^\d{1,8}(\.\d{1,8})?$/'],
+        ]);
+
+        $user = $request->user();
+        $network = (string) config('bitcoin.network', 'testnet4');
+        $idempotencyKey = trim((string) ($request->header('Idempotency-Key') ?: Str::uuid()));
+        if (strlen($idempotencyKey) > 100) {
+            throw ValidationException::withMessages(['idempotency_key' => 'The Idempotency-Key header must not exceed 100 characters.']);
+        }
+        $amountSats = $this->btcToSatoshis($data['amount_btc']);
+        if ($amountSats <= 0) {
+            throw ValidationException::withMessages(['amount_btc' => 'Enter an amount greater than zero.']);
+        }
+
+        $existing = BitcoinPayout::query()->where('idempotency_key', $idempotencyKey)->first();
+        if ($existing) {
+            if ((string) $existing->user_id !== (string) $user->getKey()) {
+                return response()->json(['success' => false, 'error' => ['code' => 'idempotency_conflict', 'message' => 'This idempotency key has already been used.']], 409);
+            }
+            if ($existing->recipient_address !== trim($data['recipient_address']) || (int) $existing->amount_sats !== $amountSats) {
+                return response()->json(['success' => false, 'error' => ['code' => 'idempotency_payload_mismatch', 'message' => 'This idempotency key was already used with a different payout request.']], 409);
+            }
+            return response()->json(['success' => true, 'data' => $this->present($existing)], 200);
+        }
+
+        $wallet = Wallet::query()
+            ->where('user_id', $user->getKey())
+            ->where('asset', 'BTC')
+            ->where('network', $network)
+            ->where('status', 'active')
+            ->first();
+
+        if (! $wallet) {
+            throw ValidationException::withMessages(['amount_btc' => 'Your Bitcoin wallet is not available on the configured network.']);
+        }
+
+        $address = trim($data['recipient_address']);
+        try {
+            $addressResult = $bitcoin->call('validateaddress', [$address], true);
+        } catch (Throwable $exception) {
+            Log::warning('Bitcoin payout address validation failed.', ['user_id' => $user->getKey(), 'exception' => $exception::class]);
+            return response()->json(['success' => false, 'error' => ['code' => 'bitcoin_node_unavailable', 'message' => 'Bitcoin address validation is temporarily unavailable.']], 503);
+        }
+
+        if (! is_array($addressResult) || ! ($addressResult['isvalid'] ?? false)) {
+            throw ValidationException::withMessages(['recipient_address' => 'Enter a valid Bitcoin address for the configured network.']);
+        }
+
+        try {
+            $feeEstimate = $bitcoin->call('estimatesmartfee', [6]);
+        } catch (Throwable $exception) {
+            Log::warning('Bitcoin payout fee estimation failed.', ['user_id' => $user->getKey(), 'exception' => $exception::class]);
+            return response()->json(['success' => false, 'error' => ['code' => 'fee_estimate_unavailable', 'message' => 'Bitcoin network fee estimation is temporarily unavailable.']], 503);
+        }
+
+        $feeRate = $feeEstimate['feerate'] ?? null;
+        if (! is_numeric($feeRate) || (float) $feeRate <= 0) {
+            return response()->json(['success' => false, 'error' => ['code' => 'fee_estimate_unavailable', 'message' => 'Bitcoin did not return a usable fee estimate.']], 503);
+        }
+
+        $feeRateSatVbyte = max(1, (int) ceil((((float) $feeRate) * 100_000_000) / 1000));
+        $estimatedVbytes = 250;
+        if ($feeRateSatVbyte > intdiv(PHP_INT_MAX, $estimatedVbytes)) {
+            throw ValidationException::withMessages(['amount_btc' => 'The estimated network fee is too high.']);
+        }
+
+        $feeSats = $feeRateSatVbyte * $estimatedVbytes;
+        $maximumFeeSats = max(0, (int) config('bitcoin.payouts.max_fee_sats', 50000));
+        if ($feeSats > $maximumFeeSats) {
+            throw ValidationException::withMessages(['amount_btc' => 'The estimated network fee exceeds the configured maximum.']);
+        }
+        if ($amountSats > PHP_INT_MAX - $feeSats) {
+            throw ValidationException::withMessages(['amount_btc' => 'The requested amount is too large.']);
+        }
+
+        try {
+            $payout = BitcoinPayout::query()->create([
+                'user_id' => $user->getKey(),
+                'wallet_id' => $wallet->getKey(),
+                'reference' => 'BTC-OUT-'.Str::upper(Str::random(16)),
+                'idempotency_key' => $idempotencyKey,
+                'network' => $network,
+                'recipient_address' => $address,
+                'amount_sats' => $amountSats,
+                'fee_sats' => $feeSats,
+                'total_debit_sats' => $amountSats + $feeSats,
+                'fee_rate_sat_vbyte' => $feeRateSatVbyte,
+                'estimated_vbytes' => $estimatedVbytes,
+                'status' => BitcoinPayout::STATUS_PENDING_2FA,
+                'challenge_expires_at' => now()->addMinutes(5),
+                'metadata' => [
+                    'fee_estimate_source' => 'bitcoin_core_estimatesmartfee',
+                    'fee_estimate_target_blocks' => 6,
+                    'fee_estimate_only' => true,
+                    'maximum_fee_sats' => $maximumFeeSats,
+                ],
+            ]);
+        } catch (QueryException $exception) {
+            $duplicate = BitcoinPayout::query()->where('idempotency_key', $idempotencyKey)->first();
+            if ($duplicate && (string) $duplicate->user_id !== (string) $user->getKey()) {
+                return response()->json(['success' => false, 'error' => ['code' => 'idempotency_conflict', 'message' => 'This idempotency key has already been used.']], 409);
+            }
+            if ($duplicate) {
+                if ($duplicate->recipient_address !== trim($data['recipient_address']) || (int) $duplicate->amount_sats !== $amountSats) {
+                    return response()->json(['success' => false, 'error' => ['code' => 'idempotency_payload_mismatch', 'message' => 'This idempotency key was already used with a different payout request.']], 409);
+                }
+                return response()->json(['success' => true, 'data' => $this->present($duplicate)], 200);
+            }
+            throw $exception;
+        }
+
+        $activity->log('bitcoin.payout_created', $user, 'A Bitcoin payout authorization request was created.', [
+            'payout_reference' => $payout->reference,
+            'network' => $network,
+            'amount_sats' => $amountSats,
+            'estimated_fee_sats' => $feeSats,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Payout prepared. Authorize it with your authenticator before execution.',
+            'data' => $this->present($payout),
+        ], 201);
+    }
+
+    public function authorize(
+        Request $request,
+        int $payout,
+        BitcoinPayoutReservationService $reservation,
+        ActivityLogger $activity
+    ): JsonResponse {
+        $user = $request->user();
+        $record = BitcoinPayout::query()
+            ->where('user_id', $user->getKey())
+            ->whereKey($payout)
+            ->firstOrFail();
+
+        if (! (bool) config('bitcoin.payouts.enabled', false)) {
+            return response()->json(['success' => false, 'error' => ['code' => 'bitcoin_payouts_disabled', 'message' => 'Bitcoin withdrawals are currently unavailable.']], 503);
+        }
+
+        $data = $request->validate(['code' => ['required', 'string', 'regex:/^\d{6}$/']]);
+        $rateKey = 'user-bitcoin-payout-2fa:'.$user->getKey().':'.$record->getKey().':'.$request->ip();
+        if (RateLimiter::tooManyAttempts($rateKey, 5)) {
+            return response()->json(['success' => false, 'error' => ['code' => 'authorization_rate_limited', 'message' => 'Too many authorization attempts. Try again later.']], 429)
+                ->header('Retry-After', (string) RateLimiter::availableIn($rateKey));
+        }
+
+        try {
+            $authorized = $reservation->authorize($user, (int) $record->getKey(), $data['code'], $request);
+            RateLimiter::clear($rateKey);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Payout authorized and funds reserved. Execution and confirmation are handled by the payout processor.',
+                'data' => $this->present($authorized),
+            ], 202);
+        } catch (ValidationException $exception) {
+            $messages = $exception->errors()['code'] ?? [];
+            $totpFailure = collect($messages)->contains(fn (string $message): bool => str_contains(strtolower($message), 'authenticator code') || str_contains(strtolower($message), 'already been used'));
+
+            if ($totpFailure) {
+                RateLimiter::hit($rateKey, 300);
+                BitcoinPayout::query()->whereKey($record->getKey())
+                    ->where('user_id', $user->getKey())
+                    ->where('status', BitcoinPayout::STATUS_PENDING_2FA)
+                    ->increment('challenge_attempts');
+                $activity->log('bitcoin.payout_authorization_failed', $user, 'A Bitcoin payout authorization attempt was rejected.', ['payout_reference' => $record->reference], $request);
+            }
+
+            throw $exception;
+        }
+    }
+
+    public function cancel(Request $request, int $payout, ActivityLogger $activity): JsonResponse
+    {
+        $record = BitcoinPayout::query()
+            ->where('user_id', $request->user()->getKey())
+            ->whereKey($payout)
+            ->firstOrFail();
+
+        if ($record->status !== BitcoinPayout::STATUS_PENDING_2FA) {
+            return response()->json(['success' => false, 'error' => ['code' => 'payout_not_cancellable', 'message' => 'Only a payout awaiting authorization can be cancelled.']], 409);
+        }
+
+        $record->forceFill(['status' => BitcoinPayout::STATUS_CANCELLED])->save();
+        $activity->log('bitcoin.payout_cancelled', $request->user(), 'A pending Bitcoin payout was cancelled.', ['payout_reference' => $record->reference], $request);
+
+        return response()->json(['success' => true, 'data' => $this->present($record->fresh())]);
+    }
+
+    private function btcToSatoshis(string $amount): int
+    {
+        [$whole, $fraction] = array_pad(explode('.', $amount, 2), 2, '');
+        $fraction = str_pad($fraction, 8, '0');
+        $whole = ltrim($whole, '0');
+        $whole = $whole === '' ? '0' : $whole;
+
+        if (strlen($whole) > 8) {
+            throw ValidationException::withMessages(['amount_btc' => 'The requested amount is too large.']);
+        }
+
+        return ((int) $whole * 100_000_000) + (int) $fraction;
+    }
+
+    private function present(BitcoinPayout $payout): array
+    {
+        return [
+            'id' => $payout->getKey(),
+            'reference' => $payout->reference,
+            'network' => $payout->network,
+            'recipient_address' => $payout->recipient_address,
+            'amount_sats' => (int) $payout->amount_sats,
+            'fee_sats' => (int) $payout->fee_sats,
+            'total_debit_sats' => (int) $payout->total_debit_sats,
+            'status' => $payout->status,
+            'txid' => $payout->txid,
+            'confirmations' => (int) $payout->confirmations,
+            'challenge_expires_at' => $payout->challenge_expires_at?->toIso8601String(),
+            'authorized_at' => $payout->authorized_at?->toIso8601String(),
+            'broadcast_at' => $payout->broadcast_at?->toIso8601String(),
+            'confirmed_at' => $payout->confirmed_at?->toIso8601String(),
+            'failure_reason' => $payout->failure_reason,
+            'created_at' => $payout->created_at?->toIso8601String(),
+        ];
+    }
+}

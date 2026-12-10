@@ -3,6 +3,9 @@
 namespace App\Providers;
 
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\Request;
+use App\Models\User;
 use App\Models\BitcoinPayout;
 use App\Models\BitcoinTransaction;
 use App\Observers\BitcoinNotificationObserver;
@@ -25,6 +28,23 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Auth::viaRequest('api', function (Request $request): ?User {
+            $plainToken = $request->bearerToken();
+            if (! is_string($plainToken) || $plainToken === '') {
+                return null;
+            }
+
+            $user = User::query()
+                ->where('api_token_hash', hash('sha256', $plainToken))
+                ->first();
+
+            if (! $user || ! $user->api_token_expires_at || $user->api_token_expires_at->isPast()) {
+                return null;
+            }
+
+            return $user;
+        });
+
         BitcoinTransaction::observe(BitcoinNotificationObserver::class);
         BitcoinPayout::observe(BitcoinNotificationObserver::class);
     }

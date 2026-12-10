@@ -85,7 +85,7 @@ class DeveloperPaymentRequestAddressService
             }
 
             // Every payment request receives its own address.
-            // Never reuse the customer's general deposit address.
+            // Never reuse the user's general deposit address.
             $label = 'afrik-payment-' . $requestReference;
 
             $address = $this->bitcoin->call(

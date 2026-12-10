@@ -76,7 +76,7 @@ class BitcoinPayout extends Model
 
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'user_id', 'uuid');
     }
 
     public function wallet(): BelongsTo
@@ -85,7 +85,7 @@ class BitcoinPayout extends Model
     }
 
     /**
-     * Payouts that still consume part of a customer's available balance.
+     * Payouts that still consume part of a user's available balance.
      *
      * A broadcast or confirmed payout stops reserving funds only after
      * its corresponding ledger journal has been posted.

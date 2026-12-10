@@ -19,7 +19,7 @@ class BitcoinDepositAddressService
     public function getOrCreateAddress(User $user): WalletAddress
     {
         return DB::transaction(function () use ($user) {
-            // Serialize address requests for this customer.
+            // Serialize address requests for this user.
             $lockedUser = User::query()
                 ->whereKey($user->getKey())
                 ->lockForUpdate()
@@ -52,7 +52,7 @@ class BitcoinDepositAddressService
                 );
             }
 
-            // Find or create the customer's BTC wallet.
+            // Find or create the user's BTC wallet.
             $wallet = Wallet::query()
                 ->where('user_id', $lockedUser->getKey())
                 ->where('asset', $asset)
@@ -260,7 +260,7 @@ class BitcoinDepositAddressService
             $this->activityLogger->log(
                 'bitcoin.deposit_address.regenerated',
                 $lockedUser,
-                'Customer regenerated their Bitcoin deposit address.',
+                'User regenerated their Bitcoin deposit address.',
                 [
                     'wallet_id' => $wallet->id,
                     'new_wallet_address_id' => $walletAddress->id,

@@ -41,7 +41,7 @@ class DeveloperComplianceApplication extends Model
         'intended_use_case',
         'expected_monthly_volume',
         'operating_countries',
-        'target_customer_types',
+        'target_user_types',
         'requested_services',
         'compliance_answers',
         'status',
@@ -52,7 +52,6 @@ class DeveloperComplianceApplication extends Model
         'rejection_reason',
         'additional_information_request',
         'additional_information_response',
-        'additional_information_response',
         'additional_information_requested_at',
         'additional_information_submitted_at',
         'terms_accepted_at',
@@ -62,7 +61,7 @@ class DeveloperComplianceApplication extends Model
     {
         return [
             'operating_countries' => 'array',
-            'target_customer_types' => 'array',
+            'target_user_types' => 'array',
             'requested_services' => 'array',
             'compliance_answers' => 'array',
             'submitted_at' => 'datetime',
@@ -89,7 +88,7 @@ class DeveloperComplianceApplication extends Model
 
     public function reviewer(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'reviewed_by');
+        return $this->belongsTo(User::class, 'reviewed_by', 'uuid');
     }
 
     public function documents(): HasMany

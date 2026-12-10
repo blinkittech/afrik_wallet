@@ -691,7 +691,7 @@ class BitcoinPayoutExecutionService
     }
 
    /**
-     * Post the customer liability debit and custody asset credit.
+     * Post the user liability debit and custody asset credit.
      *
      * This is safe to retry because the ledger reference is unique.
      * Existing journals are accepted only after strict validation.
@@ -756,8 +756,8 @@ class BitcoinPayoutExecutionService
                 . $lockedPayout->network
                 . ':' . $lockedPayout->reference;
 
-            $customerCode = sprintf(
-                'BTC:CUSTOMER:%s:%s',
+            $userCode = sprintf(
+                'BTC:USER:%s:%s',
                 $lockedPayout->user_id,
                 $lockedPayout->network
             );
@@ -770,8 +770,8 @@ class BitcoinPayoutExecutionService
             /*
             * Lock and validate both ledger accounts before using them.
             */
-            $customerAccount = LedgerAccount::query()
-                ->where('code', $customerCode)
+            $userAccount = LedgerAccount::query()
+                ->where('code', $userCode)
                 ->lockForUpdate()
                 ->first();
 
@@ -781,16 +781,16 @@ class BitcoinPayoutExecutionService
                 ->first();
 
             if (
-                ! $customerAccount
-                || $customerAccount->account_type !== 'liability'
-                || $customerAccount->asset !== 'BTC'
-                || $customerAccount->network !== $lockedPayout->network
-                || $customerAccount->status !== 'active'
-                || $customerAccount->user_id !== $lockedPayout->user_id
-                || (int) $customerAccount->wallet_id !== (int) $lockedPayout->wallet_id
+                ! $userAccount
+                || $userAccount->account_type !== 'liability'
+                || $userAccount->asset !== 'BTC'
+                || $userAccount->network !== $lockedPayout->network
+                || $userAccount->status !== 'active'
+                || (string) $userAccount->user_id !== (string) $lockedPayout->user_id
+                || (int) $userAccount->wallet_id !== (int) $lockedPayout->wallet_id
             ) {
                 throw new RuntimeException(
-                    'The customer Bitcoin liability account is invalid. Manual review is required.'
+                    'The user Bitcoin liability account is invalid. Manual review is required.'
                 );
             }
 
@@ -802,7 +802,7 @@ class BitcoinPayoutExecutionService
                 || $custodyAccount->status !== 'active'
                 || $custodyAccount->user_id !== null
                 || $custodyAccount->wallet_id !== null
-                || (int) $customerAccount->id === (int) $custodyAccount->id
+                || (int) $userAccount->id === (int) $custodyAccount->id
             ) {
                 throw new RuntimeException(
                     'The custody Bitcoin asset account is invalid. Manual review is required.'
@@ -861,12 +861,12 @@ class BitcoinPayoutExecutionService
                     ->lockForUpdate()
                     ->get();
 
-                $customerDebits = $entries->filter(function ($entry) use (
-                    $customerAccount,
+                $userDebits = $entries->filter(function ($entry) use (
+                    $userAccount,
                     $totalDebit
                 ) {
                     return (int) $entry->ledger_account_id
-                            === (int) $customerAccount->id
+                            === (int) $userAccount->id
                         && $entry->direction === 'debit'
                         && (int) $entry->amount_sats === $totalDebit;
                 });
@@ -883,7 +883,7 @@ class BitcoinPayoutExecutionService
 
                 if (
                     $entries->count() !== 2
-                    || $customerDebits->count() !== 1
+                    || $userDebits->count() !== 1
                     || $custodyCredits->count() !== 1
                 ) {
                     throw new RuntimeException(
@@ -923,7 +923,7 @@ class BitcoinPayoutExecutionService
 
             LedgerEntry::query()->create([
                 'ledger_transaction_id' => $ledgerTransaction->id,
-                'ledger_account_id' => $customerAccount->id,
+                'ledger_account_id' => $userAccount->id,
                 'direction' => 'debit',
                 'amount_sats' => $totalDebit,
             ]);

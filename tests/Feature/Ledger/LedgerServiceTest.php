@@ -86,7 +86,7 @@ class LedgerServiceTest extends TestCase
         );
 
         $this->assertSame(
-            'BTC:CUSTOMER:' . $deposit->user_id . ':testnet4',
+            'BTC:USER:' . $deposit->user_id . ':testnet4',
             $credit->ledgerAccount->code
         );
 
@@ -317,7 +317,7 @@ class LedgerServiceTest extends TestCase
         $this->assertNotNull($credit);
         $this->assertSame('BTC:LIGHTNING:CUSTODY:testnet4', $debit->ledgerAccount->code);
         $this->assertSame('asset', $debit->ledgerAccount->account_type);
-        $this->assertSame('BTC:CUSTOMER:' . $payout->user_id . ':testnet4', $credit->ledgerAccount->code);
+        $this->assertSame('BTC:USER:' . $payout->user_id . ':testnet4', $credit->ledgerAccount->code);
         $this->assertSame('liability', $credit->ledgerAccount->account_type);
         $this->assertSame(100_000, (int) $debit->amount_sats);
         $this->assertSame(100_000, (int) $credit->amount_sats);

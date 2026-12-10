@@ -9,7 +9,7 @@ use App\Models\LedgerTransaction;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
-use App\Services\Bitcoin\BitcoinCustomerBalanceService;
+use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Providers\FiatPayoutProvider;
@@ -21,9 +21,9 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_customer_is_debited_once_before_provider_dispatch(): void
+    public function test_user_is_debited_once_before_provider_dispatch(): void
     {
-        [$payout, $customer] = $this->createInternalPayout();
+        [$payout, $userAccount] = $this->createInternalPayout();
         $settlement = app(BtcMobileMoneySettlementService::class);
 
         $this->assertTrue($settlement->debitForDispatch($payout));
@@ -33,7 +33,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $this->assertNotNull($fresh->ledger_posted_at);
         $this->assertDatabaseCount('ledger_transactions', 1);
         $this->assertDatabaseCount('ledger_entries', 2);
-        $this->assertSame(-100_000, app(BitcoinCustomerBalanceService::class)->getPostedBalanceForAccount($customer));
+        $this->assertSame(-100_000, app(BitcoinUserBalanceService::class)->getPostedBalanceForAccount($userAccount));
     }
 
     public function test_duplicate_success_callback_does_not_post_a_second_debit(): void
@@ -61,7 +61,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
 
     public function test_confirmed_provider_failure_posts_one_compensating_refund(): void
     {
-        [$payout, $customer] = $this->createInternalPayout();
+        [$payout, $userAccount] = $this->createInternalPayout();
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
@@ -90,7 +90,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         ]);
         $this->assertSame(2, LedgerTransaction::query()->count());
         $this->assertSame(4, LedgerEntry::query()->count());
-        $this->assertSame(0, app(BitcoinCustomerBalanceService::class)->getPostedBalanceForAccount($customer));
+        $this->assertSame(0, app(BitcoinUserBalanceService::class)->getPostedBalanceForAccount($userAccount));
     }
 
     public function test_duplicate_dispatch_cannot_submit_to_campay_twice(): void
@@ -232,11 +232,11 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
             'network' => 'main',
             'status' => 'active',
         ]);
-        $customer = LedgerAccount::query()->create([
-            'code' => 'BTC:CUSTOMER:' . $user->getKey() . ':main',
+        $userAccount = LedgerAccount::query()->create([
+            'code' => 'BTC:USER:' . $user->getKey() . ':main',
             'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
-            'name' => 'Customer BTC Liability',
+            'name' => 'User BTC Liability',
             'account_type' => 'liability',
             'asset' => 'BTC',
             'network' => 'main',
@@ -279,6 +279,6 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
             'funding_status' => 'not_required',
         ]);
 
-        return [$payout, $customer];
+        return [$payout, $userAccount];
     }
 }

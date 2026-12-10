@@ -371,7 +371,7 @@ class DeveloperPayoutsApiTest extends TestCase
                 ->once()
                 ->withArgs(function ($actualUser, $payoutId, $code, $request) use ($payout) {
                     return $actualUser instanceof User
-                        && $actualUser->getKey() === $payout->user_id
+                        && (string) $actualUser->getKey() === (string) $payout->user_id
                         && (int) $payoutId === (int) $payout->id
                         && $code === '123456'
                         && $request instanceof Request;

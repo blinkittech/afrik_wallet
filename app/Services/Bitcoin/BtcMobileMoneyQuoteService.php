@@ -40,7 +40,8 @@ class BtcMobileMoneyQuoteService
         string $amount,
         string $walletSource = 'onchain',
         string $fundingSource = 'internal',
-        array $sourceMetadata = []
+        array $sourceMetadata = [],
+        ?string $idempotencyKey = null
     ): BtcMobileMoneyPayout {
         $this->assertEnabled();
 
@@ -111,7 +112,7 @@ class BtcMobileMoneyQuoteService
             'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'AFM-' . Str::upper(Str::random(18)),
-            'idempotency_key' => (string) Str::uuid(),
+            'idempotency_key' => $idempotencyKey ?? (string) Str::uuid(),
             'network' => $network,
             'wallet_source' => $walletSource,
             'operator' => $operator,
@@ -219,7 +220,7 @@ class BtcMobileMoneyQuoteService
         $payoutXaf = $grossXaf - $providerFee - $platformFee;
 
         // Rounding a requested XAF amount up to a satoshi must never produce
-        // a recipient payout below the amount the customer requested.
+        // a recipient payout below the amount the user requested.
         if ($mode === 'XAF') {
             $roundingGuard = 0;
             while ($payoutXaf < $requestedXaf && $roundingGuard < 100) {

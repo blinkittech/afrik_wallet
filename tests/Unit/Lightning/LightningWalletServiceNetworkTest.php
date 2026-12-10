@@ -3,7 +3,7 @@
 namespace Tests\Unit\Lightning;
 
 use App\Services\Activity\ActivityLogger;
-use App\Services\Bitcoin\BitcoinCustomerBalanceService;
+use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BitcoinRpcClient;
 use App\Services\Ledger\LedgerService;
 use App\Services\Lightning\LightningWalletService;
@@ -38,7 +38,7 @@ class LightningWalletServiceNetworkTest extends TestCase
         $service = new LightningWalletService(
             $lnd,
             Mockery::mock(LedgerService::class),
-            Mockery::mock(BitcoinCustomerBalanceService::class),
+            Mockery::mock(BitcoinUserBalanceService::class),
             $bitcoinRpc,
             Mockery::mock(TwoFactorService::class),
             Mockery::mock(ActivityLogger::class),
@@ -71,7 +71,7 @@ class LightningWalletServiceNetworkTest extends TestCase
         $service = new LightningWalletService(
             $lnd,
             Mockery::mock(LedgerService::class),
-            Mockery::mock(BitcoinCustomerBalanceService::class),
+            Mockery::mock(BitcoinUserBalanceService::class),
             $bitcoinRpc,
             Mockery::mock(TwoFactorService::class),
             Mockery::mock(ActivityLogger::class),

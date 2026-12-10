@@ -48,7 +48,7 @@ class DeveloperLightningApiService
             );
         }
 
-        if ($apiKey->user_id !== $user->getKey()) {
+        if ((string) $apiKey->user_id !== (string) $user->getKey()) {
             throw new HttpException(
                 403,
                 'The API key does not belong to this account.'
