@@ -38,7 +38,7 @@ class BtcMobileMoneyExternalFundingService
 
     public function authorize(User $user, int $payoutId, string $code, ?Request $request = null): BtcMobileMoneyPayout
     {
-        if (! config('services.btc_mobile_money.enabled') || ! config('services.campay.enabled')) {
+        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
             throw ValidationException::withMessages(['code' => 'BTC to Mobile Money payouts are currently disabled.']);
         }
 
@@ -143,7 +143,7 @@ class BtcMobileMoneyExternalFundingService
      */
     public function processConfirmedDeposit(BitcoinTransaction $deposit): void
     {
-        if (! config('services.btc_mobile_money.enabled') || ! config('services.campay.enabled')) {
+        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
             return;
         }
 

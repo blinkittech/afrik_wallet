@@ -20,7 +20,7 @@ class BtcMobileMoneySettlementService
     ) {}
 
     /**
-     * Debit the user's BTC liability before the CamPay request is sent.
+     * Debit the user's BTC liability before the fiat provider request is sent.
      * Must be called in the same transaction that moves the payout into its
      * processing state. The unique journal reference makes retries idempotent.
      */
@@ -43,7 +43,7 @@ class BtcMobileMoneySettlementService
                 $this->activityLogger->log(
                     'bitcoin.mobile_money.debited',
                     $payout->user,
-                    'BTC was debited from the user ledger before the CamPay payout request was dispatched.',
+                    'BTC was debited from the user ledger before the fiat payout request was dispatched.',
                     [
                         'transfer_reference' => $payout->reference,
                         'ledger_transaction_id' => $journal->id,
@@ -82,7 +82,7 @@ class BtcMobileMoneySettlementService
             $actualAmount = $this->wholeXafAmount($providerResult['amount'] ?? null);
             if ($actualAmount === null || $actualAmount !== (int) $payout->payout_xaf) {
                 $reason = sprintf(
-                    'CamPay reported SUCCESSFUL, but its recipient amount (%s XAF) does not match AFRIK authorized payout (%d XAF). The BTC debit remains posted and reserved. No automatic refund or second payout is allowed.',
+                    'The payout provider reported SUCCESSFUL, but its recipient amount (%s XAF) does not match AFRIK authorized payout (%d XAF). The BTC debit remains posted and reserved. No automatic refund or second payout is allowed.',
                     $actualAmount === null ? 'missing/invalid' : (string) $actualAmount,
                     (int) $payout->payout_xaf
                 );
@@ -98,7 +98,7 @@ class BtcMobileMoneySettlementService
                 $this->activityLogger->log(
                     'bitcoin.mobile_money.provider_success_amount_mismatch',
                     $payout->user,
-                    'CamPay reported a successful Mobile Money payout, but the recipient amount differs from the authorized AFRIK quote. The BTC debit remains posted for reconciliation.',
+                    'The payout provider reported a successful Mobile Money payout, but the recipient amount differs from the authorized AFRIK quote. The BTC debit remains posted for reconciliation.',
                     [
                         'transfer_reference' => $payout->reference,
                         'provider_reference' => $payout->provider_reference ?? ($providerResult['reference'] ?? null),
@@ -136,7 +136,7 @@ class BtcMobileMoneySettlementService
             $this->activityLogger->log(
                 'bitcoin.mobile_money.settled',
                 $payout->user,
-                'CamPay confirmed the Mobile Money payout. The previously posted BTC debit is finalized.',
+                'The payout provider confirmed the Mobile Money payout. The previously posted BTC debit is finalized.',
                 [
                     'transfer_reference' => $payout->reference,
                     'provider_reference' => $payout->provider_reference,
@@ -187,7 +187,7 @@ class BtcMobileMoneySettlementService
                 'provider_status' => 'FAILED',
                 'provider_checked_at' => now(),
                 'reservation_released_at' => now(),
-                'failure_reason' => 'CamPay confirmed that the Mobile Money payout failed. The BTC debit was refunded to the user ledger.',
+                'failure_reason' => 'The payout provider confirmed that the Mobile Money payout failed. The BTC debit was refunded to the user ledger.',
                 'provider_response' => $this->safeResponse($providerResult),
             ])->save();
 
@@ -202,7 +202,7 @@ class BtcMobileMoneySettlementService
             $this->activityLogger->log(
                 'bitcoin.mobile_money.failed',
                 $payout->user,
-                'CamPay confirmed a failed Mobile Money payout. The BTC debit was refunded through a compensating ledger journal.',
+                'The payout provider confirmed a failed Mobile Money payout. The BTC debit was refunded through a compensating ledger journal.',
                 [
                     'transfer_reference' => $payout->reference,
                     'provider_reference' => $payout->provider_reference,
@@ -245,19 +245,24 @@ class BtcMobileMoneySettlementService
 
 private function assertProviderResult(BtcMobileMoneyPayout $payout, array $result, string $expectedStatus): void
 {
+    if (isset($result['provider']) && $payout->provider !== null
+        && ! hash_equals(strtolower((string) $payout->provider), strtolower((string) $result['provider']))) {
+        throw new RuntimeException('Provider response does not match the provider assigned to this payout.');
+    }
+
     if (strtoupper((string) ($result['status'] ?? '')) !== $expectedStatus) {
         throw new RuntimeException(
-            'Only a confirmed ' . $expectedStatus . ' CamPay payout can be finalized.'
+            'Only a confirmed ' . $expectedStatus . ' provider payout can be finalized.'
         );
     }
 
     if (strtoupper((string) ($result['currency'] ?? '')) !== 'XAF') {
-        throw new RuntimeException('CamPay response did not confirm the quoted XAF currency.');
+        throw new RuntimeException('Provider response did not confirm the quoted XAF currency.');
     }
 
-    // CamPay's app_amount is not the same field as AFRIK gross_xaf in the
-    // observed API responses. Do not compare it to gross_xaf. For SUCCESSFUL
-    // responses, settle() separately verifies the actual recipient amount.
+    // Provider application/fee amounts may differ from the recipient amount.
+    // Do not compare gross amounts here. settle() separately verifies the
+    // actual recipient amount for successful payouts.
     if ($expectedStatus === 'FAILED') {
         // Failed payouts may not contain a meaningful recipient amount.
     }
@@ -267,7 +272,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
         || ! hash_equals($payout->reference, (string) $result['external_reference'])
     ) {
         throw new RuntimeException(
-            'CamPay external reference does not match the AFRIK transfer.'
+            'Provider external reference does not match the AFRIK transfer.'
         );
     }
 
@@ -280,7 +285,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
         )
     ) {
         throw new RuntimeException(
-            'CamPay provider reference does not match the initiated payout.'
+            'Provider reference does not match the initiated payout.'
         );
     }
 
@@ -289,7 +294,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
         && ! hash_equals($payout->recipient_phone, (string) $result['to'])
     ) {
         throw new RuntimeException(
-            'CamPay recipient does not match the authorized mobile number.'
+            'Provider recipient does not match the authorized mobile number.'
         );
     }
 
@@ -298,7 +303,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
         && strtoupper((string) $result['operator']) !== strtoupper($payout->operator)
     ) {
         throw new RuntimeException(
-            'CamPay operator does not match the selected mobile network.'
+            'Provider operator does not match the selected mobile network.'
         );
     }
 }
@@ -363,10 +368,10 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
             'type' => 'btc_mobile_money_payout',
             'asset' => 'BTC',
             'network' => $payout->network,
-            'description' => ($payout->wallet_source === 'lightning' ? 'Lightning BTC' : 'On-chain BTC') . ' debited before CamPay Mobile Money dispatch.',
+            'description' => ($payout->wallet_source === 'lightning' ? 'Lightning BTC' : 'On-chain BTC') . ' debited before fiat provider dispatch.',
             'metadata' => [
                 'transfer_reference' => $payout->reference,
-                'provider' => 'campay',
+                'provider' => (string) ($payout->provider ?? config('services.fiat_payouts.default_provider', 'unknown')),
                 'provider_reference' => $payout->provider_reference,
                 'operator' => $payout->operator,
                 'wallet_source' => $payout->wallet_source,
@@ -415,13 +420,13 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
                 'type' => 'btc_mobile_money_refund',
                 'asset' => 'BTC',
                 'network' => $payout->network,
-                'description' => 'Compensating BTC refund after confirmed CamPay Mobile Money failure.',
+                'description' => 'Compensating BTC refund after confirmed fiat provider failure.',
                 'metadata' => [
                     'transfer_reference' => $payout->reference,
                     'original_journal_reference' => 'btc-mobile-money:' . $payout->reference,
                     'provider_reference' => $payout->provider_reference,
                     'amount_sats' => (int) $payout->amount_sats,
-                    'reason' => 'campay_confirmed_failure',
+                    'reason' => 'provider_confirmed_failure',
                 ],
                 'posted_at' => now(),
             ]);

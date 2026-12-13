@@ -100,6 +100,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement->debitForDispatch($payout);
 
         $provider = Mockery::mock(FiatPayoutProvider::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->with(Mockery::on(
             fn (array $request) => $request['external_reference'] === $payout->reference
                 && $request['amount'] === (int) $payout->gross_xaf
@@ -127,6 +128,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement->debitForDispatch($payout);
 
         $provider = Mockery::mock(FiatPayoutProvider::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'reference' => 'CAMPAY-AMOUNT-MISMATCH-001',
             'external_reference' => $payout->reference,
@@ -164,6 +166,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement->debitForDispatch($payout);
 
         $provider = Mockery::mock(FiatPayoutProvider::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'external_reference' => $payout->reference,
             'status' => 'SUCCESSFUL',
@@ -195,6 +198,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement->debitForDispatch($payout);
 
         $provider = Mockery::mock(FiatPayoutProvider::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'reference' => 'CAMPAY-REAL-WORLD-001',
             'external_reference' => $payout->reference,

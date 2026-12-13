@@ -61,10 +61,15 @@ return [
         'timeout' => (int) env('CLOUDFLARE_TURNSTILE_TIMEOUT', 8),
     ],
 
+    'fiat_payouts' => [
+        'enabled' => (bool) env('FIAT_PAYOUTS_ENABLED', env('BTC_MOBILE_MONEY_ENABLED', false)),
+        'default_provider' => env('FIAT_PAYOUT_DEFAULT_PROVIDER', 'campay'),
+    ],
+
     'campay' => [
-        'enabled' => (bool) env('CAMPAY_PAYOUTS_ENABLED', false),
+        'enabled' => (bool) env('CAMPAY_ENABLED', env('CAMPAY_PAYOUTS_ENABLED', false)),
         'environment' => env('CAMPAY_ENVIRONMENT', 'Production'),
-        'base_url' => env('CAMPAY_BASE_URL', 'https://campay.net/api'),
+        'base_url' => env('CAMPAY_BASE_URL', 'https://campay.net/'),
         'username' => env('CAMPAY_USERNAME'),
         'password' => env('CAMPAY_PASSWORD'),
         'token' => env('CAMPAY_TOKEN'),

@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\BtcMobileMoneyPayout;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
+use App\Services\Providers\FiatPayoutProviderRegistry;
+use App\Services\Providers\FiatPayoutWebhookProvider;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -14,25 +16,22 @@ class CamPayBtcMobileMoneyWebhookController extends Controller
 {
     public function __invoke(
         Request $request,
-        BtcMobileMoneySettlementService $settlement
+        BtcMobileMoneySettlementService $settlement,
+        FiatPayoutProviderRegistry $providers
     ): JsonResponse {
-        /*
-         * 1. Verify the CamPay JWT signature.
-         */
-        $secret = (string) config('services.campay.webhook_key');
-
-        if ($secret === '') {
-            Log::critical('CamPay BTC webhook rejected: webhook key is not configured.');
-
-            return response()->json([
-                'ok' => false,
-                'message' => 'Webhook authentication is not configured.',
-            ], 503);
+        /* Provider-specific callback authentication stays inside the adapter. */
+        try {
+            $provider = $providers->get('campay');
+        } catch (Throwable $exception) {
+            report($exception);
+            return response()->json(['ok' => false, 'message' => 'Payment provider is unavailable.'], 503);
         }
 
-        $jwt = (string) $request->input('signature', '');
+        if (! $provider instanceof FiatPayoutWebhookProvider) {
+            return response()->json(['ok' => false, 'message' => 'Provider webhook verification is unsupported.'], 503);
+        }
 
-        if (! $this->verifyJwt($jwt, $secret)) {
+        if (! $provider->verifyWebhook($request->all())) {
             Log::warning('CamPay BTC webhook rejected: invalid signature.', [
                 'ip' => $request->ip(),
             ]);
@@ -43,17 +42,19 @@ class CamPayBtcMobileMoneyWebhookController extends Controller
             ], 401);
         }
 
+        $event = $provider->normalizeWebhook($request->all());
+
         /*
          * 2. Validate the callback fields.
          *
          * CamPay's reference is the provider reference.
          * external_reference is AFRIK's own transfer reference.
          */
-        $externalReference = trim((string) $request->input('external_reference'));
-        $providerReference = trim((string) $request->input('reference'));
-        $status = strtoupper(trim((string) $request->input('status')));
-        $currency = strtoupper(trim((string) $request->input('currency')));
-        $operator = strtoupper(trim((string) $request->input('operator')));
+        $externalReference = trim((string) ($event['external_reference'] ?? ''));
+        $providerReference = trim((string) ($event['reference'] ?? ''));
+        $status = strtoupper(trim((string) ($event['status'] ?? '')));
+        $currency = strtoupper(trim((string) ($event['currency'] ?? '')));
+        $operator = strtoupper(trim((string) ($event['operator'] ?? '')));
 
         if (
             $externalReference === ''
@@ -92,7 +93,7 @@ class CamPayBtcMobileMoneyWebhookController extends Controller
         if ($operator !== strtoupper((string) $payout->operator)) {
             Log::critical('CamPay BTC webhook details do not match the AFRIK payout.', [
                 'transfer_reference' => $payout->reference,
-                'callback_amount' => $request->input('amount'),
+                'callback_amount' => $event['amount'] ?? null,
                 'expected_amount' => $payout->payout_xaf,
                 'callback_operator' => $operator,
                 'expected_operator' => $payout->operator,
@@ -107,7 +108,7 @@ class CamPayBtcMobileMoneyWebhookController extends Controller
         /*
          * If CamPay supplies the recipient phone, verify it too.
          */
-        $callbackPhone = $request->input('phone_number');
+        $callbackPhone = $event['to'] ?? null;
 
         if (
             is_string($callbackPhone)
@@ -131,7 +132,7 @@ class CamPayBtcMobileMoneyWebhookController extends Controller
          * cannot replace a different provider reference or revive a final state.
          */
         try {
-            $callbackState = DB::transaction(function () use ($payout, $providerReference, $status, $request): array {
+            $callbackState = DB::transaction(function () use ($payout, $providerReference, $status, $event): array {
                 $locked = BtcMobileMoneyPayout::query()->whereKey($payout->id)->lockForUpdate()->firstOrFail();
 
                 if ($providerReference !== '' && $locked->provider_reference !== null
@@ -158,7 +159,7 @@ class CamPayBtcMobileMoneyWebhookController extends Controller
                 $updates = [
                     'provider_status' => $status,
                     'provider_checked_at' => now(),
-                    'provider_response' => $request->except(['signature']),
+                    'provider_response' => $event,
                 ];
                 if ($providerReference !== '') {
                     $updates['provider_reference'] = $providerReference;
@@ -188,7 +189,7 @@ class CamPayBtcMobileMoneyWebhookController extends Controller
         }
 
         $payout = $callbackState['payout'];
-        $callbackData = $request->except(['signature']);
+        $callbackData = $event;
 
         /*
          * 8. Let the existing settlement service perform the
@@ -226,77 +227,4 @@ class CamPayBtcMobileMoneyWebhookController extends Controller
         }
     }
 
-    /**
-     * Verify a compact JWT signed with HS256.
-     */
-    private function verifyJwt(string $jwt, string $secret): bool
-    {
-        $parts = explode('.', $jwt);
-
-        if (count($parts) !== 3) {
-            return false;
-        }
-
-        [$encodedHeader, $encodedPayload, $encodedSignature] = $parts;
-
-        $headerJson = $this->base64UrlDecode($encodedHeader);
-        $payloadJson = $this->base64UrlDecode($encodedPayload);
-        $signature = $this->base64UrlDecode($encodedSignature);
-
-        if (
-            $headerJson === null
-            || $payloadJson === null
-            || $signature === null
-        ) {
-            return false;
-        }
-
-        $header = json_decode($headerJson, true);
-        $claims = json_decode($payloadJson, true);
-
-        if (! is_array($header) || ! is_array($claims)) {
-            return false;
-        }
-
-        if (($header['alg'] ?? null) !== 'HS256') {
-            return false;
-        }
-
-        $expectedSignature = hash_hmac(
-            'sha256',
-            $encodedHeader . '.' . $encodedPayload,
-            $secret,
-            true
-        );
-
-        if (! hash_equals($expectedSignature, $signature)) {
-            return false;
-        }
-
-        $now = time();
-
-        if (isset($claims['nbf']) && $now < (int) $claims['nbf']) {
-            return false;
-        }
-
-        if (isset($claims['exp']) && $now >= (int) $claims['exp']) {
-            return false;
-        }
-
-        return true;
-    }
-
-    private function base64UrlDecode(string $value): ?string
-    {
-        $value = strtr($value, '-_', '+/');
-        $padding = strlen($value) % 4;
-
-        if ($padding !== 0) {
-            $value .= str_repeat('=', 4 - $padding);
-        }
-
-        $decoded = base64_decode($value, true);
-
-        return $decoded === false ? null : $decoded;
-    }
 }

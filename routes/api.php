@@ -20,7 +20,7 @@ use App\Http\Middleware\EnsureUserAccountReady;
 use App\Http\Controllers\Api\V1\DeveloperController;
 use App\Http\Controllers\Api\V1\TransactionsController;
 use App\Http\Controllers\Api\V1\WalletController;
-use App\Http\Controllers\CamPayBtcMobileMoneyWebhookController;
+use App\Http\Controllers\Webhooks\FiatPayoutWebhookController;
 use App\Http\Middleware\EnsureDeveloperApiKey;
 use App\Http\Middleware\EnsureDeveloperApiScope;
 use App\Http\Middleware\LogDeveloperApiRequest;
@@ -171,9 +171,10 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
 */
 
 Route::post(
-    '/webhooks/campay/btc-mobile-money',
-    CamPayBtcMobileMoneyWebhookController::class
-)->name('webhooks.campay.btc-mobile-money');
+    '/webhooks/{providerIdentifier}/btc-mobile-money',
+    FiatPayoutWebhookController::class
+)->where('providerIdentifier', '[a-z0-9_-]+')
+  ->name('webhooks.fiat-payouts.btc-mobile-money');
 
 /*
 |--------------------------------------------------------------------------

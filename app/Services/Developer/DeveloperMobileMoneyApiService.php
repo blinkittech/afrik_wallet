@@ -176,7 +176,7 @@ class DeveloperMobileMoneyApiService
 
     private function assertProviderEnabled(): void
     {
-        if (! config('services.btc_mobile_money.enabled') || ! config('services.campay.enabled')) {
+        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
             throw new ForbiddenHttpException('Cameroon Mobile Money payout creation is currently unavailable.');
         }
     }

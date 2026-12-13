@@ -35,7 +35,7 @@ class LightningMobileMoneyFundingService
 
     public function authorizeAndCreateInvoice(User $user, int $payoutId, string $code): BtcMobileMoneyPayout
     {
-        if (! config('services.btc_mobile_money.enabled') || ! config('services.campay.enabled')
+        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()
             || ! config('bitcoin.lightning.enabled')) {
             throw ValidationException::withMessages(['code' => 'Lightning BTC to Mobile Money is currently unavailable.']);
         }

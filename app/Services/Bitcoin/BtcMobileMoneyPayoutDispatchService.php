@@ -6,12 +6,13 @@ use App\Jobs\DispatchBtcMobileMoneyPayoutJob;
 use App\Models\BtcMobileMoneyPayout;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Providers\FiatPayoutProvider;
+use App\Services\Providers\FiatPayoutResultNormalizer;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
 
 /**
- * The single CamPay submission boundary for every BTC-to-Mobile-Money route.
+ * The single provider submission boundary for every BTC-to-Mobile-Money route.
  * A payout is claimed in PostgreSQL before the network request. The claim is
  * deliberately at-most-once: an uncertain HTTP result is reconciled, never
  * blindly submitted again.
@@ -63,6 +64,7 @@ class BtcMobileMoneyPayoutDispatchService
             // This timestamp is the durable one-time provider dispatch claim.
             $payout->forceFill([
                 'submission_started_at' => now(),
+                'provider' => strtolower($this->provider->identifier()),
                 'provider_status' => 'SUBMITTING',
             ])->save();
 
@@ -74,31 +76,34 @@ class BtcMobileMoneyPayoutDispatchService
         }
 
         try {
-            $result = $this->provider->submit([
+            $rawResult = $this->provider->submit([
                 'amount' => (int) $payout->gross_xaf,
                 'currency' => 'XAF',
                 'recipient' => $payout->recipient_phone,
                 'description' => 'AFRIK BTC to ' . $payout->operator . ' Mobile Money ' . $payout->reference,
-                // Stable AFRIK reference. CamPay receives the same reference on
+                // Stable AFRIK reference. The selected provider receives the same reference on
                 // every supported reconciliation and callback path.
                 'external_reference' => $payout->reference,
             ]);
 
+            $result = $this->provider instanceof FiatPayoutResultNormalizer
+                ? $this->provider->normalizeResult($rawResult)
+                : $rawResult;
             $providerReference = $result['reference'] ?? null;
             $rawStatus = $result['status'] ?? null;
             if (! is_string($rawStatus) || trim($rawStatus) === '') {
-                throw new RuntimeException('CamPay submission response did not include a transaction status.');
+                throw new RuntimeException('Payment provider submission response did not include a transaction status.');
             }
             $status = strtoupper(trim($rawStatus));
             if (! in_array($status, ['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED'], true)) {
-                throw new RuntimeException('CamPay submission response included an unsupported transaction status.');
+                throw new RuntimeException('Payment provider submission response included an unsupported transaction status.');
             }
             $saved = DB::transaction(function () use ($payout, $result, $providerReference, $status): BtcMobileMoneyPayout {
                 $locked = BtcMobileMoneyPayout::query()->whereKey($payout->id)->lockForUpdate()->firstOrFail();
                 if (is_string($providerReference) && $providerReference !== '') {
                     if ($locked->provider_reference !== null
                         && ! hash_equals((string) $locked->provider_reference, $providerReference)) {
-                        throw new RuntimeException('CamPay returned a provider reference that conflicts with the callback already recorded.');
+                        throw new RuntimeException('Payment provider returned a provider reference that conflicts with the callback already recorded.');
                     }
                     $locked->provider_reference = $providerReference;
                 }
@@ -121,7 +126,7 @@ class BtcMobileMoneyPayoutDispatchService
                 return true;
             }
 
-            // CamPay's provider reference is a response identifier, not a
+            // The provider reference is a response identifier, not a
             // prerequisite for submission or for matching the payout. AFRIK's
             // own reference was sent as external_reference and is the durable
             // idempotency/reconciliation key. A complete SUCCESSFUL/FAILED
@@ -137,12 +142,12 @@ class BtcMobileMoneyPayoutDispatchService
             return true;
         } catch (Throwable $exception) {
             report($exception);
-            $this->recordUncertain($payout, 'CamPay submission outcome is uncertain. AFRIK will wait up to five minutes for provider feedback and will never resubmit this claimed payout.');
+            $this->recordUncertain($payout, 'Payment provider submission outcome is uncertain. AFRIK will wait up to five minutes for provider feedback and will never resubmit this claimed payout.');
             try {
                 $this->activityLogger->log(
                     'bitcoin.mobile_money.submission_response_uncertain',
                     $payout->user,
-                    'CamPay submission response is uncertain. The payout remains processing during the five-minute response window, the BTC debit remains posted, and duplicate submission is blocked.',
+                    'Payment provider submission response is uncertain. The payout remains processing during the five-minute response window, the BTC debit remains posted, and duplicate submission is blocked.',
                     ['transfer_reference' => $payout->reference]
                 );
             } catch (Throwable $loggingException) {

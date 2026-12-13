@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Providers\FiatPayoutProvider;
+use App\Services\Providers\FiatPayoutResultNormalizer;
+use App\Services\Providers\FiatPayoutProviderRegistry;
 use App\Services\Security\TwoFactorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,11 +28,12 @@ class BtcMobileMoneyTransferService
         private readonly BtcMobileMoneySettlementService $settlement,
         private readonly ActivityLogger $activityLogger,
         private readonly BtcMobileMoneyPayoutDispatchService $dispatch,
+        private readonly ?FiatPayoutProviderRegistry $providerRegistry = null,
     ) {}
 
     public function authorizeAndSubmit(User $user, int $id, string $code, ?Request $request = null): BtcMobileMoneyPayout
     {
-        if (! config('services.btc_mobile_money.enabled') || ! config('services.campay.enabled')) {
+        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
             throw ValidationException::withMessages(['code' => 'BTC to Mobile Money payouts are currently disabled.']);
         }
 
@@ -127,7 +130,7 @@ class BtcMobileMoneyTransferService
             $this->settlement->debitForDispatch($payout->fresh());
 
             $this->activityLogger->log('bitcoin.mobile_money.authorized', $lockedUser,
-                'BTC to Mobile Money transfer authorized; the user BTC ledger was debited before CamPay dispatch.',
+                'BTC to Mobile Money transfer authorized; the user BTC ledger was debited before provider dispatch.',
                 [
                     'transfer_reference' => $payout->reference,
                     'wallet_source' => $payout->wallet_source,
@@ -145,7 +148,7 @@ class BtcMobileMoneyTransferService
             throw ValidationException::withMessages(['code' => 'This quote has expired. Please request a new quote.']);
         }
 
-        // The debit transaction has committed. Submit to CamPay immediately
+        // The debit transaction has committed. Submit to the selected provider immediately
         // in this request so the caller receives the provider's latest known
         // status instead of depending on a queue worker to start the payout.
         // dispatch() claims submission_started_at under a row lock, so a
@@ -166,14 +169,20 @@ class BtcMobileMoneyTransferService
             return;
         }
 
-        $result = $this->provider->status($payout->provider_reference);
+        $provider = $this->providerRegistry && $payout->provider
+            ? $this->providerRegistry->get((string) $payout->provider, false)
+            : $this->provider;
+        $rawResult = $provider->status($payout->provider_reference);
+        $result = $provider instanceof FiatPayoutResultNormalizer
+            ? $provider->normalizeResult($rawResult)
+            : $rawResult;
         $rawStatus = $result['status'] ?? null;
         if (! is_string($rawStatus) || trim($rawStatus) === '') {
-            throw new RuntimeException('CamPay status response did not include a valid transaction status.');
+            throw new RuntimeException('Provider status response did not include a valid transaction status.');
         }
         $status = strtoupper(trim($rawStatus));
         if (! in_array($status, ['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED'], true)) {
-            throw new RuntimeException('CamPay returned an unsupported transaction status.');
+            throw new RuntimeException('Provider returned an unsupported transaction status.');
         }
         $fresh = DB::transaction(function () use ($payout, $result, $status): ?BtcMobileMoneyPayout {
             $locked = BtcMobileMoneyPayout::query()->whereKey($payout->id)->lockForUpdate()->first();
@@ -185,11 +194,11 @@ class BtcMobileMoneyTransferService
             }
             if ($locked->provider_reference !== null
                 && ! hash_equals((string) $locked->provider_reference, (string) $payout->provider_reference)) {
-                throw new RuntimeException('CamPay reconciliation reference changed during status lookup.');
+                throw new RuntimeException('Provider reconciliation reference changed during status lookup.');
             }
 
             // Do not let a stale PENDING/PROCESSING lookup overwrite a newer
-            // signed SUCCESSFUL callback already received from CamPay.
+            // verified SUCCESSFUL callback already received from the provider.
             if ($locked->provider_status === 'SUCCESSFUL' && $status !== 'SUCCESSFUL') {
                 return null;
             }

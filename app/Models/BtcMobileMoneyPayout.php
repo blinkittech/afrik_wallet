@@ -27,7 +27,7 @@ class BtcMobileMoneyPayout extends Model
         'rate_retrieved_at', 'quote_expires_at', 'status', 'challenge_expires_at',
         'challenge_attempts', 'authorized_totp_time_step', 'authorized_at',
         'reserved_at', 'reservation_released_at', 'submission_started_at',
-        'provider_reference', 'provider_status', 'provider_checked_at',
+        'provider', 'provider_reference', 'provider_status', 'provider_checked_at',
         'settled_at', 'ledger_posted_at', 'refunded_at', 'failure_reason', 'provider_response',
         'metadata', 'input_mode', 'requested_xaf', 'funding_source', 'funding_status',
         'payment_wallet_address_id', 'payment_bitcoin_transaction_id', 'received_amount_sats',
@@ -50,6 +50,10 @@ class BtcMobileMoneyPayout extends Model
 
             if ($payout->isDirty($immutable)) {
                 throw new \LogicException('An authorized BTC to Mobile Money quote is immutable.');
+            }
+
+            if ($payout->getOriginal('provider') !== null && $payout->isDirty('provider')) {
+                throw new \LogicException('The provider assigned to a payout is immutable once dispatch has been claimed.');
             }
 
             foreach ([

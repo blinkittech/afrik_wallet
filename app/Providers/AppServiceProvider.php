@@ -11,6 +11,7 @@ use App\Models\BitcoinTransaction;
 use App\Observers\BitcoinNotificationObserver;
 use App\Services\Providers\FiatPayoutProvider;
 use App\Services\Providers\CamPayProvider;
+use App\Services\Providers\FiatPayoutProviderRegistry;
 
 
 class AppServiceProvider extends ServiceProvider
@@ -20,7 +21,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(FiatPayoutProvider::class, CamPayProvider::class);
+        $this->app->singleton(FiatPayoutProviderRegistry::class, function ($app) {
+            $registry = new FiatPayoutProviderRegistry();
+            $registry->register($app->make(CamPayProvider::class));
+            return $registry;
+        });
+
+        $this->app->bind(FiatPayoutProvider::class, function ($app) {
+            return $app->make(FiatPayoutProviderRegistry::class)->default();
+        });
     }
 
     /**
