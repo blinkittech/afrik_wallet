@@ -20,7 +20,7 @@ class BtcMobileMoneyPayout extends Model
     public const STATUS_FUNDING_REVIEW = 'funding_review';
 
     protected $fillable = [
-        'user_id', 'wallet_id', 'reference', 'idempotency_key', 'network', 'wallet_source',
+        'user_id', 'wallet_id', 'reference', 'idempotency_key', 'network', 'country_code', 'wallet_source',
         'operator', 'recipient_phone', 'amount_sats', 'btc_usd_cents',
         'usd_xaf_milli', 'xaf_per_btc', 'gross_xaf', 'provider_fee_xaf',
         'platform_fee_xaf', 'payout_xaf', 'btc_price_source', 'fx_rate_source',
@@ -41,7 +41,7 @@ class BtcMobileMoneyPayout extends Model
     {
         static::updating(function (self $payout): void {
             $immutable = [
-                'user_id', 'wallet_id', 'reference', 'idempotency_key', 'network', 'wallet_source',
+                'user_id', 'wallet_id', 'reference', 'idempotency_key', 'network', 'country_code', 'wallet_source',
                 'operator', 'recipient_phone', 'amount_sats', 'btc_usd_cents',
                 'usd_xaf_milli', 'xaf_per_btc', 'gross_xaf', 'provider_fee_xaf',
                 'platform_fee_xaf', 'payout_xaf', 'btc_price_source', 'fx_rate_source',

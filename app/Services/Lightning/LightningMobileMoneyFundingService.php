@@ -45,6 +45,9 @@ class LightningMobileMoneyFundingService
             $payout = BtcMobileMoneyPayout::query()->where('user_id', $lockedUser->getKey())
                 ->whereKey($payoutId)->lockForUpdate()->firstOrFail();
 
+            app(\App\Middleware\Compliance\Policies\CustomerKycEligibilityService::class)
+                ->assertEligible($lockedUser, $payout);
+
             if ($payout->wallet_source !== 'lightning' || $payout->funding_source !== 'external' || $payout->status !== BtcMobileMoneyPayout::STATUS_PENDING_2FA) {
                 throw ValidationException::withMessages(['code' => 'This Lightning transfer is no longer awaiting authorization.']);
             }

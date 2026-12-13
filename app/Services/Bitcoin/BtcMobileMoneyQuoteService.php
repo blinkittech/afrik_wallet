@@ -114,6 +114,7 @@ class BtcMobileMoneyQuoteService
             'reference' => 'AFM-' . Str::upper(Str::random(18)),
             'idempotency_key' => $idempotencyKey ?? (string) Str::uuid(),
             'network' => $network,
+            'country_code' => strtoupper((string) config('customer_kyc.country', 'CM')),
             'wallet_source' => $walletSource,
             'operator' => $operator,
             'recipient_phone' => $phone,

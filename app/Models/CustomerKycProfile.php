@@ -15,13 +15,16 @@ class CustomerKycProfile extends Model
     public const STATUS_ADDITIONAL_INFORMATION_REQUIRED = 'additional_information_required';
     public const STATUS_VERIFIED = 'verified';
     public const STATUS_REJECTED = 'rejected';
+    public const STATUS_SUSPENDED = 'suspended';
+    public const STATUS_REVOKED = 'revoked';
 
     protected $fillable = [
         'user_id', 'reference', 'legal_name', 'date_of_birth', 'nationality',
         'residence_country', 'identity_document_type', 'identity_document_number',
         'status', 'submitted_at', 'reviewed_at', 'reviewed_by', 'review_notes',
         'rejection_reason', 'additional_information_request', 'additional_information_response',
-        'additional_information_submitted_at', 'verified_at',
+        'additional_information_submitted_at', 'verified_at', 'status_before_suspension',
+        'suspended_at', 'suspended_by', 'suspension_reason', 'revoked_at', 'revoked_by', 'revocation_reason',
     ];
 
     protected function casts(): array
@@ -34,6 +37,8 @@ class CustomerKycProfile extends Model
             'reviewed_at' => 'datetime',
             'additional_information_submitted_at' => 'datetime',
             'verified_at' => 'datetime',
+            'suspended_at' => 'datetime',
+            'revoked_at' => 'datetime',
         ];
     }
 

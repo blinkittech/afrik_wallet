@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\UserMobileMoneyController;
 use App\Http\Controllers\Api\UserActivityController;
 use App\Http\Controllers\Api\CustomerKycController;
 use App\Http\Controllers\Api\Admin\CustomerKycController as AdminCustomerKycController;
+use App\Http\Controllers\Api\Admin\CountryPayoutCompliancePolicyController;
 use App\Http\Controllers\Api\DeveloperAccountController;
 use App\Http\Controllers\Api\DeveloperComplianceController;
 use App\Http\Controllers\Api\DeveloperWebhookController;
@@ -149,12 +150,18 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     ->group(function (): void {
         Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
 
+        Route::get('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'show'])->where('country', '[A-Za-z]{2}')->name('compliance.country-payout-policy.show');
+        Route::put('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'update'])->where('country', '[A-Za-z]{2}')->name('compliance.country-payout-policy.update');
+
         Route::get('/kyc/applications', [AdminCustomerKycController::class, 'index'])->name('kyc.index');
         Route::get('/kyc/applications/{profile}', [AdminCustomerKycController::class, 'show'])->whereNumber('profile')->name('kyc.show');
         Route::post('/kyc/applications/{profile}/start-review', [AdminCustomerKycController::class, 'startReview'])->whereNumber('profile')->name('kyc.start-review');
         Route::post('/kyc/applications/{profile}/request-information', [AdminCustomerKycController::class, 'requestInformation'])->whereNumber('profile')->name('kyc.request-information');
         Route::post('/kyc/applications/{profile}/approve', [AdminCustomerKycController::class, 'approve'])->whereNumber('profile')->name('kyc.approve');
         Route::post('/kyc/applications/{profile}/reject', [AdminCustomerKycController::class, 'reject'])->whereNumber('profile')->name('kyc.reject');
+        Route::post('/kyc/applications/{profile}/suspend', [AdminCustomerKycController::class, 'suspend'])->whereNumber('profile')->name('kyc.suspend');
+        Route::post('/kyc/applications/{profile}/reinstate', [AdminCustomerKycController::class, 'reinstate'])->whereNumber('profile')->name('kyc.reinstate');
+        Route::post('/kyc/applications/{profile}/revoke', [AdminCustomerKycController::class, 'revoke'])->whereNumber('profile')->name('kyc.revoke');
         Route::post('/kyc/applications/{profile}/documents/{document}/review', [AdminCustomerKycController::class, 'reviewDocument'])->whereNumber('profile')->whereNumber('document')->name('kyc.documents.review');
         Route::get('/kyc/applications/{profile}/documents/{document}/download', [AdminCustomerKycController::class, 'downloadDocument'])->whereNumber('profile')->whereNumber('document')->name('kyc.documents.download');
         Route::get('/users/{user}', [AdminUserController::class, 'show'])->whereUuid('user')->name('users.show');

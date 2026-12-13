@@ -44,6 +44,9 @@ class BtcMobileMoneyTransferService
                 ->where('user_id', $lockedUser->getKey())->whereKey($id)
                 ->lockForUpdate()->firstOrFail();
 
+            app(\App\Middleware\Compliance\Policies\CustomerKycEligibilityService::class)
+                ->assertEligible($lockedUser, $payout);
+
             if ($payout->status !== BtcMobileMoneyPayout::STATUS_PENDING_2FA) {
                 throw ValidationException::withMessages(['code' => 'This transfer is no longer awaiting authorization.']);
             }

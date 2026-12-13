@@ -18,7 +18,7 @@ class CustomerKycController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $data = $request->validate(['status' => ['nullable', Rule::in(['submitted', 'under_review', 'additional_information_required', 'verified', 'rejected'])]]);
+        $data = $request->validate(['status' => ['nullable', Rule::in(['submitted', 'under_review', 'additional_information_required', 'verified', 'rejected', 'suspended', 'revoked'])]]);
         $query = CustomerKycProfile::query()->with(['user:uuid,name,email', 'documents'])->latest('submitted_at')->latest('id');
         if (! empty($data['status'])) $query->where('status', $data['status']);
         $items = $query->paginate(min(50, max(1, (int) $request->query('per_page', 25))))
@@ -93,6 +93,77 @@ class CustomerKycController extends Controller
             return $record->fresh(['user', 'documents']);
         }, 3);
         return response()->json(['success' => true, 'message' => 'Customer KYC rejected.', 'data' => $this->present($record)]);
+    }
+
+
+    public function suspend(Request $request, int $profile, ActivityLogger $activity): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:5000']]);
+        $record = DB::transaction(function () use ($request, $profile, $activity, $data): CustomerKycProfile {
+            $record = CustomerKycProfile::query()->whereKey($profile)->lockForUpdate()->firstOrFail();
+            abort_unless($record->status === CustomerKycProfile::STATUS_VERIFIED, 409, 'Only verified KYC profiles can be suspended.');
+            $record->forceFill([
+                'status_before_suspension' => $record->status,
+                'status' => CustomerKycProfile::STATUS_SUSPENDED,
+                'suspended_at' => now(),
+                'suspended_by' => $request->user()->getKey(),
+                'suspension_reason' => $data['reason'],
+            ])->save();
+            $this->reviewEvent($record, $request->user(), 'suspended', $data['reason']);
+            $activity->log('customer_kyc.suspended', $request->user(), 'Customer KYC verification was suspended.', ['kyc_reference' => $record->reference, 'reason' => $data['reason']], $request);
+            return $record->fresh(['user', 'documents']);
+        }, 3);
+        return response()->json(['success' => true, 'message' => 'Customer KYC verification suspended.', 'data' => $this->present($record)]);
+    }
+
+    public function reinstate(Request $request, int $profile, ActivityLogger $activity): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:5000']]);
+        $record = DB::transaction(function () use ($request, $profile, $activity, $data): CustomerKycProfile {
+            $record = CustomerKycProfile::query()->whereKey($profile)->lockForUpdate()->firstOrFail();
+            abort_unless(in_array($record->status, [CustomerKycProfile::STATUS_SUSPENDED, CustomerKycProfile::STATUS_REVOKED], true), 409, 'Only suspended or revoked KYC profiles can be reinstated.');
+            $restore = $record->verified_at !== null
+                && in_array($record->status_before_suspension, [CustomerKycProfile::STATUS_VERIFIED, CustomerKycProfile::STATUS_REVOKED], true)
+                ? CustomerKycProfile::STATUS_VERIFIED
+                : CustomerKycProfile::STATUS_UNDER_REVIEW;
+            $record->forceFill([
+                'status' => $restore,
+                'status_before_suspension' => null,
+                'suspended_at' => null,
+                'suspended_by' => null,
+                'suspension_reason' => null,
+                'revoked_at' => null,
+                'revoked_by' => null,
+                'revocation_reason' => null,
+                'reviewed_at' => now(),
+                'reviewed_by' => $request->user()->getKey(),
+            ])->save();
+            $this->reviewEvent($record, $request->user(), 'reinstated', $data['reason'], ['restored_status' => $restore]);
+            $activity->log('customer_kyc.reinstated', $request->user(), 'Customer KYC suspension was lifted.', ['kyc_reference' => $record->reference, 'reason' => $data['reason'], 'restored_status' => $restore], $request);
+            return $record->fresh(['user', 'documents']);
+        }, 3);
+        return response()->json(['success' => true, 'message' => 'Customer KYC suspension lifted.', 'data' => $this->present($record)]);
+    }
+
+    public function revoke(Request $request, int $profile, ActivityLogger $activity): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:5000']]);
+        $record = DB::transaction(function () use ($request, $profile, $activity, $data): CustomerKycProfile {
+            $record = CustomerKycProfile::query()->whereKey($profile)->lockForUpdate()->firstOrFail();
+            abort_unless(in_array($record->status, [CustomerKycProfile::STATUS_VERIFIED, CustomerKycProfile::STATUS_SUSPENDED], true), 409, 'Only verified or suspended KYC profiles can be revoked.');
+            $record->forceFill([
+                'status' => CustomerKycProfile::STATUS_REVOKED,
+                'status_before_suspension' => CustomerKycProfile::STATUS_VERIFIED,
+                'revoked_at' => now(),
+                'revoked_by' => $request->user()->getKey(),
+                'revocation_reason' => $data['reason'],
+                'status_before_suspension' => null,
+            ])->save();
+            $this->reviewEvent($record, $request->user(), 'revoked', $data['reason']);
+            $activity->log('customer_kyc.revoked', $request->user(), 'Customer KYC verification was revoked.', ['kyc_reference' => $record->reference, 'reason' => $data['reason']], $request);
+            return $record->fresh(['user', 'documents']);
+        }, 3);
+        return response()->json(['success' => true, 'message' => 'Customer KYC verification revoked.', 'data' => $this->present($record)]);
     }
 
     public function reviewDocument(Request $request, int $profile, int $document, ActivityLogger $activity): JsonResponse
