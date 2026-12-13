@@ -3,6 +3,7 @@
 namespace App\Services\Bitcoin;
 
 use App\Models\BtcMobileMoneyPayout;
+use App\Middleware\Compliance\Limits\PayoutLimitReservationService;
 use App\Models\BitcoinNotificationEvent;
 use App\Models\LedgerAccount;
 use App\Models\LedgerEntry;
@@ -124,6 +125,7 @@ class BtcMobileMoneySettlementService
                 'failure_reason' => null,
                 'provider_response' => $this->safeResponse($providerResult),
             ])->save();
+            app(PayoutLimitReservationService::class)->consume($payout);
 
             $this->recordPayoutNotification($payout, 'mobile_money_payout_settled', [
                 'reference' => $payout->reference,
@@ -190,6 +192,7 @@ class BtcMobileMoneySettlementService
                 'failure_reason' => 'The payout provider confirmed that the Mobile Money payout failed. The BTC debit was refunded to the user ledger.',
                 'provider_response' => $this->safeResponse($providerResult),
             ])->save();
+            app(PayoutLimitReservationService::class)->release($payout, 'Provider confirmed payout failure and BTC refund was posted.');
 
             $this->recordPayoutNotification($payout, 'mobile_money_payout_failed', [
                 'reference' => $payout->reference,

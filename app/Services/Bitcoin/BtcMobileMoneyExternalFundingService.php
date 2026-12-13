@@ -469,17 +469,28 @@ class BtcMobileMoneyExternalFundingService
     {
         // Expire unpaid intents, but retain their one-time address mapping so
         // any later confirmed deposit can still be credited and identified as late.
-        BtcMobileMoneyPayout::query()
+        $expiredIds = BtcMobileMoneyPayout::query()
             ->where('wallet_source', 'onchain')->where('funding_source', 'external')
             ->where('status', BtcMobileMoneyPayout::STATUS_AWAITING_PAYMENT)
             ->whereNotNull('payment_expires_at')
             ->where('payment_expires_at', '<', now())
-            ->update([
+            ->pluck('id');
+
+        if ($expiredIds->isNotEmpty()) {
+            BtcMobileMoneyPayout::query()->whereIn('id', $expiredIds)->update([
                 'status' => BtcMobileMoneyPayout::STATUS_EXPIRED,
                 'funding_status' => 'expired_unpaid',
                 'funding_failure_reason' => 'No payment was detected before the payment window expired.',
                 'updated_at' => now(),
             ]);
+            foreach ($expiredIds as $expiredId) {
+                $expiredPayout = BtcMobileMoneyPayout::query()->find($expiredId);
+                if ($expiredPayout) {
+                    app(\App\Middleware\Compliance\Limits\PayoutLimitReservationService::class)
+                        ->release($expiredPayout, 'External on-chain funding window expired without payment.');
+                }
+            }
+        }
 
         $deposits = BitcoinTransaction::query()
             ->whereNotNull('credited_at')

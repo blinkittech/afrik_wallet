@@ -184,7 +184,7 @@ class LightningMobileMoneyFundingService
                         $handedOff++;
                     }
                 } elseif (in_array($state, ['CANCELED', 'EXPIRED'], true)) {
-                    BtcMobileMoneyPayout::query()->whereKey($payout->id)
+                    $updated = BtcMobileMoneyPayout::query()->whereKey($payout->id)
                         ->whereNull('lightning_settled_at')
                         ->whereIn('status', [BtcMobileMoneyPayout::STATUS_AWAITING_PAYMENT, BtcMobileMoneyPayout::STATUS_EXPIRED])
                         ->update([
@@ -193,6 +193,13 @@ class LightningMobileMoneyFundingService
                             'funding_status' => 'lightning_invoice_expired',
                             'updated_at' => now(),
                         ]);
+                    if ($updated > 0) {
+                        $expiredPayout = BtcMobileMoneyPayout::query()->find($payout->id);
+                        if ($expiredPayout) {
+                            app(\App\Middleware\Compliance\Limits\PayoutLimitReservationService::class)
+                                ->release($expiredPayout, 'Lightning invoice was confirmed cancelled or expired.');
+                        }
+                    }
                 } else {
                     BtcMobileMoneyPayout::query()->whereKey($payout->id)
                         ->whereIn('status', [BtcMobileMoneyPayout::STATUS_AWAITING_PAYMENT, BtcMobileMoneyPayout::STATUS_EXPIRED])

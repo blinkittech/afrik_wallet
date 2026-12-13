@@ -11,7 +11,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Evaluates country-specific customer KYC policy and unverified payout limits.
  * This is called inside the payout authorization transaction, before any
- * TOTP consumption, wallet reservation, debit, address generation or invoice.
+ * TOTP consumption, Core wallet reservation, debit, address generation or invoice.
+ * Optional-KYC allowance reservations are persisted here after risk clearance.
  */
 class CustomerKycEligibilityService
 {
@@ -54,52 +55,24 @@ class CustomerKycEligibilityService
             $single = $policy?->unverified_single_limit_minor;
             $daily = $policy?->unverified_daily_limit_minor;
             $monthly = $policy?->unverified_monthly_limit_minor;
-
-            // Optional KYC must never mean unlimited unverified payouts.
-            // Require all three limits to be explicitly configured.
             if ($single === null || $daily === null || $monthly === null
                 || $single < 1 || $daily < 1 || $monthly < 1) {
                 throw ValidationException::withMessages([
-                    'compliance' => 'Payouts without KYC are not enabled for this country until unverified transaction limits are configured.',
+                    'compliance' => 'Payouts without KYC are not enabled for this country until all unverified limits are configured.',
                 ]);
             }
 
-            // The current mobile-money payout product is Cameroon/XAF. Future market
-            // payout products must expose amount_minor and currency_code.
             $currencyMap = (array) config('middleware.market.currency_by_country', []);
             $currency = strtoupper((string) ($policy?->currency_code ?: ($currencyMap[$country] ?? '')));
-            if ($currency === '' || ($country !== 'CM' && ! is_numeric($payout->getAttribute('amount_minor')))) {
-                throw ValidationException::withMessages(['compliance' => 'Unverified payout limits are not configured for this country and currency.']);
-            }
-            $amount = is_numeric($payout->getAttribute('amount_minor'))
-                ? (int) $payout->getAttribute('amount_minor')
-                : (int) $payout->payout_xaf;
-            if ($amount > $single) {
-                throw ValidationException::withMessages(['amount' => 'This payout exceeds the limit for customers without verified KYC.']);
-            }
+            $genericAmount = $payout->getAttribute('amount_minor');
+            $amount = is_numeric($genericAmount)
+                ? (int) $genericAmount
+                : (($country === 'CM' && $currency === 'XAF') ? (int) $payout->payout_xaf : null);
 
-            $now = now();
-            $base = BtcMobileMoneyPayout::query()
-                ->where('user_id', $user->getKey())
-                ->where('country_code', $country)
-                ->whereKeyNot($payout->getKey())
-                ->whereIn('status', [
-                    BtcMobileMoneyPayout::STATUS_PROCESSING,
-                    BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-                    BtcMobileMoneyPayout::STATUS_SETTLED,
-                    BtcMobileMoneyPayout::STATUS_AWAITING_PAYMENT,
-                    BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
-                    BtcMobileMoneyPayout::STATUS_FUNDING_REVIEW,
+            if ($currency === '' || $amount === null || $amount < 1) {
+                throw ValidationException::withMessages([
+                    'compliance' => 'This payout does not provide a supported country, currency and amount context for unverified limits.',
                 ]);
-
-            $dailyTotal = (int) (clone $base)->where('created_at', '>=', $now->copy()->startOfDay())->sum('payout_xaf');
-            if ($dailyTotal + $amount > $daily) {
-                throw ValidationException::withMessages(['amount' => 'This payout would exceed your daily limit for customers without verified KYC.']);
-            }
-
-            $monthlyTotal = (int) (clone $base)->where('created_at', '>=', $now->copy()->startOfMonth())->sum('payout_xaf');
-            if ($monthlyTotal + $amount > $monthly) {
-                throw ValidationException::withMessages(['amount' => 'This payout would exceed your monthly limit for customers without verified KYC.']);
             }
         }
 
@@ -112,6 +85,11 @@ class CustomerKycEligibilityService
             return ['country_code' => $country, 'kyc_required' => $kycRequired,
                 'kyc_verified' => $verified, 'kyc_status' => $profile?->status ?? 'not_started',
                 'unverified' => ! $verified, 'risk_status' => 'pending_review'];
+        }
+
+        if (! $verified) {
+            app(\App\Middleware\Compliance\Limits\PayoutLimitReservationService::class)
+                ->reserve($user, $payout, $country, $currency, $amount, (int) $single, (int) $daily, (int) $monthly);
         }
 
         return [
