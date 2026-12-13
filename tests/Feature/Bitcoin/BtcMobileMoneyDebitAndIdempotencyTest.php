@@ -13,6 +13,7 @@ use App\Models\Wallet;
 use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
+use App\Middleware\Operations\Payouts\PayoutOperatorService;
 use App\Services\Providers\FiatPayoutProvider;
 use App\Services\Providers\FiatPayoutProviderRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -200,9 +201,79 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
     }
 
+    public function test_operator_can_link_a_verified_provider_reference_only_after_dispatch_claim(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+        $payout->forceFill([
+            'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
+            'submission_started_at' => now()->subMinutes(20),
+        ])->save();
+
+        $this->assertTrue(app(PayoutOperatorService::class)->linkProviderReference(
+            $payout->reference,
+            'PROVIDER-REF-OPERATOR-001'
+        ));
+
+        $this->assertSame('PROVIDER-REF-OPERATOR-001', $payout->fresh()->provider_reference);
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_PROCESSING, $payout->fresh()->status);
+    }
+
+    public function test_operator_cannot_link_a_provider_reference_already_assigned_to_another_payout(): void
+    {
+        [$first] = $this->createInternalPayout();
+        [$second] = $this->createInternalPayout();
+        $settlement = app(BtcMobileMoneySettlementService::class);
+        $settlement->debitForDispatch($first);
+        $settlement->debitForDispatch($second);
+
+        foreach ([$first, $second] as $payout) {
+            $payout->forceFill([
+                'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
+                'submission_started_at' => now()->subMinutes(20),
+            ])->save();
+        }
+
+        $operator = app(PayoutOperatorService::class);
+        $this->assertTrue($operator->linkProviderReference($first->reference, 'PROVIDER-REF-UNIQUE-001'));
+        $this->assertFalse($operator->linkProviderReference($second->reference, 'PROVIDER-REF-UNIQUE-001'));
+        $this->assertNull($second->fresh()->provider_reference);
+    }
+
+    public function test_operator_cannot_release_an_uncertain_payout_before_the_review_window(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        $payout->forceFill([
+            'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
+            'submission_started_at' => now()->subMinutes(5),
+        ])->save();
+
+        $this->assertFalse(app(PayoutOperatorService::class)->releaseUnknownReservation($payout->reference));
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN, $payout->fresh()->status);
+        $this->assertNull($payout->fresh()->reservation_released_at);
+    }
+
+    public function test_operator_can_release_only_a_stale_unsubmitted_debit_reservation_after_verification(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        $payout->forceFill([
+            'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
+            'submission_started_at' => now()->subMinutes(20),
+        ])->save();
+
+        $this->assertTrue(app(PayoutOperatorService::class)->releaseUnknownReservation($payout->reference));
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_FAILED, $payout->fresh()->status);
+        $this->assertNotNull($payout->fresh()->reservation_released_at);
+        $this->assertNull($payout->fresh()->ledger_posted_at);
+    }
+
     private function registerProvider(FiatPayoutProvider $provider): void
     {
-        config(['middleware.market.default_provider' => 'campay', 'services.campay.enabled' => true]);
+        config([
+            'middleware.market.default_provider' => 'campay',
+            'services.fiat_payouts.enabled' => true,
+            'services.campay.enabled' => true,
+        ]);
         $provider->shouldReceive('currencies')->andReturn(['XAF']);
         $provider->shouldReceive('operators')->andReturn(['MTN', 'ORANGE']);
         app(FiatPayoutProviderRegistry::class)->register($provider);
@@ -227,14 +298,16 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
             'network' => 'main',
             'status' => 'active',
         ]);
-        LedgerAccount::query()->create([
-            'code' => 'BTC:CUSTODY:main',
-            'name' => 'Bitcoin Custody Asset',
-            'account_type' => 'asset',
-            'asset' => 'BTC',
-            'network' => 'main',
-            'status' => 'active',
-        ]);
+        LedgerAccount::query()->firstOrCreate(
+            ['code' => 'BTC:CUSTODY:main'],
+            [
+                'name' => 'Bitcoin Custody Asset',
+                'account_type' => 'asset',
+                'asset' => 'BTC',
+                'network' => 'main',
+                'status' => 'active',
+            ]
+        );
 
         $payout = BtcMobileMoneyPayout::query()->create([
             'user_id' => $user->getKey(),

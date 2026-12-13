@@ -13,7 +13,8 @@ class ReconcileMobileMoneyPayouts extends Command
 
     public function handle(PayoutExecutionOrchestrator $payouts): int
     {
-        if (! config('services.btc_mobile_money.enabled')) {
+        if (! config('services.btc_mobile_money.enabled')
+            || ! \App\Middleware\Providers\Registry\PayoutProviderRegistry::defaultEnabled()) {
             $this->info('BTC to Mobile Money is disabled; no provider calls were made.');
             return self::SUCCESS;
         }

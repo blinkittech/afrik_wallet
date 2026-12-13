@@ -13,7 +13,7 @@ class ReconcileExternalMobileMoneyFunding extends Command
 
     public function handle(BtcMobileMoneyExternalFundingService $funding): int
     {
-        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
+        if (! config('services.btc_mobile_money.enabled') || ! \App\Middleware\Providers\Registry\PayoutProviderRegistry::defaultEnabled()) {
             $this->info('BTC to Mobile Money is disabled; no provider calls were made.');
             return self::SUCCESS;
         }

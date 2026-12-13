@@ -3,12 +3,15 @@
 namespace App\Middleware\Providers\Adapters\CamPay;
 
 use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Contracts\Providers\PayoutResultNormalizer;
+use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use App\Services\Providers\CamPayProvider;
-use App\Services\Providers\FiatPayoutResultNormalizer;
+use App\Services\Providers\FiatPayoutProvider;
 use App\Services\Providers\FiatPayoutWebhookProvider;
+use App\Services\Providers\FiatPayoutResultNormalizer;
 
 /** Middleware adapter around the existing CamPay API implementation. */
-class CamPayPayoutAdapter implements PayoutProvider, FiatPayoutWebhookProvider, FiatPayoutResultNormalizer
+class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutResultNormalizer, FiatPayoutProvider, FiatPayoutWebhookProvider, FiatPayoutResultNormalizer
 {
     public function __construct(private readonly CamPayProvider $campay)
     {

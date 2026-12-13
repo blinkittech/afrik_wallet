@@ -7,6 +7,7 @@ use App\Core\Payments\Adapters\CorePayoutSettlementAdapter;
 use App\Middleware\Capabilities\CameroonPayoutCapabilities;
 use App\Middleware\Contracts\Payments\PayoutSettlement;
 use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Services\Providers\FiatPayoutProvider;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use Tests\TestCase;
 
@@ -36,6 +37,12 @@ class MiddlewareFoundationTest extends TestCase
         $this->assertSame(['XAF'], $provider->currencies());
         $this->assertSame(['MTN', 'ORANGE'], $provider->operators());
         $this->assertCount(1, $registry->supporting('CM', 'XAF', 'MTN'));
+    }
+
+    public function test_middleware_provider_contract_is_independent_of_the_legacy_provider_contract(): void
+    {
+        $this->assertSame([], (new \ReflectionClass(PayoutProvider::class))->getInterfaceNames());
+        $this->assertNotSame(PayoutProvider::class, FiatPayoutProvider::class);
     }
 
     public function test_core_settlement_contracts_resolve_to_existing_settlement_adapter(): void

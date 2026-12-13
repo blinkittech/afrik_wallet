@@ -7,7 +7,7 @@ use App\Models\BtcMobileMoneyPayout;
 use App\Services\Activity\ActivityLogger;
 use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
-use App\Services\Providers\FiatPayoutResultNormalizer;
+use App\Middleware\Contracts\Providers\PayoutResultNormalizer;
 use App\Middleware\Contracts\Payments\PayoutSettlement;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -50,6 +50,10 @@ class PayoutExecutionOrchestrator
 
     public function assertReady(?BtcMobileMoneyPayout $payout = null): void
     {
+        if (! PayoutProviderRegistry::defaultEnabled()) {
+            throw new RuntimeException('The configured payout execution route is disabled.');
+        }
+
         $providerIdentifier = strtolower(trim((string) config('middleware.market.default_provider', '')));
         if ($providerIdentifier === '') {
             throw new RuntimeException('No default payout adapter is configured.');
@@ -114,7 +118,7 @@ class PayoutExecutionOrchestrator
                 'external_reference' => $payout->reference,
             ]);
 
-            $result = $provider instanceof FiatPayoutResultNormalizer
+            $result = $provider instanceof PayoutResultNormalizer
                 ? $provider->normalizeResult($rawResult)
                 : $rawResult;
             $providerReference = $result['reference'] ?? null;
@@ -290,7 +294,7 @@ class PayoutExecutionOrchestrator
         }
         $provider = $this->providers->get($providerIdentifier, false);
         $rawResult = $provider->status((string) $payout->provider_reference);
-        $result = $provider instanceof FiatPayoutResultNormalizer
+        $result = $provider instanceof PayoutResultNormalizer
             ? $provider->normalizeResult($rawResult)
             : $rawResult;
         $status = strtoupper(trim((string) ($result['status'] ?? '')));

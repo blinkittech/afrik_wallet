@@ -7,7 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Middleware\Contracts\Payments\PayoutSettlement;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
-use App\Services\Providers\FiatPayoutWebhookProvider;
+use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -31,7 +31,7 @@ class PayoutWebhookOrchestrator
             return response()->json(['ok' => false, 'message' => 'Payment provider is unavailable.'], 503);
         }
 
-        if (! $provider instanceof FiatPayoutWebhookProvider) {
+        if (! $provider instanceof PayoutWebhookHandler) {
             return response()->json(['ok' => false, 'message' => 'Provider webhook verification is unsupported.'], 503);
         }
 

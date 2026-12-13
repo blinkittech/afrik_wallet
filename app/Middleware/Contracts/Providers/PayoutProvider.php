@@ -2,13 +2,21 @@
 
 namespace App\Middleware\Contracts\Providers;
 
-use App\Services\Providers\FiatPayoutProvider;
-
 /**
- * Middleware-facing payout provider contract.
- * Extending the existing contract keeps current payout workflows compatible
- * while new middleware services depend on this domain-level interface.
+ * Middleware-owned payout adapter contract.
+ * Provider-specific response arrays are confined to Middleware and adapters.
  */
-interface PayoutProvider extends FiatPayoutProvider
+interface PayoutProvider
 {
+    public function identifier(): string;
+
+    public function countries(): array;
+
+    public function currencies(): array;
+
+    public function operators(): array;
+
+    public function submit(array $transfer): array;
+
+    public function status(string $providerReference): array;
 }
