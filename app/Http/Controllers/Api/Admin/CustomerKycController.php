@@ -123,7 +123,6 @@ class CustomerKycController extends Controller
             $record = CustomerKycProfile::query()->whereKey($profile)->lockForUpdate()->firstOrFail();
             abort_unless(in_array($record->status, [CustomerKycProfile::STATUS_SUSPENDED, CustomerKycProfile::STATUS_REVOKED], true), 409, 'Only suspended or revoked KYC profiles can be reinstated.');
             $restore = $record->verified_at !== null
-                && in_array($record->status_before_suspension, [CustomerKycProfile::STATUS_VERIFIED, CustomerKycProfile::STATUS_REVOKED], true)
                 ? CustomerKycProfile::STATUS_VERIFIED
                 : CustomerKycProfile::STATUS_UNDER_REVIEW;
             $record->forceFill([

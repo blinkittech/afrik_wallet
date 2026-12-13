@@ -51,9 +51,9 @@ class CustomerKycEligibilityService
         }
 
         if (! $verified) {
-            $single = $policy?->unverified_single_limit_xaf;
-            $daily = $policy?->unverified_daily_limit_xaf;
-            $monthly = $policy?->unverified_monthly_limit_xaf;
+            $single = $policy?->unverified_single_limit_minor;
+            $daily = $policy?->unverified_daily_limit_minor;
+            $monthly = $policy?->unverified_monthly_limit_minor;
 
             // Optional KYC must never mean unlimited unverified payouts.
             // Require all three limits to be explicitly configured.
@@ -64,7 +64,16 @@ class CustomerKycEligibilityService
                 ]);
             }
 
-            $amount = (int) $payout->payout_xaf;
+            // The current mobile-money payout product is Cameroon/XAF. Future market
+            // payout products must expose amount_minor and currency_code.
+            $currencyMap = (array) config('middleware.market.currency_by_country', []);
+            $currency = strtoupper((string) ($policy?->currency_code ?: ($currencyMap[$country] ?? '')));
+            if ($currency === '' || ($country !== 'CM' && ! is_numeric($payout->getAttribute('amount_minor')))) {
+                throw ValidationException::withMessages(['compliance' => 'Unverified payout limits are not configured for this country and currency.']);
+            }
+            $amount = is_numeric($payout->getAttribute('amount_minor'))
+                ? (int) $payout->getAttribute('amount_minor')
+                : (int) $payout->payout_xaf;
             if ($amount > $single) {
                 throw ValidationException::withMessages(['amount' => 'This payout exceeds the limit for customers without verified KYC.']);
             }
@@ -92,6 +101,17 @@ class CustomerKycEligibilityService
             if ($monthlyTotal + $amount > $monthly) {
                 throw ValidationException::withMessages(['amount' => 'This payout would exceed your monthly limit for customers without verified KYC.']);
             }
+        }
+
+        $risk = app(\App\Middleware\Compliance\Risk\PayoutRiskAssessmentService::class)
+            ->assess($user, $payout);
+        if (($risk['status'] ?? null) === 'pending_review') {
+            if ($payout->status !== BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW) {
+                $payout->forceFill(['status' => BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW])->save();
+            }
+            return ['country_code' => $country, 'kyc_required' => $kycRequired,
+                'kyc_verified' => $verified, 'kyc_status' => $profile?->status ?? 'not_started',
+                'unverified' => ! $verified, 'risk_status' => 'pending_review'];
         }
 
         return [

@@ -3,11 +3,12 @@
 return [
     'country' => env('CUSTOMER_KYC_BASE_COUNTRY', 'CM'),
     'payout_policy' => [
-        // Required is the safe initial default. Administrators can opt into
-        // KYC-optional payouts per country after configuring all three limits.
         'kyc_required' => (bool) env('CUSTOMER_KYC_PAYOUT_REQUIRED', true),
-        // Deployment owners can hard-lock jurisdictions where local rules require KYC.
         'mandatory_countries' => array_filter(array_map('trim', explode(',', env('CUSTOMER_KYC_MANDATORY_COUNTRIES', '')))),
+    ],
+    'risk' => [
+        // JSON map: {"CM":{"XAF":500000},"NG":{"NGN":1000000}}
+        'manual_review_thresholds' => json_decode((string) env('PAYOUT_RISK_MANUAL_REVIEW_THRESHOLDS', '{}'), true) ?: [],
     ],
     'disk' => env('CUSTOMER_KYC_DISK', 'local'),
     'max_file_size_kb' => (int) env('CUSTOMER_KYC_MAX_FILE_SIZE_KB', 10240),

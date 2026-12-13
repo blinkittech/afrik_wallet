@@ -15,16 +15,14 @@ class CountryPayoutCompliancePolicyController extends Controller
         $country = strtoupper($country);
         abort_unless(preg_match('/^[A-Z]{2}$/', $country) === 1, 404);
         $policy = CountryPayoutCompliancePolicy::query()->where('country_code', $country)->first();
+        $currency = $policy?->currency_code ?: $this->currencyFor($country);
 
         return response()->json(['success' => true, 'data' => $this->present(
-            $country,
+            $country, $currency,
             $policy?->kyc_required ?? (bool) config('customer_kyc.payout_policy.kyc_required', true),
-            $policy?->unverified_single_limit_xaf,
-            $policy?->unverified_daily_limit_xaf,
-            $policy?->unverified_monthly_limit_xaf,
-            $policy?->updated_at?->toISOString(),
-            $policy?->change_reason,
-            $policy?->updated_by,
+            $policy?->unverified_single_limit_minor, $policy?->unverified_daily_limit_minor,
+            $policy?->unverified_monthly_limit_minor, $policy?->updated_at?->toISOString(),
+            $policy?->change_reason, $policy?->updated_by,
         )]);
     }
 
@@ -32,28 +30,32 @@ class CountryPayoutCompliancePolicyController extends Controller
     {
         $country = strtoupper($country);
         abort_unless(preg_match('/^[A-Z]{2}$/', $country) === 1, 404);
-
-        $mandatoryCountries = array_map('strtoupper', (array) config('customer_kyc.payout_policy.mandatory_countries', []));
         $data = $request->validate([
+            'currency_code' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
             'kyc_required' => ['required', 'boolean'],
-            'unverified_single_limit_xaf' => ['nullable', 'integer', 'min:1'],
-            'unverified_daily_limit_xaf' => ['nullable', 'integer', 'min:1'],
-            'unverified_monthly_limit_xaf' => ['nullable', 'integer', 'min:1'],
+            'unverified_single_limit_minor' => ['nullable', 'integer', 'min:1'],
+            'unverified_daily_limit_minor' => ['nullable', 'integer', 'min:1'],
+            'unverified_monthly_limit_minor' => ['nullable', 'integer', 'min:1'],
             'reason' => ['required', 'string', 'min:10', 'max:2000'],
         ]);
-
-        if (in_array($country, $mandatoryCountries, true) && ! $data['kyc_required']) {
-            return response()->json(['success' => false, 'message' => 'KYC is mandatory for this country and cannot be disabled by an administrator.'], 422);
+        $currency = strtoupper($data['currency_code']);
+        $configuredCurrency = $this->currencyFor($country);
+        if ($configuredCurrency === null || $currency !== $configuredCurrency) {
+            return response()->json(['success' => false, 'message' => 'The supplied currency does not match the configured currency for this country. Configure MIDDLEWARE_CURRENCY_BY_COUNTRY first.'], 422);
         }
 
+        $mandatory = array_map('strtoupper', (array) config('customer_kyc.payout_policy.mandatory_countries', []));
+        if (in_array($country, $mandatory, true) && ! $data['kyc_required']) {
+            return response()->json(['success' => false, 'message' => 'KYC is mandatory for this country and cannot be disabled by an administrator.'], 422);
+        }
         if (! $data['kyc_required']) {
-            foreach (['unverified_single_limit_xaf', 'unverified_daily_limit_xaf', 'unverified_monthly_limit_xaf'] as $field) {
+            foreach (['unverified_single_limit_minor', 'unverified_daily_limit_minor', 'unverified_monthly_limit_minor'] as $field) {
                 if (empty($data[$field])) {
                     return response()->json(['success' => false, 'message' => 'All three unverified payout limits are required when KYC is optional.', 'errors' => [$field => ['This limit is required when KYC is optional.']]], 422);
                 }
             }
-            if ($data['unverified_daily_limit_xaf'] < $data['unverified_single_limit_xaf']
-                || $data['unverified_monthly_limit_xaf'] < $data['unverified_daily_limit_xaf']) {
+            if ($data['unverified_daily_limit_minor'] < $data['unverified_single_limit_minor']
+                || $data['unverified_monthly_limit_minor'] < $data['unverified_daily_limit_minor']) {
                 return response()->json(['success' => false, 'message' => 'Limits must satisfy single transaction ≤ daily ≤ monthly.'], 422);
             }
         }
@@ -61,44 +63,48 @@ class CountryPayoutCompliancePolicyController extends Controller
         $policy = CountryPayoutCompliancePolicy::query()->updateOrCreate(
             ['country_code' => $country],
             [
+                'currency_code' => $currency,
                 'kyc_required' => (bool) $data['kyc_required'],
-                'unverified_single_limit_xaf' => $data['kyc_required'] ? null : $data['unverified_single_limit_xaf'],
-                'unverified_daily_limit_xaf' => $data['kyc_required'] ? null : $data['unverified_daily_limit_xaf'],
-                'unverified_monthly_limit_xaf' => $data['kyc_required'] ? null : $data['unverified_monthly_limit_xaf'],
+                'unverified_single_limit_minor' => $data['kyc_required'] ? null : $data['unverified_single_limit_minor'],
+                'unverified_daily_limit_minor' => $data['kyc_required'] ? null : $data['unverified_daily_limit_minor'],
+                'unverified_monthly_limit_minor' => $data['kyc_required'] ? null : $data['unverified_monthly_limit_minor'],
                 'updated_by' => $request->user()->getKey(),
                 'change_reason' => $data['reason'],
             ]
         );
-
         $activity->log('compliance.country_payout_policy_updated', $request->user(), 'Country payout KYC policy was updated.', [
-            'country_code' => $country,
+            'country_code' => $country, 'currency_code' => $currency,
             'kyc_required' => (bool) $policy->kyc_required,
-            'unverified_single_limit_xaf' => $policy->unverified_single_limit_xaf,
-            'unverified_daily_limit_xaf' => $policy->unverified_daily_limit_xaf,
-            'unverified_monthly_limit_xaf' => $policy->unverified_monthly_limit_xaf,
+            'unverified_single_limit_minor' => $policy->unverified_single_limit_minor,
+            'unverified_daily_limit_minor' => $policy->unverified_daily_limit_minor,
+            'unverified_monthly_limit_minor' => $policy->unverified_monthly_limit_minor,
             'reason' => $data['reason'],
         ], $request);
 
         return response()->json(['success' => true, 'message' => 'Country payout compliance policy updated.', 'data' => $this->present(
-            $country, $policy->kyc_required, $policy->unverified_single_limit_xaf,
-            $policy->unverified_daily_limit_xaf, $policy->unverified_monthly_limit_xaf,
+            $country, $currency, $policy->kyc_required, $policy->unverified_single_limit_minor,
+            $policy->unverified_daily_limit_minor, $policy->unverified_monthly_limit_minor,
             $policy->updated_at?->toISOString(), $policy->change_reason, $policy->updated_by,
         )]);
     }
 
-    private function present(string $country, bool $required, ?int $single, ?int $daily, ?int $monthly, ?string $updatedAt, ?string $reason, ?string $updatedBy): array
+    private function currencyFor(string $country): ?string
+    {
+        $map = (array) config('middleware.market.currency_by_country', []);
+        $currency = $map[$country] ?? null;
+        return is_string($currency) && preg_match('/^[A-Z]{3}$/', strtoupper($currency)) ? strtoupper($currency) : null;
+    }
+
+    private function present(string $country, ?string $currency, bool $required, ?int $single, ?int $daily, ?int $monthly, ?string $updatedAt, ?string $reason, ?string $updatedBy): array
     {
         return [
-            'country_code' => $country,
-            'currency' => $country === 'CM' ? 'XAF' : null,
-            'kyc_required' => $required,
-            'kyc_mode' => $required ? 'required' : 'optional',
-            'unverified_single_limit_xaf' => $single,
-            'unverified_daily_limit_xaf' => $daily,
-            'unverified_monthly_limit_xaf' => $monthly,
-            'updated_at' => $updatedAt,
-            'updated_by' => $updatedBy,
-            'change_reason' => $reason,
+            'country_code' => $country, 'currency_code' => $currency,
+            'kyc_required' => $required, 'kyc_mode' => $required ? 'required' : 'optional',
+            'unverified_single_limit_minor' => $single,
+            'unverified_daily_limit_minor' => $daily,
+            'unverified_monthly_limit_minor' => $monthly,
+            'amount_unit' => 'minor', 'updated_at' => $updatedAt,
+            'updated_by' => $updatedBy, 'change_reason' => $reason,
             'mandatory_by_deployment_config' => in_array($country, array_map('strtoupper', (array) config('customer_kyc.payout_policy.mandatory_countries', [])), true),
         ];
     }

@@ -11,17 +11,20 @@ return new class extends Migration
         Schema::create('country_payout_compliance_policies', function (Blueprint $table): void {
             $table->id();
             $table->char('country_code', 2)->unique();
+            $table->char('currency_code', 3);
             $table->boolean('kyc_required')->default(false);
-            $table->unsignedBigInteger('unverified_single_limit_xaf')->nullable();
-            $table->unsignedBigInteger('unverified_daily_limit_xaf')->nullable();
-            $table->unsignedBigInteger('unverified_monthly_limit_xaf')->nullable();
+            // Amounts are stored in the currency's minor unit, e.g. XAF=whole francs,
+            // NGN=kobo. The currency_code on this policy defines the unit.
+            $table->unsignedBigInteger('unverified_single_limit_minor')->nullable();
+            $table->unsignedBigInteger('unverified_daily_limit_minor')->nullable();
+            $table->unsignedBigInteger('unverified_monthly_limit_minor')->nullable();
             $table->foreignUuid('updated_by')->nullable()->constrained('users', 'uuid')->nullOnDelete();
             $table->text('change_reason')->nullable();
             $table->timestamps();
+            $table->index(['country_code', 'currency_code']);
         });
 
-        // Payouts created before country-aware policy support belong to the
-        // initial Cameroon/XAF market. Future quotes persist their country.
+        // Existing payouts belong to the configured base market at rollout.
         Schema::table('btc_mobile_money_payouts', function (Blueprint $table): void {
             $table->char('country_code', 2)->default('CM')->after('network');
             $table->index(['country_code', 'user_id', 'created_at'], 'btc_mm_country_user_created_idx');

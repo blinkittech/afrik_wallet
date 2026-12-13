@@ -18,6 +18,7 @@ class BtcMobileMoneyPayout extends Model
     public const STATUS_AWAITING_PAYMENT = 'awaiting_payment';
     public const STATUS_AMOUNT_MISMATCH = 'amount_mismatch';
     public const STATUS_FUNDING_REVIEW = 'funding_review';
+    public const STATUS_COMPLIANCE_REVIEW = 'compliance_review';
 
     protected $fillable = [
         'user_id', 'wallet_id', 'reference', 'idempotency_key', 'network', 'country_code', 'wallet_source',

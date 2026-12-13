@@ -1,19 +1,12 @@
 <?php
 
+$currencyMap = json_decode((string) env('MIDDLEWARE_CURRENCY_BY_COUNTRY', '{"CM":"XAF"}'), true);
+
 return [
-    /*
-    |--------------------------------------------------------------------------
-    | Middleware market defaults
-    |--------------------------------------------------------------------------
-    |
-    | Cameroon is the initial operating market. Additional markets should be
-    | introduced as explicit capability configuration, not provider-specific
-    | conditionals spread throughout payment workflows.
-    |
-    */
     'market' => [
         'base_country' => env('MIDDLEWARE_BASE_COUNTRY', 'CM'),
         'base_currency' => env('MIDDLEWARE_BASE_CURRENCY', 'XAF'),
+        'currency_by_country' => is_array($currencyMap) ? $currencyMap : ['CM' => 'XAF'],
         'payout_operators' => ['MTN', 'ORANGE'],
         'default_provider' => env('MIDDLEWARE_DEFAULT_PAYOUT_PROVIDER', 'campay'),
     ],

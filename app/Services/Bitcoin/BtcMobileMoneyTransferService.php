@@ -44,8 +44,11 @@ class BtcMobileMoneyTransferService
                 ->where('user_id', $lockedUser->getKey())->whereKey($id)
                 ->lockForUpdate()->firstOrFail();
 
-            app(\App\Middleware\Compliance\Policies\CustomerKycEligibilityService::class)
+            $compliance = app(\App\Middleware\Compliance\Policies\CustomerKycEligibilityService::class)
                 ->assertEligible($lockedUser, $payout);
+            if (($compliance['risk_status'] ?? null) === 'pending_review') {
+                return $payout->fresh();
+            }
 
             if ($payout->status !== BtcMobileMoneyPayout::STATUS_PENDING_2FA) {
                 throw ValidationException::withMessages(['code' => 'This transfer is no longer awaiting authorization.']);
@@ -156,6 +159,10 @@ class BtcMobileMoneyTransferService
         // status instead of depending on a queue worker to start the payout.
         // dispatch() claims submission_started_at under a row lock, so a
         // concurrent recovery job or duplicate request cannot submit twice.
+        if ($payout->status === BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW) {
+            return $payout;
+        }
+
         $this->dispatch->dispatch((int) $payout->id);
 
         return BtcMobileMoneyPayout::query()->findOrFail($payout->id);

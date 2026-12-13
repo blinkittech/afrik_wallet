@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\UserMobileMoneyController;
 use App\Http\Controllers\Api\UserActivityController;
 use App\Http\Controllers\Api\CustomerKycController;
 use App\Http\Controllers\Api\Admin\CustomerKycController as AdminCustomerKycController;
+use App\Http\Controllers\Api\Admin\PayoutRiskAssessmentController;
 use App\Http\Controllers\Api\Admin\CountryPayoutCompliancePolicyController;
 use App\Http\Controllers\Api\DeveloperAccountController;
 use App\Http\Controllers\Api\DeveloperComplianceController;
@@ -152,6 +153,10 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
 
         Route::get('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'show'])->where('country', '[A-Za-z]{2}')->name('compliance.country-payout-policy.show');
         Route::put('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'update'])->where('country', '[A-Za-z]{2}')->name('compliance.country-payout-policy.update');
+
+        Route::get('/compliance/payout-risk-assessments', [PayoutRiskAssessmentController::class, 'index'])->name('compliance.payout-risk.index');
+        Route::get('/compliance/payout-risk-assessments/{assessment}', [PayoutRiskAssessmentController::class, 'show'])->whereNumber('assessment')->name('compliance.payout-risk.show');
+        Route::post('/compliance/payout-risk-assessments/{assessment}/decision', [PayoutRiskAssessmentController::class, 'decide'])->whereNumber('assessment')->name('compliance.payout-risk.decide');
 
         Route::get('/kyc/applications', [AdminCustomerKycController::class, 'index'])->name('kyc.index');
         Route::get('/kyc/applications/{profile}', [AdminCustomerKycController::class, 'show'])->whereNumber('profile')->name('kyc.show');

@@ -8,18 +8,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CountryPayoutCompliancePolicy extends Model
 {
     protected $fillable = [
-        'country_code', 'kyc_required', 'unverified_single_limit_xaf',
-        'unverified_daily_limit_xaf', 'unverified_monthly_limit_xaf',
-        'updated_by', 'change_reason',
+        'country_code', 'currency_code', 'kyc_required',
+        'unverified_single_limit_minor', 'unverified_daily_limit_minor',
+        'unverified_monthly_limit_minor', 'updated_by', 'change_reason',
     ];
 
     protected function casts(): array
     {
         return [
             'kyc_required' => 'boolean',
-            'unverified_single_limit_xaf' => 'integer',
-            'unverified_daily_limit_xaf' => 'integer',
-            'unverified_monthly_limit_xaf' => 'integer',
+            'unverified_single_limit_minor' => 'integer',
+            'unverified_daily_limit_minor' => 'integer',
+            'unverified_monthly_limit_minor' => 'integer',
         ];
     }
 
