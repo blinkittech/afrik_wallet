@@ -3,16 +3,18 @@
 namespace Tests\Feature\Bitcoin;
 
 use App\Models\BtcMobileMoneyPayout;
+use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
 use App\Models\LedgerAccount;
 use App\Models\LedgerEntry;
 use App\Models\LedgerTransaction;
 use App\Models\User;
 use App\Models\Wallet;
-use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Providers\FiatPayoutProvider;
+use App\Services\Providers\FiatPayoutProviderRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -41,18 +43,9 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         [$payout] = $this->createInternalPayout();
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
-        $payout->forceFill(['provider_reference' => 'CAMPAY-SUCCESS-001'])->save();
-
-        $success = [
-            'reference' => 'CAMPAY-SUCCESS-001',
-            'external_reference' => $payout->reference,
-            'status' => 'SUCCESSFUL',
-            'currency' => 'XAF',
-            'amount' => (string) $payout->payout_xaf,
-        ];
-
-        $this->assertTrue($settlement->settle($payout->fresh(), $success));
-        $this->assertFalse($settlement->settle($payout->fresh(), $success));
+        $outcome = new PayoutExecutionOutcome($payout->reference, PayoutExecutionStatus::SUCCESSFUL, 'XAF', (int) $payout->payout_xaf, null, null);
+        $this->assertTrue($settlement->settle($payout->fresh(), $outcome));
+        $this->assertFalse($settlement->settle($payout->fresh(), $outcome));
 
         $this->assertSame(BtcMobileMoneyPayout::STATUS_SETTLED, $payout->fresh()->status);
         $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
@@ -65,17 +58,9 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $payout->forceFill(['provider_reference' => 'CAMPAY-FAIL-001'])->save();
-        $failure = [
-            'reference' => 'CAMPAY-FAIL-001',
-            'external_reference' => $payout->reference,
-            'status' => 'FAILED',
-            'currency' => 'XAF',
-            'amount' => (string) $payout->payout_xaf,
-        ];
-
-        $settlement->fail($payout->fresh(), $failure);
-        $settlement->fail($payout->fresh(), $failure);
+        $outcome = new PayoutExecutionOutcome($payout->reference, PayoutExecutionStatus::FAILED, 'XAF', null, null, null);
+        $settlement->fail($payout->fresh(), $outcome);
+        $settlement->fail($payout->fresh(), $outcome);
 
         $fresh = $payout->fresh();
         $this->assertSame(BtcMobileMoneyPayout::STATUS_FAILED, $fresh->status);
@@ -108,11 +93,8 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
             'status' => 'PENDING',
         ]);
 
-        $dispatch = new BtcMobileMoneyPayoutDispatchService(
-            $provider,
-            $settlement,
-            app(ActivityLogger::class)
-        );
+        $this->registerProvider($provider);
+        $dispatch = app(BtcMobileMoneyPayoutDispatchService::class);
 
         $this->assertTrue($dispatch->dispatch((int) $payout->id));
         $this->assertFalse($dispatch->dispatch((int) $payout->id));
@@ -139,11 +121,8 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
             'operator' => $payout->operator,
         ]);
 
-        $dispatch = new BtcMobileMoneyPayoutDispatchService(
-            $provider,
-            $settlement,
-            app(ActivityLogger::class)
-        );
+        $this->registerProvider($provider);
+        $dispatch = app(BtcMobileMoneyPayoutDispatchService::class);
 
         $this->assertTrue($dispatch->dispatch((int) $payout->id));
 
@@ -176,11 +155,8 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
             'operator' => $payout->operator,
         ]);
 
-        $dispatch = new BtcMobileMoneyPayoutDispatchService(
-            $provider,
-            $settlement,
-            app(ActivityLogger::class)
-        );
+        $this->registerProvider($provider);
+        $dispatch = app(BtcMobileMoneyPayoutDispatchService::class);
 
         $this->assertTrue($dispatch->dispatch((int) $payout->id));
         $fresh = $payout->fresh();
@@ -209,11 +185,8 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
             'operator' => $payout->operator,
         ]);
 
-        $dispatch = new BtcMobileMoneyPayoutDispatchService(
-            $provider,
-            $settlement,
-            app(ActivityLogger::class)
-        );
+        $this->registerProvider($provider);
+        $dispatch = app(BtcMobileMoneyPayoutDispatchService::class);
 
         $this->assertTrue($dispatch->dispatch((int) $payout->id));
         $fresh = $payout->fresh();
@@ -225,6 +198,14 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $this->assertNull($fresh->reservation_released_at);
         $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
         $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+    }
+
+    private function registerProvider(FiatPayoutProvider $provider): void
+    {
+        config(['middleware.market.default_provider' => 'campay', 'services.campay.enabled' => true]);
+        $provider->shouldReceive('currencies')->andReturn(['XAF']);
+        $provider->shouldReceive('operators')->andReturn(['MTN', 'ORANGE']);
+        app(FiatPayoutProviderRegistry::class)->register($provider);
     }
 
     private function createInternalPayout(): array

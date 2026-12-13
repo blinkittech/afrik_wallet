@@ -9,9 +9,7 @@ use App\Models\LightningPayment;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
-use App\Services\Providers\FiatPayoutProvider;
-use App\Services\Providers\FiatPayoutResultNormalizer;
-use App\Services\Providers\FiatPayoutProviderRegistry;
+use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Security\TwoFactorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,18 +22,17 @@ class BtcMobileMoneyTransferService
     public function __construct(
         private readonly BitcoinUserBalanceService $userBalance,
         private readonly TwoFactorService $twoFactor,
-        private readonly FiatPayoutProvider $provider,
-        private readonly BtcMobileMoneySettlementService $settlement,
         private readonly ActivityLogger $activityLogger,
+        private readonly BtcMobileMoneySettlementService $settlement,
         private readonly BtcMobileMoneyPayoutDispatchService $dispatch,
-        private readonly ?FiatPayoutProviderRegistry $providerRegistry = null,
     ) {}
 
     public function authorizeAndSubmit(User $user, int $id, string $code, ?Request $request = null): BtcMobileMoneyPayout
     {
-        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
+        if (! config('services.btc_mobile_money.enabled')) {
             throw ValidationException::withMessages(['code' => 'BTC to Mobile Money payouts are currently disabled.']);
         }
+        $this->dispatch->assertReady();
 
         $expired = false;
         $payout = DB::transaction(function () use ($user, $id, $code, $request, &$expired) {
@@ -133,6 +130,7 @@ class BtcMobileMoneyTransferService
 
             // Post the user debit in this same transaction. Once this
             // commits, the amount is no longer available for another spend.
+            $this->dispatch->assertReady($payout);
             $this->settlement->debitForDispatch($payout->fresh());
 
             $this->activityLogger->log('bitcoin.mobile_money.authorized', $lockedUser,
@@ -170,76 +168,7 @@ class BtcMobileMoneyTransferService
 
     public function reconcile(BtcMobileMoneyPayout $payout): void
     {
-        if (! $payout->provider_reference
-            || ! in_array($payout->status, [
-                BtcMobileMoneyPayout::STATUS_PROCESSING,
-                BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-                BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
-            ], true)) {
-            return;
-        }
-
-        $provider = $this->providerRegistry && $payout->provider
-            ? $this->providerRegistry->get((string) $payout->provider, false)
-            : $this->provider;
-        $rawResult = $provider->status($payout->provider_reference);
-        $result = $provider instanceof FiatPayoutResultNormalizer
-            ? $provider->normalizeResult($rawResult)
-            : $rawResult;
-        $rawStatus = $result['status'] ?? null;
-        if (! is_string($rawStatus) || trim($rawStatus) === '') {
-            throw new RuntimeException('Provider status response did not include a valid transaction status.');
-        }
-        $status = strtoupper(trim($rawStatus));
-        if (! in_array($status, ['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED'], true)) {
-            throw new RuntimeException('Provider returned an unsupported transaction status.');
-        }
-        $fresh = DB::transaction(function () use ($payout, $result, $status): ?BtcMobileMoneyPayout {
-            $locked = BtcMobileMoneyPayout::query()->whereKey($payout->id)->lockForUpdate()->first();
-            if (! $locked || in_array($locked->status, [
-                BtcMobileMoneyPayout::STATUS_SETTLED,
-                BtcMobileMoneyPayout::STATUS_FAILED,
-            ], true) || $locked->reservation_released_at !== null) {
-                return null;
-            }
-            if ($locked->provider_reference !== null
-                && ! hash_equals((string) $locked->provider_reference, (string) $payout->provider_reference)) {
-                throw new RuntimeException('Provider reconciliation reference changed during status lookup.');
-            }
-
-            // Do not let a stale PENDING/PROCESSING lookup overwrite a newer
-            // verified SUCCESSFUL callback already received from the provider.
-            if ($locked->provider_status === 'SUCCESSFUL' && $status !== 'SUCCESSFUL') {
-                return null;
-            }
-
-            $updates = [
-                'provider_status' => $status,
-                'provider_checked_at' => now(),
-                'provider_response' => $this->safeResponse($result),
-            ];
-            if (in_array($status, ['PENDING', 'PROCESSING'], true)
-                && $locked->status === BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN) {
-                $updates['status'] = BtcMobileMoneyPayout::STATUS_PROCESSING;
-            }
-            $locked->forceFill($updates)->save();
-            return $locked->fresh();
-        }, 3);
-
-        if (! $fresh) {
-            return;
-        }
-
-        if ($status === 'SUCCESSFUL') {
-            $this->settlement->settle($fresh, $result);
-        } elseif ($status === 'FAILED') {
-            $this->settlement->fail($fresh, $result);
-        }
+        $this->dispatch->reconcile($payout);
     }
 
-    private function safeResponse(array $response): array
-    {
-        unset($response['token'], $response['password'], $response['authorization']);
-        return $response;
-    }
 }

@@ -12,7 +12,6 @@ use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BitcoinRpcClient;
 use App\Services\Bitcoin\BtcMobileMoneyExternalFundingService;
 use App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService;
-use App\Services\Providers\FiatPayoutProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -35,10 +34,6 @@ class ExternalMobileMoneyFundingTest extends TestCase
     {
         [$payout, $deposit] = $this->createFundingPair(100_000, 100_000, false);
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
-        $provider->shouldNotReceive('submit');
-
-        $this->app->instance(FiatPayoutProvider::class, $provider);
 
         app(BtcMobileMoneyExternalFundingService::class)
             ->processConfirmedDeposit($deposit);
@@ -66,9 +61,6 @@ class ExternalMobileMoneyFundingTest extends TestCase
         [$payout, $deposit] = $this->createFundingPair(100_000, 100_000, true);
         $deposit->forceFill(['confirmations' => 4])->save();
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
-        $provider->shouldNotReceive('submit');
-        $this->app->instance(FiatPayoutProvider::class, $provider);
 
         app(BtcMobileMoneyExternalFundingService::class)->processConfirmedDeposit($deposit->fresh());
 
@@ -98,11 +90,9 @@ class ExternalMobileMoneyFundingTest extends TestCase
 
         $this->app->instance(BitcoinUserBalanceService::class, $balance);
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
-        $provider->shouldNotReceive('submit');
-        $this->app->instance(FiatPayoutProvider::class, $provider);
 
         $dispatch = Mockery::mock(BtcMobileMoneyPayoutDispatchService::class);
+        $dispatch->shouldReceive('assertReady')->once()->with(Mockery::type(BtcMobileMoneyPayout::class));
         $dispatch->shouldReceive('dispatch')->once()->with((int) $payout->id);
         $dispatch->shouldNotReceive('queue');
         $this->app->instance(BtcMobileMoneyPayoutDispatchService::class, $dispatch);
@@ -140,10 +130,6 @@ class ExternalMobileMoneyFundingTest extends TestCase
 
         $this->mockBitcoinTransaction($deposit, $received);
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
-        $provider->shouldNotReceive('submit');
-
-        $this->app->instance(FiatPayoutProvider::class, $provider);
 
         app(BtcMobileMoneyExternalFundingService::class)
             ->processConfirmedDeposit($deposit);

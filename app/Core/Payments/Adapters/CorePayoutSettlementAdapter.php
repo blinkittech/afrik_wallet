@@ -5,6 +5,7 @@ namespace App\Core\Payments\Adapters;
 use App\Core\Contracts\Payments\PayoutSettlementGateway;
 use App\Middleware\Contracts\Payments\PayoutSettlement;
 use App\Models\BtcMobileMoneyPayout;
+use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 
 /**
@@ -22,13 +23,13 @@ class CorePayoutSettlementAdapter implements PayoutSettlementGateway, PayoutSett
         return $this->settlement->debitForDispatch($payout);
     }
 
-    public function settle(BtcMobileMoneyPayout $payout, array $providerResult): bool
+    public function settle(BtcMobileMoneyPayout $payout, PayoutExecutionOutcome $outcome): bool
     {
-        return $this->settlement->settle($payout, $providerResult);
+        return $this->settlement->settle($payout, $outcome);
     }
 
-    public function fail(BtcMobileMoneyPayout $payout, array $providerResult): void
+    public function fail(BtcMobileMoneyPayout $payout, PayoutExecutionOutcome $outcome): void
     {
-        $this->settlement->fail($payout, $providerResult);
+        $this->settlement->fail($payout, $outcome);
     }
 }

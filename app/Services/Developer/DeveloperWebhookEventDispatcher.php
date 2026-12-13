@@ -509,7 +509,6 @@ class DeveloperWebhookEventDispatcher
         $object = [
             'id' => (string) $payout->id,
             'reference' => $payout->reference,
-            'provider_reference' => $payout->provider_reference,
             'wallet_source' => $payout->wallet_source,
             'network' => $payout->network,
             'operator' => $payout->operator,

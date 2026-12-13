@@ -48,17 +48,35 @@ class PayoutExecutionOrchestrator
         }
     }
 
+    public function assertReady(?BtcMobileMoneyPayout $payout = null): void
+    {
+        $providerIdentifier = strtolower(trim((string) config('middleware.market.default_provider', '')));
+        if ($providerIdentifier === '') {
+            throw new RuntimeException('No default payout adapter is configured.');
+        }
+        $provider = $this->providers->get($providerIdentifier);
+        if (! in_array('XAF', array_map('strtoupper', $provider->currencies()), true)) {
+            throw new RuntimeException('The configured payout adapter does not support XAF.');
+        }
+        if ($payout !== null
+            && ! in_array(strtoupper((string) $payout->operator), array_map('strtoupper', $provider->operators()), true)) {
+            throw new RuntimeException('The configured payout adapter does not support the requested operator.');
+        }
+    }
+
     public function dispatch(int $payoutId): bool
     {
         // Provider selection belongs exclusively to Middleware. The payout
         // request and public API never choose an adapter.
         $providerIdentifier = strtolower(trim((string) config('middleware.market.default_provider', '')));
-        if ($providerIdentifier === '') {
-            throw new RuntimeException('No default fiat payout adapter is configured.');
+        $candidate = BtcMobileMoneyPayout::query()->find($payoutId);
+        if (! $candidate) {
+            return false;
         }
+        $this->assertReady($candidate);
         $provider = $this->providers->get($providerIdentifier);
 
-        $payout = DB::transaction(function () use ($payoutId): ?BtcMobileMoneyPayout {
+        $payout = DB::transaction(function () use ($payoutId, $provider): ?BtcMobileMoneyPayout {
             $payout = BtcMobileMoneyPayout::query()->whereKey($payoutId)->lockForUpdate()->first();
             if (! $payout
                 || $payout->status !== BtcMobileMoneyPayout::STATUS_PROCESSING
@@ -144,9 +162,9 @@ class PayoutExecutionOrchestrator
             // reference is omitted. Pending responses without it wait for the
             // callback or the five-minute no-feedback timeout.
             if ($status === 'FAILED') {
-                $this->settlement->fail($saved, $result);
+                $this->settlement->fail($saved, app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($saved, $result));
             } elseif ($status === 'SUCCESSFUL') {
-                $this->settlement->settle($saved, $result);
+                $this->settlement->settle($saved, app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($saved, $result));
             }
 
             return true;
@@ -165,6 +183,159 @@ class PayoutExecutionOrchestrator
             }
 
             return false;
+        }
+    }
+
+
+    /** Recover durable debit-posted payouts that have not claimed dispatch yet. */
+    public function recoverUnclaimed(int $limit = 50): int
+    {
+        $payouts = BtcMobileMoneyPayout::query()
+            ->where('status', BtcMobileMoneyPayout::STATUS_PROCESSING)
+            ->whereNotNull('ledger_posted_at')
+            ->whereNull('reservation_released_at')
+            ->whereNull('submission_started_at')
+            ->whereNull('provider_reference')
+            ->whereNull('provider_checked_at')
+            ->orderBy('id')->limit(max(1, min(200, $limit)))->get();
+
+        $dispatched = 0;
+        foreach ($payouts as $payout) {
+            try {
+                if ($this->dispatch((int) $payout->id)) {
+                    $dispatched++;
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        return $dispatched;
+    }
+
+    /** Move overdue submissions to an unknown state without releasing funds or resubmitting. */
+    public function markTimedOut(int $limit = 200): int
+    {
+        $limit = max(1, min(500, $limit));
+        $ids = BtcMobileMoneyPayout::query()
+            ->where('status', BtcMobileMoneyPayout::STATUS_PROCESSING)
+            ->whereNotNull('ledger_posted_at')
+            ->whereNotNull('submission_started_at')
+            ->where(function ($query) {
+                $query->where(function ($internal) {
+                    $internal->where('funding_source', 'internal')
+                        ->where('submission_started_at', '<=', now()->subMinutes(2));
+                })->orWhere(function ($external) {
+                    $external->where('funding_source', 'external')
+                        ->where('submission_started_at', '<=', now()->subMinutes(5));
+                });
+            })
+            ->orderBy('id')->limit($limit)->pluck('id');
+
+        if ($ids->isEmpty()) {
+            return 0;
+        }
+
+        return BtcMobileMoneyPayout::query()->whereIn('id', $ids)
+            ->where('status', BtcMobileMoneyPayout::STATUS_PROCESSING)
+            ->update([
+                'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
+                'failure_reason' => 'No provider feedback was received within the configured response window. The payout is awaiting reconciliation. The BTC debit remains posted and reserved. AFRIK will not submit it again.',
+                'updated_at' => now(),
+            ]);
+    }
+
+    /** Poll only executions with a provider reference, using the adapter frozen at dispatch. */
+    public function reconcilePending(int $limit = 50): int
+    {
+        $payouts = BtcMobileMoneyPayout::query()
+            ->whereNotNull('provider_reference')
+            ->whereIn('status', [
+                BtcMobileMoneyPayout::STATUS_PROCESSING,
+                BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
+                BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
+            ])
+            ->where(function ($query) {
+                $query->whereNull('provider_checked_at')
+                    ->orWhere('provider_checked_at', '<=', now()->subMinute());
+            })
+            ->orderBy('id')->limit(max(1, min(200, $limit)))->get();
+
+        $reconciled = 0;
+        foreach ($payouts as $payout) {
+            try {
+                $this->reconcile($payout);
+                $reconciled++;
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        return $reconciled;
+    }
+
+    /** Reconcile an existing execution without ever submitting it again. */
+    public function reconcile(BtcMobileMoneyPayout $payout): void
+    {
+        if (! $payout->provider_reference
+            || ! in_array($payout->status, [
+                BtcMobileMoneyPayout::STATUS_PROCESSING,
+                BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
+                BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
+            ], true)) {
+            return;
+        }
+
+        $providerIdentifier = strtolower(trim((string) $payout->provider));
+        if ($providerIdentifier === '') {
+            throw new RuntimeException('The payout has no assigned execution adapter for reconciliation.');
+        }
+        $provider = $this->providers->get($providerIdentifier, false);
+        $rawResult = $provider->status((string) $payout->provider_reference);
+        $result = $provider instanceof FiatPayoutResultNormalizer
+            ? $provider->normalizeResult($rawResult)
+            : $rawResult;
+        $status = strtoupper(trim((string) ($result['status'] ?? '')));
+        if (! in_array($status, ['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED'], true)) {
+            throw new RuntimeException('Provider reconciliation returned an unsupported payout status.');
+        }
+
+        $fresh = DB::transaction(function () use ($payout, $result, $status): ?BtcMobileMoneyPayout {
+            $locked = BtcMobileMoneyPayout::query()->whereKey($payout->id)->lockForUpdate()->first();
+            if (! $locked || in_array($locked->status, [
+                BtcMobileMoneyPayout::STATUS_SETTLED,
+                BtcMobileMoneyPayout::STATUS_FAILED,
+            ], true) || $locked->reservation_released_at !== null) {
+                return null;
+            }
+            if ($locked->provider_reference !== null
+                && isset($result['reference'])
+                && ! hash_equals((string) $locked->provider_reference, (string) $result['reference'])) {
+                throw new RuntimeException('Provider reconciliation reference changed during status lookup.');
+            }
+            if ($locked->provider_status === 'SUCCESSFUL' && $status !== 'SUCCESSFUL') {
+                return null;
+            }
+
+            $locked->forceFill([
+                'provider_status' => $status,
+                'provider_checked_at' => now(),
+                'provider_response' => $this->safeResponse($result),
+                'status' => in_array($status, ['PENDING', 'PROCESSING'], true)
+                    && $locked->status === BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN
+                        ? BtcMobileMoneyPayout::STATUS_PROCESSING
+                        : $locked->status,
+            ])->save();
+
+            return $locked->fresh();
+        }, 3);
+
+        if (! $fresh) {
+            return;
+        }
+        $outcome = app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($fresh, $result);
+        if ($status === 'SUCCESSFUL') {
+            $this->settlement->settle($fresh, $outcome);
+        } elseif ($status === 'FAILED') {
+            $this->settlement->fail($fresh, $outcome);
         }
     }
 

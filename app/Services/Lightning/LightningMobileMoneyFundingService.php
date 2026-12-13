@@ -148,21 +148,6 @@ class LightningMobileMoneyFundingService
             return 0;
         }
 
-        // A process may stop after the reservation commits but before the provider
-        // response is persisted. Never resubmit that uncertain withdrawal.
-        BtcMobileMoneyPayout::query()
-            ->where('wallet_source', 'lightning')->where('funding_source', 'external')
-            ->where('status', BtcMobileMoneyPayout::STATUS_PROCESSING)
-            ->whereNotNull('lightning_settled_at')
-            ->whereNotNull('reserved_at')
-            ->whereNotNull('submission_started_at')
-            ->where('submission_started_at', '<=', now()->subMinutes(5))
-            ->whereNull('provider_reference')
-            ->update([
-                'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-                'failure_reason' => 'No provider feedback was received within five minutes for this Lightning-funded payout. The BTC debit remains reserved until CamPay confirms the outcome. AFRIK will not submit it again.',
-                'updated_at' => now(),
-            ]);
 
         $payouts = BtcMobileMoneyPayout::query()
             ->where('wallet_source', 'lightning')->where('funding_source', 'external')

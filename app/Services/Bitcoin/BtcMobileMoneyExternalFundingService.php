@@ -38,7 +38,7 @@ class BtcMobileMoneyExternalFundingService
 
     public function authorize(User $user, int $payoutId, string $code, ?Request $request = null): BtcMobileMoneyPayout
     {
-        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
+        if (! config('services.btc_mobile_money.enabled')) {
             throw ValidationException::withMessages(['code' => 'BTC to Mobile Money payouts are currently disabled.']);
         }
 
@@ -145,11 +145,11 @@ class BtcMobileMoneyExternalFundingService
     /**
      * Process a confirmed transaction after its outputs have been credited.
      * Exactly one output to the unique address must match the quote. Any
-     * mismatch stays in the user's wallet ledger and never triggers CamPay.
+     * mismatch stays in the user's wallet ledger and never triggers payout provider.
      */
     public function processConfirmedDeposit(BitcoinTransaction $deposit): void
     {
-        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
+        if (! config('services.btc_mobile_money.enabled')) {
             return;
         }
 
@@ -182,7 +182,7 @@ class BtcMobileMoneyExternalFundingService
          * happened to trigger this callback. A user must pay this unique
          * address with exactly one output, and that output must equal the
          * quote in satoshis. This prevents a split/multi-output transaction
-         * from triggering CamPay merely because one vout matches.
+         * from triggering payout provider merely because one vout matches.
          */
         $walletTransaction = $this->bitcoin->call(
             'gettransaction',
@@ -274,7 +274,7 @@ class BtcMobileMoneyExternalFundingService
             }
 
             // Recheck the credited rows while holding locks before making the
-            // exact-amount decision or reserving funds for CamPay.
+            // exact-amount decision or reserving funds for payout provider.
             $lockedOutputs = BitcoinTransaction::query()
                 ->where('network', $lockedDeposit->network)
                 ->where('txid', $lockedDeposit->txid)
@@ -326,7 +326,7 @@ class BtcMobileMoneyExternalFundingService
                 ]);
 
                 $this->activityLogger->log('bitcoin.mobile_money.external_amount_mismatch', $payout->user,
-                    'Confirmed external Bitcoin payment did not meet the exact single-output quote; CamPay was not called.', [
+                    'Confirmed external Bitcoin payment did not meet the exact single-output quote; payout provider was not called.', [
                         'transfer_reference' => $payout->reference,
                         'expected_amount_sats' => $expected,
                         'received_amount_sats' => $received,
@@ -410,7 +410,7 @@ class BtcMobileMoneyExternalFundingService
                 return null;
             }
 
-            // Durable gate: only after this transaction commits can CamPay run.
+            // Durable gate: only after this transaction commits can payout provider run.
             $payout->forceFill($common + [
                 'status' => BtcMobileMoneyPayout::STATUS_PROCESSING,
                 'funding_status' => 'exact_amount_credited',
@@ -419,7 +419,8 @@ class BtcMobileMoneyExternalFundingService
                             ])->save();
 
             // The verified external deposit is already credited to the user
-            // liability. Debit it now, before any CamPay request can be queued.
+            // liability. Debit it now, before any payout provider request can be queued.
+            $this->dispatch->assertReady($payout);
             $this->settlement->debitForDispatch($payout->fresh());
 
             $this->notify($payout, 'mobile_money_funding_received', [
@@ -431,7 +432,7 @@ class BtcMobileMoneyExternalFundingService
             ]);
 
             $this->activityLogger->log('bitcoin.mobile_money.external_payment_credited', $payout->user,
-                'Exact Bitcoin amount was verified and debited from the user ledger before CamPay dispatch.', [
+                'Exact Bitcoin amount was verified and debited from the user ledger before payout provider dispatch.', [
                     'transfer_reference' => $payout->reference,
                     'amount_sats' => $expected,
                     'txid' => $lockedDeposit->txid,
@@ -506,25 +507,6 @@ class BtcMobileMoneyExternalFundingService
             $this->processConfirmedDeposit($deposit);
         }
 
-        // A process can die after reserving the balance but before recording a
-        // provider reference. Never resubmit such a payout automatically.
-        BtcMobileMoneyPayout::query()
-            ->where('wallet_source', 'onchain')->where('funding_source', 'external')
-            ->where('status', BtcMobileMoneyPayout::STATUS_PROCESSING)
-            ->whereNull('provider_reference')
-            ->whereNotNull('submission_started_at')
-            ->where('submission_started_at', '<=', now()->subMinutes(5))
-            ->limit(max(1, min(200, $limit)))
-            ->get()->each(function (BtcMobileMoneyPayout $payout) {
-                $payout->forceFill([
-                    'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-                    'failure_reason' => 'No provider feedback was received within five minutes. The payout is timed out for user visibility, but the BTC debit remains reserved until CamPay confirms the outcome. AFRIK will not submit it again.',
-                ])->save();
-                $this->notify($payout, 'mobile_money_provider_unknown', ['reference' => $payout->reference, 'amount_sats' => (int) $payout->amount_sats]);
-                $this->activityLogger->log('bitcoin.mobile_money.external_submission_unknown', $payout->user,
-                    'External-funding CamPay submission has no recorded provider reference; duplicate submission blocked.',
-                    ['transfer_reference' => $payout->reference]);
-            });
 
         return $deposits->count();
     }
@@ -541,7 +523,7 @@ class BtcMobileMoneyExternalFundingService
             throw new RuntimeException('Lightning payout has not passed funding verification and ledger debit.');
         }
         // The Lightning invoice settlement and BTC ledger debit are already
-        // committed. Submit to CamPay immediately through the shared
+        // committed. Submit to payout provider immediately through the shared
         // at-most-once dispatcher.
         $this->dispatch->dispatch((int) $fresh->id);
     }

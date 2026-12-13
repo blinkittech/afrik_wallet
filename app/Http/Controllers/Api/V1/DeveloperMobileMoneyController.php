@@ -203,12 +203,11 @@ class DeveloperMobileMoneyController extends Controller
             'currency' => 'XAF', 'gross_xaf' => (int) $p->gross_xaf,
             'provider_fee_xaf' => (int) $p->provider_fee_xaf, 'platform_fee_xaf' => (int) $p->platform_fee_xaf,
             'payout_xaf' => (int) $p->payout_xaf, 'status' => $p->status,
-            'funding_status' => $p->funding_status, 'provider_status' => $p->provider_status,
-            'provider_reference' => $p->provider_reference,
+            'funding_status' => $p->funding_status,
             'authorized_at' => $p->authorized_at?->toISOString(), 'settled_at' => $p->settled_at?->toISOString(),
             'ledger_posted' => $p->ledger_posted_at !== null, 'ledger_posted_at' => $p->ledger_posted_at?->toISOString(),
             'failure_reason' => $p->failure_reason, 'refunded_at' => $p->refunded_at?->toISOString(),
-            'provider_checked_at' => $p->provider_checked_at?->toISOString(), 'quote_expires_at' => $p->quote_expires_at?->toISOString(),
+            'quote_expires_at' => $p->quote_expires_at?->toISOString(),
             'created_at' => $p->created_at?->toISOString(), 'updated_at' => $p->updated_at?->toISOString(),
         ];
     }

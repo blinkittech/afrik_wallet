@@ -177,9 +177,9 @@ class PayoutWebhookOrchestrator
         $payout = $callbackState['payout'];
         try {
             if ($status === 'SUCCESSFUL') {
-                $this->settlement->settle($payout->fresh(), $event);
+                $this->settlement->settle($payout->fresh(), app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($payout->fresh(), $event));
             } elseif ($status === 'FAILED') {
-                $this->settlement->fail($payout->fresh(), $event);
+                $this->settlement->fail($payout->fresh(), app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($payout->fresh(), $event));
             }
 
             return response()->json([

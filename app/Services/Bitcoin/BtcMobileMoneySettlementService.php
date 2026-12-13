@@ -3,6 +3,8 @@
 namespace App\Services\Bitcoin;
 
 use App\Models\BtcMobileMoneyPayout;
+use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
 use App\Middleware\Compliance\Limits\PayoutLimitReservationService;
 use App\Models\BitcoinNotificationEvent;
 use App\Models\LedgerAccount;
@@ -47,7 +49,7 @@ class BtcMobileMoneySettlementService
                     'BTC was debited from the user ledger before the fiat payout request was dispatched.',
                     [
                         'transfer_reference' => $payout->reference,
-                        'ledger_transaction_id' => $journal->id,
+                    'ledger_transaction_id' => $journal->id,
                         'wallet_source' => $payout->wallet_source,
                         'funding_source' => $payout->funding_source,
                         'amount_sats' => (int) $payout->amount_sats,
@@ -60,9 +62,9 @@ class BtcMobileMoneySettlementService
         }, 3);
     }
 
-    public function settle(BtcMobileMoneyPayout $transfer, array $providerResult): bool
+    public function settle(BtcMobileMoneyPayout $transfer, PayoutExecutionOutcome $outcome): bool
     {
-        return DB::transaction(function () use ($transfer, $providerResult): bool {
+        return DB::transaction(function () use ($transfer, $outcome): bool {
             $payout = BtcMobileMoneyPayout::query()->whereKey($transfer->id)->lockForUpdate()->firstOrFail();
             if ($payout->status === BtcMobileMoneyPayout::STATUS_SETTLED) {
                 return false;
@@ -78,31 +80,27 @@ class BtcMobileMoneySettlementService
             }
 
             $this->assertPayoutSource($payout);
-            $this->assertProviderResult($payout, $providerResult, 'SUCCESSFUL');
+            $this->assertOutcome($payout, $outcome, PayoutExecutionStatus::SUCCESSFUL);
 
-            $actualAmount = $this->wholeXafAmount($providerResult['amount'] ?? null);
+            $actualAmount = $outcome->recipientAmount;
             if ($actualAmount === null || $actualAmount !== (int) $payout->payout_xaf) {
                 $reason = sprintf(
-                    'The payout provider reported SUCCESSFUL, but its recipient amount (%s XAF) does not match AFRIK authorized payout (%d XAF). The BTC debit remains posted and reserved. No automatic refund or second payout is allowed.',
+                    'The execution system reported success, but its recipient amount (%s XAF) does not match AFRIK authorized payout (%d XAF). The BTC debit remains posted and reserved. No automatic refund or second payout is allowed.',
                     $actualAmount === null ? 'missing/invalid' : (string) $actualAmount,
                     (int) $payout->payout_xaf
                 );
 
                 $payout->forceFill([
                     'status' => BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
-                    'provider_status' => 'SUCCESSFUL',
-                    'provider_checked_at' => now(),
                     'failure_reason' => $reason,
-                    'provider_response' => $this->safeResponse($providerResult),
                 ])->save();
 
                 $this->activityLogger->log(
                     'bitcoin.mobile_money.provider_success_amount_mismatch',
                     $payout->user,
-                    'The payout provider reported a successful Mobile Money payout, but the recipient amount differs from the authorized AFRIK quote. The BTC debit remains posted for reconciliation.',
+                    'The execution system reported a successful Mobile Money payout, but the recipient amount differs from the authorized AFRIK quote. The BTC debit remains posted for reconciliation.',
                     [
                         'transfer_reference' => $payout->reference,
-                        'provider_reference' => $payout->provider_reference ?? ($providerResult['reference'] ?? null),
                         'expected_payout_xaf' => (int) $payout->payout_xaf,
                         'reported_amount_xaf' => $actualAmount,
                         'gross_xaf' => (int) $payout->gross_xaf,
@@ -117,13 +115,10 @@ class BtcMobileMoneySettlementService
             $journal = $this->postPayoutDebit($payout);
             $payout->forceFill([
                 'status' => BtcMobileMoneyPayout::STATUS_SETTLED,
-                'provider_status' => 'SUCCESSFUL',
-                'provider_checked_at' => now(),
                 'settled_at' => $payout->settled_at ?? now(),
                 'ledger_posted_at' => $journal->posted_at ?? now(),
                 'reservation_released_at' => now(),
                 'failure_reason' => null,
-                'provider_response' => $this->safeResponse($providerResult),
             ])->save();
             app(PayoutLimitReservationService::class)->consume($payout);
 
@@ -131,17 +126,15 @@ class BtcMobileMoneySettlementService
                 'reference' => $payout->reference,
                 'amount_sats' => (int) $payout->amount_sats,
                 'payout_xaf' => (int) $payout->payout_xaf,
-                'provider_reference' => $payout->provider_reference,
             ]);
             $this->webhookDispatcher->dispatchMobileMoneyPayoutSettled($payout);
 
             $this->activityLogger->log(
                 'bitcoin.mobile_money.settled',
                 $payout->user,
-                'The payout provider confirmed the Mobile Money payout. The previously posted BTC debit is finalized.',
+                'The execution system confirmed the Mobile Money payout. The previously posted BTC debit is finalized.',
                 [
                     'transfer_reference' => $payout->reference,
-                    'provider_reference' => $payout->provider_reference,
                     'ledger_transaction_id' => $journal->id,
                     'amount_sats' => (int) $payout->amount_sats,
                     'payout_xaf' => (int) $payout->payout_xaf,
@@ -153,9 +146,9 @@ class BtcMobileMoneySettlementService
         }, 3);
     }
 
-    public function fail(BtcMobileMoneyPayout $transfer, array $providerResult): void
+    public function fail(BtcMobileMoneyPayout $transfer, PayoutExecutionOutcome $outcome): void
     {
-        DB::transaction(function () use ($transfer, $providerResult): void {
+        DB::transaction(function () use ($transfer, $outcome): void {
             $payout = BtcMobileMoneyPayout::query()->whereKey($transfer->id)->lockForUpdate()->firstOrFail();
             if ($payout->status === BtcMobileMoneyPayout::STATUS_SETTLED) {
                 throw new RuntimeException('A settled transfer cannot be marked failed.');
@@ -173,7 +166,7 @@ class BtcMobileMoneySettlementService
             }
 
             $this->assertPayoutSource($payout);
-            $this->assertProviderResult($payout, $providerResult, 'FAILED');
+            $this->assertOutcome($payout, $outcome, PayoutExecutionStatus::FAILED);
 
             if ($payout->ledger_posted_at === null) {
                 throw new RuntimeException('A payout cannot be finalized as failed until its original BTC debit is posted.');
@@ -186,29 +179,24 @@ class BtcMobileMoneySettlementService
 
             $payout->forceFill([
                 'status' => BtcMobileMoneyPayout::STATUS_FAILED,
-                'provider_status' => 'FAILED',
-                'provider_checked_at' => now(),
                 'reservation_released_at' => now(),
-                'failure_reason' => 'The payout provider confirmed that the Mobile Money payout failed. The BTC debit was refunded to the user ledger.',
-                'provider_response' => $this->safeResponse($providerResult),
+                'failure_reason' => 'The execution system confirmed that the Mobile Money payout failed. The BTC debit was refunded to the user ledger.',
             ])->save();
-            app(PayoutLimitReservationService::class)->release($payout, 'Provider confirmed payout failure and BTC refund was posted.');
+            app(PayoutLimitReservationService::class)->release($payout, 'Confirmed payout failure and BTC refund were posted.');
 
             $this->recordPayoutNotification($payout, 'mobile_money_payout_failed', [
                 'reference' => $payout->reference,
                 'amount_sats' => (int) $payout->amount_sats,
                 'payout_xaf' => (int) $payout->payout_xaf,
-                'provider_reference' => $payout->provider_reference,
             ]);
             $this->webhookDispatcher->dispatchMobileMoneyPayoutFailed($payout);
 
             $this->activityLogger->log(
                 'bitcoin.mobile_money.failed',
                 $payout->user,
-                'The payout provider confirmed a failed Mobile Money payout. The BTC debit was refunded through a compensating ledger journal.',
+                'The execution system confirmed a failed Mobile Money payout. The BTC debit was refunded through a compensating ledger journal.',
                 [
                     'transfer_reference' => $payout->reference,
-                    'provider_reference' => $payout->provider_reference,
                     'refunded_at' => $payout->refunded_at?->toIso8601String(),
                 ]
             );
@@ -246,85 +234,28 @@ class BtcMobileMoneySettlementService
     }
 
 
-private function assertProviderResult(BtcMobileMoneyPayout $payout, array $result, string $expectedStatus): void
+private function assertOutcome(BtcMobileMoneyPayout $payout, PayoutExecutionOutcome $outcome, PayoutExecutionStatus $expectedStatus): void
 {
-    if (isset($result['provider']) && $payout->provider !== null
-        && ! hash_equals(strtolower((string) $payout->provider), strtolower((string) $result['provider']))) {
-        throw new RuntimeException('Provider response does not match the provider assigned to this payout.');
+    if ($outcome->status !== $expectedStatus) {
+        throw new RuntimeException('The payout execution outcome is not in the required final state.');
     }
-
-    if (strtoupper((string) ($result['status'] ?? '')) !== $expectedStatus) {
-        throw new RuntimeException(
-            'Only a confirmed ' . $expectedStatus . ' provider payout can be finalized.'
-        );
+    if (! hash_equals((string) $payout->reference, $outcome->payoutReference)) {
+        throw new RuntimeException('Payout execution outcome does not match the authorized transfer.');
     }
-
-    if (strtoupper((string) ($result['currency'] ?? '')) !== 'XAF') {
-        throw new RuntimeException('Provider response did not confirm the quoted XAF currency.');
+    if (strtoupper($outcome->currency) !== 'XAF') {
+        throw new RuntimeException('Payout execution outcome currency does not match the authorized quote.');
     }
-
-    // Provider application/fee amounts may differ from the recipient amount.
-    // Do not compare gross amounts here. settle() separately verifies the
-    // actual recipient amount for successful payouts.
-    if ($expectedStatus === 'FAILED') {
-        // Failed payouts may not contain a meaningful recipient amount.
+    if ($outcome->recipientPhone !== null
+        && ! hash_equals((string) $payout->recipient_phone, $outcome->recipientPhone)) {
+        throw new RuntimeException('Payout execution outcome recipient does not match the authorized mobile number.');
     }
-
-    if (
-        ! isset($result['external_reference'])
-        || ! hash_equals($payout->reference, (string) $result['external_reference'])
-    ) {
-        throw new RuntimeException(
-            'Provider external reference does not match the AFRIK transfer.'
-        );
-    }
-
-    if (
-        isset($result['reference'])
-        && $payout->provider_reference !== null
-        && ! hash_equals(
-            (string) $payout->provider_reference,
-            (string) $result['reference']
-        )
-    ) {
-        throw new RuntimeException(
-            'Provider reference does not match the initiated payout.'
-        );
-    }
-
-    if (
-        isset($result['to'])
-        && ! hash_equals($payout->recipient_phone, (string) $result['to'])
-    ) {
-        throw new RuntimeException(
-            'Provider recipient does not match the authorized mobile number.'
-        );
-    }
-
-    if (
-        isset($result['operator'])
-        && strtoupper((string) $result['operator']) !== strtoupper($payout->operator)
-    ) {
-        throw new RuntimeException(
-            'Provider operator does not match the selected mobile network.'
-        );
+    if ($outcome->operator !== null
+        && strtoupper($outcome->operator) !== strtoupper((string) $payout->operator)) {
+        throw new RuntimeException('Payout execution outcome operator does not match the selected mobile network.');
     }
 }
 
 
-    private function wholeXafAmount(mixed $value): ?int
-    {
-        if (! is_string($value) && ! is_int($value) && ! is_float($value)) {
-            return null;
-        }
-
-        $amount = trim((string) $value);
-        if (! preg_match('/^\d+(?:\.0+)?$/', $amount)) {
-            return null;
-        }
-
-        return (int) $amount;
-    }
 
     private function ledgerAccounts(BtcMobileMoneyPayout $payout): array
     {
@@ -371,11 +302,9 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
             'type' => 'btc_mobile_money_payout',
             'asset' => 'BTC',
             'network' => $payout->network,
-            'description' => ($payout->wallet_source === 'lightning' ? 'Lightning BTC' : 'On-chain BTC') . ' debited before fiat provider dispatch.',
+            'description' => ($payout->wallet_source === 'lightning' ? 'Lightning BTC' : 'On-chain BTC') . ' debited before external payout execution.',
             'metadata' => [
                 'transfer_reference' => $payout->reference,
-                'provider' => (string) ($payout->provider ?? config('services.fiat_payouts.default_provider', 'unknown')),
-                'provider_reference' => $payout->provider_reference,
                 'operator' => $payout->operator,
                 'wallet_source' => $payout->wallet_source,
                 'funding_source' => $payout->funding_source,
@@ -383,7 +312,7 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
                 'amount_sats' => (int) $payout->amount_sats,
                 'payout_xaf' => (int) $payout->payout_xaf,
                 'gross_xaf' => (int) $payout->gross_xaf,
-                'provider_fee_xaf' => (int) $payout->provider_fee_xaf,
+                'execution_fee_xaf' => (int) $payout->provider_fee_xaf,
                 'platform_fee_xaf' => (int) $payout->platform_fee_xaf,
                 'debited_before_provider_dispatch' => true,
             ],
@@ -423,12 +352,11 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
                 'type' => 'btc_mobile_money_refund',
                 'asset' => 'BTC',
                 'network' => $payout->network,
-                'description' => 'Compensating BTC refund after confirmed fiat provider failure.',
+                'description' => 'Compensating BTC refund after confirmed payout failure.',
                 'metadata' => [
                     'transfer_reference' => $payout->reference,
                     'original_journal_reference' => 'btc-mobile-money:' . $payout->reference,
-                    'provider_reference' => $payout->provider_reference,
-                    'amount_sats' => (int) $payout->amount_sats,
+                        'amount_sats' => (int) $payout->amount_sats,
                     'reason' => 'provider_confirmed_failure',
                 ],
                 'posted_at' => now(),
@@ -489,18 +417,5 @@ private function assertProviderResult(BtcMobileMoneyPayout $payout, array $resul
                 'available_at' => now(),
             ]
         );
-    }
-
-    private function safeResponse(array $response): array
-    {
-        $sensitive = ['token', 'access_token', 'refresh_token', 'password', 'authorization', 'signature', 'secret', 'api_key'];
-        $sanitized = [];
-        foreach ($response as $key => $value) {
-            if (in_array(strtolower((string) $key), $sensitive, true)) {
-                continue;
-            }
-            $sanitized[$key] = is_array($value) ? $this->safeResponse($value) : $value;
-        }
-        return $sanitized;
     }
 }

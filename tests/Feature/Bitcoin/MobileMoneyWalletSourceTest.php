@@ -3,6 +3,7 @@
 namespace Tests\Feature\Bitcoin;
 
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\CustomerKycProfile;
 use App\Models\LedgerAccount;
 use App\Models\LedgerTransaction;
 use App\Models\User;
@@ -13,7 +14,6 @@ use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Bitcoin\BtcMobileMoneyTransferService;
-use App\Services\Providers\FiatPayoutProvider;
 use App\Services\Security\TwoFactorService;
 use App\Services\Lightning\LndRestClient;
 use App\Services\Lightning\LightningMobileMoneyFundingService;
@@ -126,6 +126,18 @@ class MobileMoneyWalletSourceTest extends TestCase
         config(['bitcoin.lightning.enabled' => true]);
 
         $user = User::factory()->create();
+        $user->kycProfile()->create([
+            'legal_name' => 'Verified Test Customer',
+            'date_of_birth' => '1990-01-01',
+            'nationality' => 'CM',
+            'residence_country' => 'CM',
+            'identity_document_type' => 'national_id',
+            'identity_document_number' => 'TEST-' . fake()->unique()->numerify('########'),
+            'status' => CustomerKycProfile::STATUS_VERIFIED,
+            'submitted_at' => now(),
+            'reviewed_at' => now(),
+            'verified_at' => now(),
+        ]);
         $user->forceFill([
             'two_factor_secret' => 'test-secret',
             'two_factor_enabled_at' => now(),
@@ -192,11 +204,10 @@ class MobileMoneyWalletSourceTest extends TestCase
         $twoFactor = Mockery::mock(TwoFactorService::class);
         $twoFactor->shouldReceive('verifyCodeAndGetTimeStep')->once()->andReturn(123456);
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
-        $provider->shouldNotReceive('submit');
-
         $settlement = app(BtcMobileMoneySettlementService::class);
         $dispatch = Mockery::mock(\App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService::class);
+        $dispatch->shouldReceive('assertReady')->once()->withNoArgs();
+        $dispatch->shouldReceive('assertReady')->once()->with(Mockery::type(BtcMobileMoneyPayout::class));
         $dispatch->shouldReceive('dispatch')->once()->with((int) $payout->id);
         $dispatch->shouldNotReceive('queue');
 
@@ -206,9 +217,8 @@ class MobileMoneyWalletSourceTest extends TestCase
         $service = new BtcMobileMoneyTransferService(
             $balance,
             $twoFactor,
-            $provider,
-            $settlement,
             $activity,
+            $settlement,
             $dispatch
         );
 
@@ -230,6 +240,18 @@ class MobileMoneyWalletSourceTest extends TestCase
     public function test_external_lightning_invoice_uses_lightning_network_independently_of_onchain_network(): void
     {
         $user = User::factory()->create();
+        $user->kycProfile()->create([
+            'legal_name' => 'Verified Test Customer',
+            'date_of_birth' => '1990-01-01',
+            'nationality' => 'CM',
+            'residence_country' => 'CM',
+            'identity_document_type' => 'national_id',
+            'identity_document_number' => 'TEST-' . fake()->unique()->numerify('########'),
+            'status' => CustomerKycProfile::STATUS_VERIFIED,
+            'submitted_at' => now(),
+            'reviewed_at' => now(),
+            'verified_at' => now(),
+        ]);
         $user->forceFill([
             'two_factor_secret' => 'test-secret',
             'two_factor_enabled_at' => now(),

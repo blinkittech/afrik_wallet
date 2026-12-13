@@ -322,7 +322,7 @@ class BtcMobileMoneyQuoteService
 
     private function assertEnabled(): void
     {
-        if (! config('services.btc_mobile_money.enabled') || ! \App\Services\Providers\FiatPayoutProviderRegistry::defaultEnabled()) {
+        if (! config('services.btc_mobile_money.enabled')) {
             throw ValidationException::withMessages([
                 'amount' => 'BTC to Mobile Money is not enabled yet.',
             ]);

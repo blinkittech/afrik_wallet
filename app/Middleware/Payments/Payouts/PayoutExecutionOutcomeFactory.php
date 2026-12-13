@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Middleware\Payments\Payouts;
+
+use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
+use App\Models\BtcMobileMoneyPayout;
+use RuntimeException;
+
+/** Translates provider-normalized data into the deliberately smaller Core contract. */
+final class PayoutExecutionOutcomeFactory
+{
+    public function fromProviderResult(BtcMobileMoneyPayout $payout, array $result): PayoutExecutionOutcome
+    {
+        $status = strtoupper(trim((string) ($result['status'] ?? '')));
+        $mapped = match ($status) {
+            'PENDING' => PayoutExecutionStatus::PENDING,
+            'PROCESSING' => PayoutExecutionStatus::PROCESSING,
+            'SUCCESSFUL' => PayoutExecutionStatus::SUCCESSFUL,
+            'FAILED' => PayoutExecutionStatus::FAILED,
+            default => throw new RuntimeException('Provider returned an unsupported payout status.'),
+        };
+
+        if (strtoupper(trim((string) ($result['currency'] ?? ''))) !== 'XAF') {
+            throw new RuntimeException('Provider outcome currency does not match the XAF payout market.');
+        }
+        if (! isset($result['external_reference'])
+            || ! hash_equals((string) $payout->reference, (string) $result['external_reference'])) {
+            throw new RuntimeException('Provider outcome does not match the AFRIK payout reference.');
+        }
+        if (isset($result['provider']) && $payout->provider !== null
+            && ! hash_equals(strtolower((string) $payout->provider), strtolower((string) $result['provider']))) {
+            throw new RuntimeException('Provider outcome identity does not match the assigned adapter.');
+        }
+        if (isset($result['reference']) && $payout->provider_reference !== null
+            && ! hash_equals((string) $payout->provider_reference, (string) $result['reference'])) {
+            throw new RuntimeException('Provider outcome reference does not match the initiated execution.');
+        }
+        if (isset($result['to']) && ! hash_equals((string) $payout->recipient_phone, (string) $result['to'])) {
+            throw new RuntimeException('Provider outcome recipient does not match the authorized recipient.');
+        }
+        if (isset($result['operator'])
+            && strtoupper((string) $result['operator']) !== strtoupper((string) $payout->operator)) {
+            throw new RuntimeException('Provider outcome operator does not match the authorized network.');
+        }
+
+        $amount = $this->wholeAmount($result['amount'] ?? null);
+
+        return new PayoutExecutionOutcome(
+            payoutReference: (string) $payout->reference,
+            status: $mapped,
+            currency: 'XAF',
+            recipientAmount: $amount,
+            recipientPhone: isset($result['to']) ? (string) $result['to'] : null,
+            operator: isset($result['operator']) ? strtoupper((string) $result['operator']) : null,
+        );
+    }
+
+    private function wholeAmount(mixed $value): ?int
+    {
+        if (! is_string($value) && ! is_int($value) && ! is_float($value)) {
+            return null;
+        }
+        $value = trim((string) $value);
+        return preg_match('/^\d+(?:\.0+)?$/', $value) ? (int) $value : null;
+    }
+}

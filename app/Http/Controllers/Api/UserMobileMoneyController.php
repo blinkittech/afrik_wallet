@@ -237,8 +237,6 @@ class UserMobileMoneyController extends Controller
             'amount_sats' => (int) $payout->amount_sats,
             'payout_xaf' => (int) $payout->payout_xaf,
             'status' => $payout->status,
-            'provider_status' => $payout->provider_status,
-            'provider_reference' => $payout->provider_reference,
             'payment_address' => $payout->paymentAddress?->address,
             'lightning_payment_request' => $payout->lightning_payment_request,
             'payment_expires_at' => $payout->payment_expires_at?->toIso8601String(),
