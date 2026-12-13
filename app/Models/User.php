@@ -80,6 +80,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasOne(UserProfile::class, 'user_id', 'uuid');
     }
 
+    public function kycProfile(): HasOne
+    {
+        return $this->hasOne(CustomerKycProfile::class, 'user_id', 'uuid');
+    }
+
     public function hasCompletedProfile(): bool
     {
         return $this->profile_completed_at !== null;

@@ -11,6 +11,12 @@ use App\Models\BitcoinTransaction;
 use App\Observers\BitcoinNotificationObserver;
 use App\Services\Providers\FiatPayoutProvider;
 use App\Services\Providers\CamPayProvider;
+use App\Middleware\Providers\Adapters\CamPay\CamPayPayoutAdapter;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry as MiddlewarePayoutProviderRegistry;
+use App\Core\Contracts\Payments\PayoutSettlementGateway;
+use App\Middleware\Contracts\Payments\PayoutSettlement;
+use App\Core\Payments\Adapters\CorePayoutSettlementAdapter;
+use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Providers\FiatPayoutProviderRegistry;
 
 
@@ -23,13 +29,23 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->singleton(FiatPayoutProviderRegistry::class, function ($app) {
             $registry = new FiatPayoutProviderRegistry();
-            $registry->register($app->make(CamPayProvider::class));
+            $registry->register($app->make(CamPayPayoutAdapter::class));
             return $registry;
         });
 
         $this->app->bind(FiatPayoutProvider::class, function ($app) {
             return $app->make(FiatPayoutProviderRegistry::class)->default();
         });
+
+        $this->app->singleton(MiddlewarePayoutProviderRegistry::class, function ($app) {
+            return new MiddlewarePayoutProviderRegistry($app->make(FiatPayoutProviderRegistry::class));
+        });
+
+        $this->app->singleton(CorePayoutSettlementAdapter::class, function ($app) {
+            return new CorePayoutSettlementAdapter($app->make(BtcMobileMoneySettlementService::class));
+        });
+        $this->app->bind(PayoutSettlementGateway::class, CorePayoutSettlementAdapter::class);
+        $this->app->bind(PayoutSettlement::class, CorePayoutSettlementAdapter::class);
     }
 
     /**

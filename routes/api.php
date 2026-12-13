@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\UserBitcoinPayoutController;
 use App\Http\Controllers\Api\UserLightningController;
 use App\Http\Controllers\Api\UserMobileMoneyController;
 use App\Http\Controllers\Api\UserActivityController;
+use App\Http\Controllers\Api\CustomerKycController;
+use App\Http\Controllers\Api\Admin\CustomerKycController as AdminCustomerKycController;
 use App\Http\Controllers\Api\DeveloperAccountController;
 use App\Http\Controllers\Api\DeveloperComplianceController;
 use App\Http\Controllers\Api\DeveloperWebhookController;
@@ -55,6 +57,11 @@ Route::prefix('auth')->name('api.auth.')->group(function (): void {
         Route::post('/password/change', [UserAuthController::class, 'changePassword'])->name('password.change');
         Route::post('/email/resend', [UserAuthController::class, 'resendVerification'])->middleware('throttle:3,1')->name('email.resend');
         Route::put('/profile', [UserAuthController::class, 'completeProfile'])->name('profile.complete');
+        Route::get('/kyc', [CustomerKycController::class, 'show'])->name('kyc.show');
+        Route::put('/kyc/profile', [CustomerKycController::class, 'saveIdentity'])->name('kyc.profile');
+        Route::post('/kyc/documents', [CustomerKycController::class, 'uploadDocument'])->name('kyc.documents.store');
+        Route::post('/kyc/submit', [CustomerKycController::class, 'submit'])->name('kyc.submit');
+        Route::post('/kyc/additional-information', [CustomerKycController::class, 'submitAdditionalInformation'])->name('kyc.additional-information');
         Route::post('/two-factor/setup', [UserAuthController::class, 'setupTwoFactor'])->name('two-factor.setup');
         Route::post('/two-factor/confirm', [UserAuthController::class, 'confirmTwoFactor'])->name('two-factor.confirm');
         Route::post('/two-factor/recovery-codes', [UserAuthController::class, 'regenerateRecoveryCodes'])->middleware('throttle:5,1')->name('two-factor.recovery-codes');
@@ -141,6 +148,15 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     ->name('api.admin.')
     ->group(function (): void {
         Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+
+        Route::get('/kyc/applications', [AdminCustomerKycController::class, 'index'])->name('kyc.index');
+        Route::get('/kyc/applications/{profile}', [AdminCustomerKycController::class, 'show'])->whereNumber('profile')->name('kyc.show');
+        Route::post('/kyc/applications/{profile}/start-review', [AdminCustomerKycController::class, 'startReview'])->whereNumber('profile')->name('kyc.start-review');
+        Route::post('/kyc/applications/{profile}/request-information', [AdminCustomerKycController::class, 'requestInformation'])->whereNumber('profile')->name('kyc.request-information');
+        Route::post('/kyc/applications/{profile}/approve', [AdminCustomerKycController::class, 'approve'])->whereNumber('profile')->name('kyc.approve');
+        Route::post('/kyc/applications/{profile}/reject', [AdminCustomerKycController::class, 'reject'])->whereNumber('profile')->name('kyc.reject');
+        Route::post('/kyc/applications/{profile}/documents/{document}/review', [AdminCustomerKycController::class, 'reviewDocument'])->whereNumber('profile')->whereNumber('document')->name('kyc.documents.review');
+        Route::get('/kyc/applications/{profile}/documents/{document}/download', [AdminCustomerKycController::class, 'downloadDocument'])->whereNumber('profile')->whereNumber('document')->name('kyc.documents.download');
         Route::get('/users/{user}', [AdminUserController::class, 'show'])->whereUuid('user')->name('users.show');
         Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])->name('activity-logs.index');
         Route::get('/activity-logs/{activityLog}', [AdminActivityLogController::class, 'show'])->whereNumber('activityLog')->name('activity-logs.show');

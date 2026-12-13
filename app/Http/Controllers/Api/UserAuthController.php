@@ -451,7 +451,7 @@ class UserAuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['success' => true, 'data' => ['user' => $this->userData($request->user()->loadMissing('profile'))]]);
+        return response()->json(['success' => true, 'data' => ['user' => $this->userData($request->user()->loadMissing(['profile', 'kycProfile']))]]);
     }
 
     private function issueToken(User $user): string
@@ -485,6 +485,8 @@ class UserAuthController extends Controller
             ] : null,
             'profile_completed' => $user->hasCompletedProfile(),
             'two_factor_enabled' => $user->hasTwoFactorEnabled(),
+            'kyc_status' => $user->kycProfile?->status ?? 'not_started',
+            'kyc_verified' => $user->kycProfile?->isVerified() ?? false,
         ];
     }
 }
