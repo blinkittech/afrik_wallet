@@ -2,7 +2,7 @@
 
 namespace App\Jobs;
 
-use App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService;
+use App\Middleware\Payments\Payouts\PayoutExecutionOrchestrator;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -18,7 +18,7 @@ class DispatchBtcMobileMoneyPayoutJob implements ShouldQueue
 
     public function __construct(public int $payoutId) {}
 
-    public function handle(BtcMobileMoneyPayoutDispatchService $dispatch): void
+    public function handle(PayoutExecutionOrchestrator $dispatch): void
     {
         $dispatch->dispatch($this->payoutId);
     }

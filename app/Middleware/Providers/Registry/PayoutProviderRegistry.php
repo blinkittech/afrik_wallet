@@ -2,12 +2,18 @@
 
 namespace App\Middleware\Providers\Registry;
 
-use App\Services\Providers\FiatPayoutProviderRegistry as LegacyProviderRegistry;
 use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Providers\Adapters\Legacy\LegacyPayoutProviderBridge;
+use App\Middleware\Providers\Adapters\Legacy\LegacyWebhookPayoutProviderBridge;
+use App\Services\Providers\FiatPayoutWebhookProvider;
+use App\Services\Providers\FiatPayoutProviderRegistry as LegacyProviderRegistry;
 
-/** Middleware facade over the existing registry, preserving one provider catalogue. */
+/** Middleware facade over the existing provider catalogue. */
 class PayoutProviderRegistry
 {
+    /** @var array<string, PayoutProvider> */
+    private array $bridges = [];
+
     public function __construct(private readonly LegacyProviderRegistry $providers)
     {
     }
@@ -16,11 +22,15 @@ class PayoutProviderRegistry
     {
         $provider = $this->providers->get($identifier, $requireEnabled);
 
-        if (! $provider instanceof PayoutProvider) {
-            throw new \LogicException('Registered payout provider is not exposed through the Middleware provider contract.');
+        if ($provider instanceof PayoutProvider) {
+            return $provider;
         }
 
-        return $provider;
+        $key = strtolower(trim($identifier));
+
+        return $this->bridges[$key] ??= $provider instanceof FiatPayoutWebhookProvider
+            ? new LegacyWebhookPayoutProviderBridge($provider)
+            : new LegacyPayoutProviderBridge($provider);
     }
 
     public function supporting(string $country, string $currency, string $operator, bool $enabledOnly = true): array
@@ -28,7 +38,9 @@ class PayoutProviderRegistry
         return array_map(
             fn ($provider) => $provider instanceof PayoutProvider
                 ? $provider
-                : throw new \LogicException('Registered payout provider is not exposed through the Middleware provider contract.'),
+                : ($provider instanceof FiatPayoutWebhookProvider
+                    ? new LegacyWebhookPayoutProviderBridge($provider)
+                    : new LegacyPayoutProviderBridge($provider)),
             $this->providers->supporting($country, $currency, $operator, $enabledOnly)
         );
     }
