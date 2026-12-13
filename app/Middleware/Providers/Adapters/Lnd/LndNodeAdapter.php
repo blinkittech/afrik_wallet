@@ -1,0 +1,22 @@
+<?php
+
+namespace App\Middleware\Providers\Adapters\Lnd;
+
+use App\Middleware\Contracts\Nodes\LightningNode;
+use App\Services\Lightning\LndRestClient;
+
+/** Explicit Middleware adapter for the configured local LND REST gateway. */
+class LndNodeAdapter implements LightningNode
+{
+    public function __construct(private readonly LndRestClient $lnd)
+    {
+    }
+
+    public function getInfo(): array { return $this->lnd->getInfo(); }
+    public function createInvoice(int $amountSats, string $memo, int $expirySeconds): array { return $this->lnd->createInvoice($amountSats, $memo, $expirySeconds); }
+    public function lookupInvoice(string $paymentHashHex): array { return $this->lnd->lookupInvoice($paymentHashHex); }
+    public function cancelInvoice(string $paymentHashHex): array { return $this->lnd->cancelInvoice($paymentHashHex); }
+    public function decodePaymentRequest(string $paymentRequest): array { return $this->lnd->decodePaymentRequest($paymentRequest); }
+    public function sendPayment(string $paymentRequest, int $feeLimitSats, int $timeoutSeconds = 30): array { return $this->lnd->sendPayment($paymentRequest, $feeLimitSats, $timeoutSeconds); }
+    public function trackPayment(string $paymentHashHex): array { return $this->lnd->trackPayment($paymentHashHex); }
+}

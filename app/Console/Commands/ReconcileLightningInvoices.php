@@ -20,7 +20,7 @@ class ReconcileLightningInvoices extends Command
 
         try {
             $count = $funding->reconcilePending((int) $this->option('limit'));
-            $this->info("Lightning reconciliation completed. {$count} verified payment(s) handed to CamPay.");
+            $this->info("Lightning reconciliation completed. {$count} verified payment(s) handed to the configured payout provider.");
             return self::SUCCESS;
         } catch (Throwable $exception) {
             report($exception);

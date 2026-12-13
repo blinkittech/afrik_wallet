@@ -1,31 +1,42 @@
 # Build validation record
 
-This document records checks performed against the complete rewritten source tree.
+## Latest user-confirmed VPS regression baseline before Stage 4A
 
-## Checks completed
-
-- PHP syntax validation passed for 207 PHP files under `app`, `bootstrap`, `config`, `database`, `routes`, and `tests`.
-- Laravel registered 103 API routes.
-- Every registered API controller action was checked for an existing class and method.
-- The Laravel scheduler command list loaded.
-- The `afrik:admin:grant` command was discovered by Artisan.
-- Direct Google Authenticator TOTP verification passed against the installed Google2FA library and returned the expected 30-second counter. Recovery-code generation, hashing, and single-use consumption also passed through the bootstrapped Laravel application.
-- `composer.json` parsed as valid JSON.
-- Static review confirmed that no browser routes, Blade controllers, view resources, npm build assets, or alternate identity-model code remain in the application source.
-- Static migration review confirmed that `users.id` is UUID typed and user foreign keys retain their existing column names with UUID types.
-
-## Checks not completed in this environment
-
-The full PHPUnit suite and database migrations were not executed. The PHP runtime available during this source preparation does not have the required `dom`, `mbstring`, `xmlwriter`, or PostgreSQL PDO driver extensions, and no isolated PostgreSQL test database is available here.
-
-The project test configuration expects a dedicated PostgreSQL database named `afrik_test` by default. Install the PHP extensions required by Composer and Laravel, create that isolated database, configure the test connection, and run:
+The user ran the following commands on the VPS after Stage 3D:
 
 ```bash
-php artisan test
+php vendor/bin/phpunit tests/Feature/Bitcoin/BtcMobileMoneyDebitAndIdempotencyTest.php
+php vendor/bin/phpunit tests/Feature/Bitcoin
+php vendor/bin/phpunit
 ```
 
-Do not point the test configuration at production or a database containing real balances.
+Reported results:
+
+- Mobile Money debit/idempotency: 15 tests, 95 assertions.
+- Bitcoin feature tests: 24 tests, 173 assertions.
+- Full suite: 261 tests, 1,259 assertions.
+
+This is the baseline before applying Stage 4A. It is not a claim that the Stage 4A changes have passed PHPUnit.
+
+## Stage 4A source checks performed during patch preparation
+
+- PHP syntax validation passed for 267 PHP files under `app`, `bootstrap`, `config`, `database`, `routes`, and `tests`.
+- The Core source tree was statically checked for Middleware imports after correcting the settlement contract direction.
+- The uploaded source did not contain `vendor/`, so PHPUnit and database tests could not be executed in this environment.
+- No live Bitcoin Core, LND, CamPay, production database, webhook destination, VPS, or firewall was contacted or modified.
+
+## Test database
+
+The checked-in `phpunit.xml` forces:
+
+- `APP_ENV=testing`
+- `DB_CONNECTION=pgsql`
+- `DB_DATABASE=afrik_wallet_test`
+
+Create and use a dedicated PostgreSQL test database. Never point PHPUnit or test migrations at production or a database containing real customer balances.
+
+After applying Stage 4A, run the commands in `README-STAGE4A.md` and record the actual VPS output.
 
 ## External financial systems
 
-No live Bitcoin Core RPC, LND, Mobile Money provider, webhook destination, production database, VPS, or firewall was contacted or modified during this rewrite. External provider integrations must remain disabled or sandboxed until the complete test suite and a separate operational review have passed.
+PHP syntax and PHPUnit tests do not prove that production Bitcoin Core RPC, LND, CamPay, email delivery, queues, cron, database backups, or financial settlement are healthy. Those require separate controlled verification and evidence.

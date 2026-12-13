@@ -2,14 +2,14 @@
 
 namespace Tests\Unit\Providers;
 
-use App\Services\Providers\CamPayProvider;
+use App\Middleware\Providers\Adapters\CamPay\CamPayApiClient;
 use Tests\TestCase;
 
-class CamPayProviderNormalizationTest extends TestCase
+class CamPayApiClientNormalizationTest extends TestCase
 {
     public function test_api_response_is_normalized_to_afrik_fields(): void
     {
-        $result = app(CamPayProvider::class)->normalizeResult([
+        $result = app(CamPayApiClient::class)->normalizeResult([
             'reference' => 'CP-123',
             'external_reference' => 'AFRIK-123',
             'status' => 'successful',
@@ -31,7 +31,7 @@ class CamPayProviderNormalizationTest extends TestCase
 
     public function test_webhook_normalization_removes_signature_from_raw_payload(): void
     {
-        $event = app(CamPayProvider::class)->normalizeWebhook([
+        $event = app(CamPayApiClient::class)->normalizeWebhook([
             'reference' => 'CP-456',
             'external_reference' => 'AFRIK-456',
             'status' => 'FAILED',

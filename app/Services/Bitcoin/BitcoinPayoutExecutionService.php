@@ -2,6 +2,8 @@
 
 namespace App\Services\Bitcoin;
 
+use App\Middleware\Contracts\Nodes\BitcoinNode;
+
 use App\Models\BitcoinPayout;
 use App\Models\LedgerAccount;
 use App\Models\LedgerEntry;
@@ -16,7 +18,7 @@ use Throwable;
 class BitcoinPayoutExecutionService
 {
     public function __construct(
-        private BitcoinRpcClient $rpc,
+        private BitcoinNode $rpc,
         private ActivityLogger $activityLogger,
         private DeveloperWebhookEventDispatcher $webhookDispatcher
     ) {

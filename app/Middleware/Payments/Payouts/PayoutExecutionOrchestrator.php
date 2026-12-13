@@ -5,10 +5,8 @@ namespace App\Middleware\Payments\Payouts;
 use App\Jobs\DispatchBtcMobileMoneyPayoutJob;
 use App\Models\BtcMobileMoneyPayout;
 use App\Services\Activity\ActivityLogger;
-use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
-use App\Middleware\Contracts\Providers\PayoutResultNormalizer;
-use App\Middleware\Contracts\Payments\PayoutSettlement;
+use App\Core\Contracts\Payments\PayoutSettlementGateway;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -23,7 +21,7 @@ class PayoutExecutionOrchestrator
 {
     public function __construct(
         private readonly PayoutProviderRegistry $providers,
-        private readonly PayoutSettlement $settlement,
+        private readonly PayoutSettlementGateway $settlement,
         private readonly ActivityLogger $activityLogger,
     ) {}
 
@@ -54,13 +52,18 @@ class PayoutExecutionOrchestrator
             throw new RuntimeException('The configured payout execution route is disabled.');
         }
 
-        $providerIdentifier = strtolower(trim((string) config('middleware.market.default_provider', '')));
+        $providerIdentifier = PayoutProviderRegistry::defaultIdentifier();
         if ($providerIdentifier === '') {
             throw new RuntimeException('No default payout adapter is configured.');
         }
         $provider = $this->providers->get($providerIdentifier);
-        if (! in_array('XAF', array_map('strtoupper', $provider->currencies()), true)) {
-            throw new RuntimeException('The configured payout adapter does not support XAF.');
+        $country = strtoupper(trim((string) ($payout?->country_code ?? config('middleware.market.base_country', ''))));
+        $currency = $this->currencyForCountry($country);
+        if (! in_array($country, array_map('strtoupper', $provider->countries()), true)) {
+            throw new RuntimeException('The configured payout adapter does not support the requested country.');
+        }
+        if (! in_array($currency, array_map('strtoupper', $provider->currencies()), true)) {
+            throw new RuntimeException('The configured payout adapter does not support the requested payout currency.');
         }
         if ($payout !== null
             && ! in_array(strtoupper((string) $payout->operator), array_map('strtoupper', $provider->operators()), true)) {
@@ -72,7 +75,7 @@ class PayoutExecutionOrchestrator
     {
         // Provider selection belongs exclusively to Middleware. The payout
         // request and public API never choose an adapter.
-        $providerIdentifier = strtolower(trim((string) config('middleware.market.default_provider', '')));
+        $providerIdentifier = PayoutProviderRegistry::defaultIdentifier();
         $candidate = BtcMobileMoneyPayout::query()->find($payoutId);
         if (! $candidate) {
             return false;
@@ -110,7 +113,7 @@ class PayoutExecutionOrchestrator
         try {
             $rawResult = $provider->submit([
                 'amount' => (int) $payout->gross_xaf,
-                'currency' => 'XAF',
+                'currency' => $this->currencyForCountry((string) $payout->country_code),
                 'recipient' => $payout->recipient_phone,
                 'description' => 'AFRIK BTC to ' . $payout->operator . ' Mobile Money ' . $payout->reference,
                 // Stable AFRIK reference. The selected provider receives the same reference on
@@ -118,9 +121,7 @@ class PayoutExecutionOrchestrator
                 'external_reference' => $payout->reference,
             ]);
 
-            $result = $provider instanceof PayoutResultNormalizer
-                ? $provider->normalizeResult($rawResult)
-                : $rawResult;
+            $result = $rawResult;
             $providerReference = $result['reference'] ?? null;
             $rawStatus = $result['status'] ?? null;
             if (! is_string($rawStatus) || trim($rawStatus) === '') {
@@ -294,9 +295,7 @@ class PayoutExecutionOrchestrator
         }
         $provider = $this->providers->get($providerIdentifier, false);
         $rawResult = $provider->status((string) $payout->provider_reference);
-        $result = $provider instanceof PayoutResultNormalizer
-            ? $provider->normalizeResult($rawResult)
-            : $rawResult;
+        $result = $rawResult;
         $status = strtoupper(trim((string) ($result['status'] ?? '')));
         if (! in_array($status, ['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED'], true)) {
             throw new RuntimeException('Provider reconciliation returned an unsupported payout status.');
@@ -341,6 +340,16 @@ class PayoutExecutionOrchestrator
         } elseif ($status === 'FAILED') {
             $this->settlement->fail($fresh, $outcome);
         }
+    }
+
+    private function currencyForCountry(string $country): string
+    {
+        $map = (array) config('middleware.market.currency_by_country', []);
+        $currency = strtoupper(trim((string) ($map[strtoupper(trim($country))] ?? '')));
+        if (! preg_match('/^[A-Z]{3}$/', $currency)) {
+            throw new RuntimeException('No payout currency is configured for the payout country.');
+        }
+        return $currency;
     }
 
     private function hasVerifiedFunding(BtcMobileMoneyPayout $payout): bool

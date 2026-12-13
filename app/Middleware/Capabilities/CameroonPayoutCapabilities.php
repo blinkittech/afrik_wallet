@@ -14,7 +14,7 @@ final class CameroonPayoutCapabilities
                 static fn ($operator) => strtoupper((string) $operator),
                 (array) config('middleware.market.payout_operators', ['MTN', 'ORANGE'])
             )),
-            'default_provider' => strtolower((string) config('middleware.market.default_provider', 'campay')),
+            'default_provider' => \App\Middleware\Providers\Registry\PayoutProviderRegistry::defaultIdentifier(),
         ];
     }
 }

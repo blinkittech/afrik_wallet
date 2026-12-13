@@ -5,9 +5,9 @@ namespace Tests\Feature\Providers;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\User;
 use App\Models\Wallet;
-use App\Services\Providers\FiatPayoutProvider;
-use App\Services\Providers\FiatPayoutProviderRegistry;
-use App\Services\Providers\FiatPayoutWebhookProvider;
+use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -94,7 +94,7 @@ class FiatPayoutWebhookControllerTest extends TestCase
 
     private function registerProvider(array $event, bool $verified = true): Mockery\MockInterface
     {
-        $provider = Mockery::mock(FiatPayoutProvider::class, FiatPayoutWebhookProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class . ', ' . PayoutWebhookHandler::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('countries')->andReturn(['CM']);
         $provider->shouldReceive('currencies')->andReturn(['XAF']);
@@ -104,7 +104,7 @@ class FiatPayoutWebhookControllerTest extends TestCase
             $provider->shouldReceive('normalizeWebhook')->andReturn($event);
         }
 
-        app(FiatPayoutProviderRegistry::class)->register($provider);
+        app(PayoutProviderRegistry::class)->register($provider);
 
         return $provider;
     }

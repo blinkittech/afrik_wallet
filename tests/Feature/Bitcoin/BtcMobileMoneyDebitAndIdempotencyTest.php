@@ -14,8 +14,9 @@ use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Middleware\Operations\Payouts\PayoutOperatorService;
-use App\Services\Providers\FiatPayoutProvider;
-use App\Services\Providers\FiatPayoutProviderRegistry;
+use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
+use App\Models\PayoutProviderConfiguration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -85,7 +86,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->with(Mockery::on(
             fn (array $request) => $request['external_reference'] === $payout->reference
@@ -110,7 +111,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'reference' => 'CAMPAY-AMOUNT-MISMATCH-001',
@@ -145,7 +146,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'external_reference' => $payout->reference,
@@ -174,7 +175,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(FiatPayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'reference' => 'CAMPAY-REAL-WORLD-001',
@@ -267,16 +268,163 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $this->assertNull($payout->fresh()->ledger_posted_at);
     }
 
-    private function registerProvider(FiatPayoutProvider $provider): void
+
+    public function test_webhook_success_during_provider_submission_is_not_regressed_by_late_pending_response(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        $settlement = app(BtcMobileMoneySettlementService::class);
+        $settlement->debitForDispatch($payout);
+
+        $provider = Mockery::mock(PayoutProvider::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
+        $provider->shouldReceive('submit')->once()->andReturnUsing(function () use ($payout, $settlement): array {
+            $payout->fresh()->forceFill([
+                'provider_reference' => 'CAMPAY-LATE-PENDING-001',
+                'provider_status' => 'SUCCESSFUL',
+            ])->save();
+            $outcome = new PayoutExecutionOutcome(
+                $payout->reference,
+                PayoutExecutionStatus::SUCCESSFUL,
+                'XAF',
+                (int) $payout->payout_xaf,
+                null,
+                null,
+            );
+            $settlement->settle($payout->fresh(), $outcome);
+
+            // Simulate the HTTP response arriving after a webhook already settled.
+            return [
+                'reference' => 'CAMPAY-LATE-PENDING-001',
+                'external_reference' => $payout->reference,
+                'status' => 'PENDING',
+                'currency' => 'XAF',
+                'amount' => (string) $payout->payout_xaf,
+                'operator' => $payout->operator,
+            ];
+        });
+
+        $this->registerProvider($provider);
+        $this->assertTrue(app(BtcMobileMoneyPayoutDispatchService::class)->dispatch((int) $payout->id));
+
+        $fresh = $payout->fresh();
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_SETTLED, $fresh->status);
+        $this->assertSame('SUCCESSFUL', $fresh->provider_status);
+        $this->assertNotNull($fresh->settled_at);
+        $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
+        $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+    }
+
+    public function test_webhook_failure_during_provider_submission_is_not_regressed_by_late_pending_response(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        $settlement = app(BtcMobileMoneySettlementService::class);
+        $settlement->debitForDispatch($payout);
+
+        $provider = Mockery::mock(PayoutProvider::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
+        $provider->shouldReceive('submit')->once()->andReturnUsing(function () use ($payout, $settlement): array {
+            $payout->fresh()->forceFill([
+                'provider_reference' => 'CAMPAY-LATE-FAILED-001',
+                'provider_status' => 'FAILED',
+            ])->save();
+            $outcome = new PayoutExecutionOutcome(
+                $payout->reference,
+                PayoutExecutionStatus::FAILED,
+                'XAF',
+                null,
+                null,
+                null,
+            );
+            $settlement->fail($payout->fresh(), $outcome);
+
+            return [
+                'reference' => 'CAMPAY-LATE-FAILED-001',
+                'external_reference' => $payout->reference,
+                'status' => 'PENDING',
+                'currency' => 'XAF',
+                'amount' => (string) $payout->payout_xaf,
+                'operator' => $payout->operator,
+            ];
+        });
+
+        $this->registerProvider($provider);
+        $this->assertTrue(app(BtcMobileMoneyPayoutDispatchService::class)->dispatch((int) $payout->id));
+
+        $fresh = $payout->fresh();
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_FAILED, $fresh->status);
+        $this->assertNotNull($fresh->refunded_at);
+        $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
+        $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+    }
+
+    public function test_uncertain_provider_submission_keeps_debit_posted_and_blocks_resubmission(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+
+        $provider = Mockery::mock(PayoutProvider::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
+        $provider->shouldReceive('submit')->once()->andThrow(new \RuntimeException('Connection timed out after request write.'));
+
+        $this->registerProvider($provider);
+        $dispatch = app(BtcMobileMoneyPayoutDispatchService::class);
+
+        $this->assertFalse($dispatch->dispatch((int) $payout->id));
+        $this->assertFalse($dispatch->dispatch((int) $payout->id));
+
+        $fresh = $payout->fresh();
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_PROCESSING, $fresh->status);
+        $this->assertNotNull($fresh->submission_started_at);
+        $this->assertNotNull($fresh->ledger_posted_at);
+        $this->assertNull($fresh->reservation_released_at);
+        $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
+        $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+    }
+
+    public function test_provider_success_with_wrong_afrik_reference_is_never_settled_or_refunded(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+
+        $provider = Mockery::mock(PayoutProvider::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
+        $provider->shouldReceive('submit')->once()->andReturn([
+            'reference' => 'CAMPAY-WRONG-AFRIK-REF-001',
+            'external_reference' => 'AFM-ANOTHER-PAYOUT',
+            'status' => 'SUCCESSFUL',
+            'currency' => 'XAF',
+            'amount' => (string) $payout->payout_xaf,
+            'operator' => $payout->operator,
+        ]);
+
+        $this->registerProvider($provider);
+        $this->assertFalse(app(BtcMobileMoneyPayoutDispatchService::class)->dispatch((int) $payout->id));
+
+        $fresh = $payout->fresh();
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_PROCESSING, $fresh->status);
+        $this->assertSame('SUCCESSFUL', $fresh->provider_status);
+        $this->assertNotNull($fresh->ledger_posted_at);
+        $this->assertNull($fresh->reservation_released_at);
+        $this->assertNull($fresh->settled_at);
+        $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
+        $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+    }
+
+    private function registerProvider(PayoutProvider $provider): void
     {
         config([
             'middleware.market.default_provider' => 'campay',
             'services.fiat_payouts.enabled' => true,
             'services.campay.enabled' => true,
         ]);
+        PayoutProviderConfiguration::query()->updateOrCreate(
+            ['identifier' => 'campay'],
+            ['enabled' => true, 'is_default' => true, 'countries' => ['CM'], 'currencies' => ['XAF'], 'operators' => ['MTN', 'ORANGE']]
+        );
+        $provider->shouldReceive('countries')->andReturn(['CM']);
         $provider->shouldReceive('currencies')->andReturn(['XAF']);
         $provider->shouldReceive('operators')->andReturn(['MTN', 'ORANGE']);
-        app(FiatPayoutProviderRegistry::class)->register($provider);
+        app(PayoutProviderRegistry::class)->register($provider);
     }
 
     private function createInternalPayout(): array

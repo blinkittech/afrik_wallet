@@ -2,6 +2,8 @@
 
 namespace App\Services\Bitcoin;
 
+use App\Middleware\Contracts\Nodes\BitcoinNode;
+
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletAddress;
@@ -12,7 +14,7 @@ use RuntimeException;
 class BitcoinDepositAddressService
 {
     public function __construct(
-        private readonly BitcoinRpcClient $bitcoin,
+        private readonly BitcoinNode $bitcoin,
         private readonly ActivityLogger $activityLogger
     ) {}
 

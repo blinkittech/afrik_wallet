@@ -135,3 +135,12 @@ Create payload:
 `duration` supports `permanent`, `24_hours`, `7_days`, and `30_days`. Blocking the current administrator IP requires `confirm_self_block: true`. This may block the administrator's next request from that address.
 
 All review, user administration reads, activity-log access, and IP-block changes are authenticated and audited where applicable. Never expose admin bearer tokens or use an admin account for ordinary API integration.
+
+## Operational health
+
+All endpoints below require an authenticated, active administrator account:
+
+- `GET /api/admin/system/health`: safe configuration and scheduler/database status, without probing external nodes.
+- `POST /api/admin/system/diagnostics`: read-only Bitcoin Core and local LND diagnostics. This endpoint never submits transactions or provider payouts.
+
+CamPay status reflects adapter registration and credential presence only. It does not claim that the provider API is reachable.

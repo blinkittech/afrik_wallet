@@ -6,7 +6,7 @@ use App\Middleware\Operations\Payouts\PayoutOperatorService;
 use Illuminate\Console\Command;
 
 /** Backward-compatible command name. The operation is provider-neutral. */
-class LinkCamPayReference extends Command
+class LinkPayoutProviderReference extends Command
 {
     protected $signature = 'bitcoin:mobile-money:link-provider-reference {transfer_reference} {provider_reference}';
     protected $description = 'Attach a manually verified provider transaction reference to an uncertain AFRIK payout for reconciliation.';

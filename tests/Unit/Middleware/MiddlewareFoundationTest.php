@@ -3,16 +3,18 @@
 namespace Tests\Unit\Middleware;
 
 use App\Core\Contracts\Payments\PayoutSettlementGateway;
-use App\Core\Payments\Adapters\CorePayoutSettlementAdapter;
+use App\Middleware\Payments\Payouts\Adapters\BtcMobileMoneySettlementGatewayAdapter;
 use App\Middleware\Capabilities\CameroonPayoutCapabilities;
-use App\Middleware\Contracts\Payments\PayoutSettlement;
 use App\Middleware\Contracts\Providers\PayoutProvider;
-use App\Services\Providers\FiatPayoutProvider;
+use App\Models\PayoutProviderConfiguration;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use Tests\TestCase;
 
 class MiddlewareFoundationTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_cameroon_market_capabilities_are_explicit(): void
     {
         $this->assertSame([
@@ -23,9 +25,10 @@ class MiddlewareFoundationTest extends TestCase
         ], CameroonPayoutCapabilities::catalogue());
     }
 
-    public function test_legacy_campay_implementation_is_exposed_through_middleware_contract_and_registry(): void
+    public function test_native_middleware_campay_adapter_is_registered_without_legacy_contracts(): void
     {
         config(['services.campay.enabled' => true]);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => true, 'is_default' => true]);
 
         $registry = app(PayoutProviderRegistry::class);
 
@@ -39,16 +42,39 @@ class MiddlewareFoundationTest extends TestCase
         $this->assertCount(1, $registry->supporting('CM', 'XAF', 'MTN'));
     }
 
-    public function test_middleware_provider_contract_is_independent_of_the_legacy_provider_contract(): void
+    public function test_middleware_provider_contract_is_vendor_neutral(): void
     {
-        $this->assertSame([], (new \ReflectionClass(PayoutProvider::class))->getInterfaceNames());
-        $this->assertNotSame(PayoutProvider::class, FiatPayoutProvider::class);
+        $methods = array_map(static fn (\ReflectionMethod $method): string => $method->getName(), (new \ReflectionClass(PayoutProvider::class))->getMethods());
+        $this->assertContains('submit', $methods);
+        $this->assertContains('status', $methods);
+        $this->assertContains('identifier', $methods);
+        $this->assertNotContains('campay', array_map('strtolower', $methods));
+    }
+
+
+    public function test_provider_diagnostics_are_generic_and_never_expose_credentials(): void
+    {
+        config([
+            'services.campay.enabled' => true,
+            'services.campay.token' => 'do-not-return-this-token',
+            'services.campay.webhook_key' => 'do-not-return-this-webhook-key',
+        ]);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => true, 'is_default' => true]);
+
+        $reports = app(PayoutProviderRegistry::class)->diagnostics();
+        $encoded = json_encode($reports, JSON_THROW_ON_ERROR);
+
+        $this->assertCount(1, $reports);
+        $this->assertTrue($reports[0]['credentials_configured']);
+        $this->assertTrue($reports[0]['webhook_verification_configured']);
+        $this->assertFalse($reports[0]['provider_reachability_verified']);
+        $this->assertStringNotContainsString('do-not-return-this-token', $encoded);
+        $this->assertStringNotContainsString('do-not-return-this-webhook-key', $encoded);
     }
 
     public function test_core_settlement_contracts_resolve_to_existing_settlement_adapter(): void
     {
-        $this->assertInstanceOf(CorePayoutSettlementAdapter::class, app(PayoutSettlementGateway::class));
-        $this->assertInstanceOf(CorePayoutSettlementAdapter::class, app(PayoutSettlement::class));
-        $this->assertInstanceOf(CorePayoutSettlementAdapter::class, app(CorePayoutSettlementAdapter::class));
+        $this->assertInstanceOf(BtcMobileMoneySettlementGatewayAdapter::class, app(PayoutSettlementGateway::class));
+        $this->assertInstanceOf(BtcMobileMoneySettlementGatewayAdapter::class, app(BtcMobileMoneySettlementGatewayAdapter::class));
     }
 }

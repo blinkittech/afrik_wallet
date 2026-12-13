@@ -21,8 +21,9 @@ final class PayoutExecutionOutcomeFactory
             default => throw new RuntimeException('Provider returned an unsupported payout status.'),
         };
 
-        if (strtoupper(trim((string) ($result['currency'] ?? ''))) !== 'XAF') {
-            throw new RuntimeException('Provider outcome currency does not match the XAF payout market.');
+        $expectedCurrency = $this->currencyForCountry((string) $payout->country_code);
+        if (strtoupper(trim((string) ($result['currency'] ?? ''))) !== $expectedCurrency) {
+            throw new RuntimeException('Provider outcome currency does not match the authorized payout market.');
         }
         if (! isset($result['external_reference'])
             || ! hash_equals((string) $payout->reference, (string) $result['external_reference'])) {
@@ -49,11 +50,21 @@ final class PayoutExecutionOutcomeFactory
         return new PayoutExecutionOutcome(
             payoutReference: (string) $payout->reference,
             status: $mapped,
-            currency: 'XAF',
+            currency: $expectedCurrency,
             recipientAmount: $amount,
             recipientPhone: isset($result['to']) ? (string) $result['to'] : null,
             operator: isset($result['operator']) ? strtoupper((string) $result['operator']) : null,
         );
+    }
+
+    private function currencyForCountry(string $country): string
+    {
+        $map = (array) config('middleware.market.currency_by_country', []);
+        $currency = strtoupper(trim((string) ($map[strtoupper(trim($country))] ?? '')));
+        if (! preg_match('/^[A-Z]{3}$/', $currency)) {
+            throw new RuntimeException('No payout currency is configured for the authorized country.');
+        }
+        return $currency;
     }
 
     private function wholeAmount(mixed $value): ?int

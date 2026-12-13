@@ -73,5 +73,7 @@ php artisan schedule:list
 - [Developer API](DEVELOPER_API.md)
 - [API testing](API_TESTING.md)
 - [Architecture](ARCHITECTURE.md)
+- [Core and Middleware boundaries](CORE_MIDDLEWARE_BOUNDARIES.md)
+- [Product readiness](PRODUCT_READINESS.md)
 
 Do not place production credentials in local test environments. Use mocks for external providers and an isolated Bitcoin regtest/testnet node for node-level integration tests.

@@ -19,12 +19,12 @@ use Throwable;
 
 /**
  * Lightning funding for the existing BTC-to-Mobile-Money payout.
- * LND invoice settlement is verified independently before any ledger or CamPay action.
+ * LND invoice settlement is verified independently before any ledger or payout-provider action.
  */
 class LightningMobileMoneyFundingService
 {
     public function __construct(
-        private readonly LndRestClient $lnd,
+        private readonly LightningNode $lnd,
         private readonly TwoFactorService $twoFactor,
         private readonly LedgerService $ledger,
         private readonly BitcoinUserBalanceService $userBalance,
@@ -216,7 +216,7 @@ class LightningMobileMoneyFundingService
             }
             if ($payout->lightning_settled_at !== null) {
                 // Another reconciliation worker already claimed and processed this
-                // invoice. Never hand the same payout to CamPay a second time.
+                // invoice. Never hand the same payout to a provider a second time.
                 return null;
             }
             if (! hash_equals((string) $payout->lightning_payment_hash, $paymentHash)
@@ -225,7 +225,7 @@ class LightningMobileMoneyFundingService
                     'status' => BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
                     'funding_status' => 'lightning_amount_or_hash_mismatch',
                     'lightning_invoice_state' => 'SETTLED_REVIEW',
-                    'lightning_failure_reason' => 'LND reported a settled invoice whose payment hash or exact amount did not match the payout quote. No CamPay payout was submitted.',
+                    'lightning_failure_reason' => 'LND reported a settled invoice whose payment hash or exact amount did not match the payout quote. No provider payout was submitted.',
                     'failure_reason' => 'Lightning payment requires manual review. No Mobile Money payout was submitted.',
                 ])->save();
                 $this->activityLogger->log('bitcoin.mobile_money.lightning_payment_mismatch', $payout->user,
@@ -255,7 +255,7 @@ class LightningMobileMoneyFundingService
             if ($payout->lightning_expires_at && $settledAt->gt($payout->lightning_expires_at)) {
                 $payout->forceFill([
                     'status' => BtcMobileMoneyPayout::STATUS_FUNDING_REVIEW,
-                    'lightning_failure_reason' => 'The Lightning invoice was settled after its expiry. Funds were credited to the user BTC ledger, but no CamPay payout was submitted.',
+                    'lightning_failure_reason' => 'The Lightning invoice was settled after its expiry. Funds were credited to the user BTC ledger, but no provider payout was submitted.',
                 ])->save();
                 return null;
             }
@@ -303,7 +303,7 @@ class LightningMobileMoneyFundingService
             $this->settlement->debitForDispatch($payout->fresh());
 
             $this->activityLogger->log('bitcoin.mobile_money.lightning_payment_credited', $payout->user,
-                'Verified Lightning payment was posted and debited from the user BTC ledger before CamPay dispatch.', [
+                'Verified Lightning payment was posted and debited from the user BTC ledger before provider dispatch.', [
                     'transfer_reference' => $payout->reference,
                     'payment_hash' => $payout->lightning_payment_hash,
                     'amount_sats' => (int) $payout->amount_sats,

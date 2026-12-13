@@ -160,7 +160,7 @@ class DeveloperMobileMoneyController extends Controller
                 ['payout_id' => $record->id, 'reference' => $record->reference, 'status' => $record->status, 'api_key_id' => $key->id], $request);
             return response()->json([
                 'success' => true,
-                'message' => 'Authorization accepted. AFRIK will report success only after CamPay confirms delivery. Do not submit this payout again.',
+                'message' => 'Authorization accepted. AFRIK will report success only after the assigned payout provider confirms delivery. Do not submit this payout again.',
                 'data' => $this->format($record),
             ], in_array($record->status, [BtcMobileMoneyPayout::STATUS_SETTLED, BtcMobileMoneyPayout::STATUS_FAILED], true) ? 200 : 202);
         } catch (ValidationException $e) {

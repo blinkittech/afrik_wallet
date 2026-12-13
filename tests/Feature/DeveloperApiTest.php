@@ -168,6 +168,37 @@ class DeveloperApiTest extends TestCase
         $this->assertNull($key->fresh()->revoked_at);
     }
 
+
+    public function test_suspended_developer_account_cannot_rotate_an_api_key(): void
+    {
+        $user = $this->readyUser();
+        [$key] = $this->createKey($user);
+        $account = DeveloperAccount::query()->where('user_id', $user->getKey())->firstOrFail();
+        $account->forceFill(['status' => DeveloperAccount::STATUS_SUSPENDED])->save();
+
+        $this->withToken($this->issueToken($user))
+            ->postJson("/api/developer/api-keys/{$key->id}/rotate")
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'developer_access_inactive');
+
+        $this->assertDatabaseCount('developer_api_keys', 1);
+    }
+
+    public function test_mainnet_api_key_cannot_be_rotated_after_live_approval_is_absent(): void
+    {
+        config(['bitcoin.network' => 'main']);
+        $user = $this->readyUser();
+        [$key] = $this->createKey($user);
+        $key->forceFill(['network' => 'main'])->save();
+
+        $this->withToken($this->issueToken($user))
+            ->postJson("/api/developer/api-keys/{$key->id}/rotate")
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'live_access_not_approved');
+
+        $this->assertDatabaseCount('developer_api_keys', 1);
+    }
+
     public function test_developer_mode_can_be_activated_through_the_user_api(): void
     {
         $user = $this->readyUser(false);

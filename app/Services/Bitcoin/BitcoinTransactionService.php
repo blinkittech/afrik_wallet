@@ -2,6 +2,8 @@
 
 namespace App\Services\Bitcoin;
 
+use App\Middleware\Contracts\Nodes\BitcoinNode;
+
 use App\Models\BitcoinScanState;
 use App\Models\BitcoinTransaction;
 use App\Models\WalletAddress;
@@ -14,7 +16,7 @@ use Throwable;
 class BitcoinTransactionService
 {
     public function __construct(
-        private readonly BitcoinRpcClient $bitcoin,
+        private readonly BitcoinNode $bitcoin,
         private readonly LedgerService $ledger,
         private readonly ActivityLogger $activityLogger,
         private readonly BtcMobileMoneyExternalFundingService $externalFunding

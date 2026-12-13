@@ -1,12 +1,12 @@
 <?php
 
-namespace App\Services\Providers;
+namespace App\Middleware\Providers\Adapters\CamPay;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
-class CamPayProvider implements FiatPayoutProvider, FiatPayoutWebhookProvider, FiatPayoutResultNormalizer
+class CamPayApiClient
 {
     public function identifier(): string
     {
@@ -156,6 +156,26 @@ class CamPayProvider implements FiatPayoutProvider, FiatPayoutWebhookProvider, F
         $event = $this->normalizeResult($payload);
         unset($event['raw']['signature']);
         return $event;
+    }
+
+    /** Configuration-only diagnostics. This method performs no network request. */
+    public function diagnostics(): array
+    {
+        $tokenConfigured = trim((string) config('services.campay.token', '')) !== '';
+        $credentialsConfigured = $tokenConfigured || (
+            trim((string) config('services.campay.username', '')) !== ''
+            && (string) config('services.campay.password', '') !== ''
+        );
+        $webhookConfigured = trim((string) config('services.campay.webhook_key', '')) !== '';
+
+        return [
+            'credentials_configured' => $credentialsConfigured,
+            'webhook_verification_configured' => $webhookConfigured,
+            'provider_reachability_verified' => false,
+            'countries' => $this->countries(),
+            'currencies' => $this->currencies(),
+            'operators' => $this->operators(),
+        ];
     }
 
     public function submit(array $transfer): array

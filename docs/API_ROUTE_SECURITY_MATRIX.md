@@ -1,0 +1,85 @@
+# API route and authorization matrix
+
+The route definitions are in `routes/api.php`. This matrix records the intended security boundary for the current source.
+
+## Public identity routes
+
+| Route | Access control |
+|---|---|
+| `POST /api/auth/register` | Public, throttled |
+| `POST /api/auth/login` | Public, throttled |
+| `POST /api/auth/password/forgot` | Public, throttled |
+| `POST /api/auth/password/reset` | Public, throttled |
+| `GET /api/auth/email/verify/{uuid}/{hash}` | Signed URL, throttled |
+| `POST /api/auth/two-factor/challenge` | Short-lived challenge token, throttled |
+
+## Customer bearer-token routes
+
+All authenticated customer routes require the existing User bearer token. Wallet and payment routes additionally require verified email, completed profile, enabled 2FA, and route-specific business authorization.
+
+- `/api/auth/*`: account, profile, KYC, password, email, and 2FA management.
+- `/api/activity`: authenticated user's own activity.
+- `/api/wallet*`, `/api/transactions`: customer wallet and history.
+- `/api/bitcoin/payouts*`: prepare, inspect, TOTP-authorize, and cancel before execution.
+- `/api/lightning/*`: create/inspect invoices and prepare, TOTP-authorize, refresh, or cancel Lightning payments.
+- `/api/mobile-money/*`: quote, inspect, and authorize Cameroon BTC-to-XAF transfers.
+
+Customer routes never accept a provider identifier as a routing instruction.
+
+## Developer account management
+
+`/api/developer/*` requires the existing User bearer token, account readiness, and the active Developer Mode capability where key issuance or Developer API operations require it.
+
+The user API manages API keys, webhook endpoints, compliance applications, and private compliance documents. API secrets and webhook signing secrets are returned only at creation or rotation.
+
+## Developer API v1
+
+Every `/api/v1/*` route uses:
+
+1. `EnsureDeveloperApiKey`
+2. `LogDeveloperApiRequest`
+3. Endpoint-specific `EnsureDeveloperApiScope`, except `/api/v1/me`, which returns the authenticated key/account context.
+
+| Scope | Current route purpose |
+|---|---|
+| `wallet:read` | Wallet and balance reads |
+| `wallet:receive` | Generate/return a receiving address |
+| `transactions:read` | Transaction history |
+| `deposits:read` | Deposit history and detail |
+| `requests:read` | Payment request monitoring |
+| `usage:read` | API usage monitoring |
+| `payment_requests:read` | Read developer payment requests |
+| `payment_requests:write` | Create developer payment requests |
+| `payouts:read` | Read Bitcoin payouts |
+| `payouts:write` | Prepare and authorize Bitcoin payouts |
+| `lightning:read` | Lightning status, balances, and payment reads |
+| `lightning:receive` | Create/cancel incoming invoices |
+| `lightning:pay` | Prepare and authorize outgoing Lightning payments |
+| `mobile_money:quote` | Create supported Cameroon Mobile Money quotes |
+| `mobile_money:read` | Read Mobile Money payout/request status |
+| `mobile_money:authorize` | Authorize an eligible Mobile Money payout |
+
+Mainnet keys additionally require an active Developer Mode account and current explicit live-compliance approval. A key's network must match the configured Bitcoin network. A scope is not a substitute for user authorization, TOTP, compliance, payout gates, or available-balance checks.
+
+## Administrator routes
+
+`/api/admin/*` requires:
+
+1. Existing User bearer-token authentication.
+2. Account readiness.
+3. `EnsureAdminUser`.
+
+Administrator access is separate from Developer Mode and Developer API keys. Provider activation/default routing, compliance review, KYC review, risk decisions, activity-log access, user administration, and IP-block management are administrator operations.
+
+## Provider callbacks
+
+`POST /api/webhooks/{providerIdentifier}/btc-mobile-money` is public by design. The Middleware adapter must authenticate the provider callback, normalize it, and verify the callback against the assigned provider and immutable payout data before settlement.
+
+Do not add a provider callback route without implementing its signature verification, event normalization, duplicate handling, and reconciliation semantics.
+
+## Route verification
+
+The `LayerBoundaryTest` checks that every Developer API v1 route except `/api/v1/me` declares a scope. New routes must include feature tests for authentication, scope/role denial, ownership isolation, idempotency, and financial authorization as applicable.
+
+| `GET /api/admin/system/health` | User API token + active account + administrator | Read-only operational status |
+| `POST /api/admin/system/diagnostics` | User API token + active account + administrator | Read-only local node diagnostics |

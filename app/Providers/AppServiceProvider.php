@@ -9,15 +9,18 @@ use App\Models\User;
 use App\Models\BitcoinPayout;
 use App\Models\BitcoinTransaction;
 use App\Observers\BitcoinNotificationObserver;
-use App\Services\Providers\FiatPayoutProvider;
-use App\Services\Providers\CamPayProvider;
+use App\Middleware\Contracts\Nodes\BitcoinNode;
+use App\Middleware\Contracts\Nodes\LightningNode;
+use App\Middleware\Providers\Adapters\BitcoinCore\BitcoinCoreNodeAdapter;
+use App\Middleware\Providers\Adapters\Lnd\LndNodeAdapter;
+use App\Services\Bitcoin\BitcoinRpcClient;
+use App\Services\Lightning\LndRestClient;
+use App\Middleware\Providers\Adapters\CamPay\CamPayApiClient;
 use App\Middleware\Providers\Adapters\CamPay\CamPayPayoutAdapter;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry as MiddlewarePayoutProviderRegistry;
 use App\Core\Contracts\Payments\PayoutSettlementGateway;
-use App\Middleware\Contracts\Payments\PayoutSettlement;
-use App\Core\Payments\Adapters\CorePayoutSettlementAdapter;
+use App\Middleware\Payments\Payouts\Adapters\BtcMobileMoneySettlementGatewayAdapter;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
-use App\Services\Providers\FiatPayoutProviderRegistry;
 
 
 class AppServiceProvider extends ServiceProvider
@@ -27,25 +30,28 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->singleton(FiatPayoutProviderRegistry::class, function ($app) {
-            $registry = new FiatPayoutProviderRegistry();
+        // Middleware owns adapter registration and resolution. The provider API
+        // client contains only CamPay transport/authentication implementation.
+        // Node adapters are Middleware-owned. Legacy transport clients remain
+        // injectable for backwards-compatible unit tests and console tooling.
+        $this->app->singleton(BitcoinRpcClient::class);
+        $this->app->singleton(LndRestClient::class);
+        $this->app->singleton(BitcoinCoreNodeAdapter::class);
+        $this->app->singleton(LndNodeAdapter::class);
+        $this->app->bind(BitcoinNode::class, BitcoinCoreNodeAdapter::class);
+        $this->app->bind(LightningNode::class, LndNodeAdapter::class);
+
+        $this->app->singleton(CamPayApiClient::class);
+        $this->app->singleton(MiddlewarePayoutProviderRegistry::class, function ($app) {
+            $registry = new MiddlewarePayoutProviderRegistry();
             $registry->register($app->make(CamPayPayoutAdapter::class));
             return $registry;
         });
 
-        $this->app->bind(FiatPayoutProvider::class, function ($app) {
-            return $app->make(FiatPayoutProviderRegistry::class)->default();
+        $this->app->singleton(BtcMobileMoneySettlementGatewayAdapter::class, function ($app) {
+            return new BtcMobileMoneySettlementGatewayAdapter($app->make(BtcMobileMoneySettlementService::class));
         });
-
-        $this->app->singleton(MiddlewarePayoutProviderRegistry::class, function ($app) {
-            return new MiddlewarePayoutProviderRegistry($app->make(FiatPayoutProviderRegistry::class));
-        });
-
-        $this->app->singleton(CorePayoutSettlementAdapter::class, function ($app) {
-            return new CorePayoutSettlementAdapter($app->make(BtcMobileMoneySettlementService::class));
-        });
-        $this->app->bind(PayoutSettlementGateway::class, CorePayoutSettlementAdapter::class);
-        $this->app->bind(PayoutSettlement::class, CorePayoutSettlementAdapter::class);
+        $this->app->bind(PayoutSettlementGateway::class, BtcMobileMoneySettlementGatewayAdapter::class);
     }
 
     /**

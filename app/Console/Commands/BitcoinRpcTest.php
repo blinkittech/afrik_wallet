@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\Bitcoin\BitcoinRpcClient;
+use App\Middleware\Contracts\Nodes\BitcoinNode;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -12,7 +12,7 @@ class BitcoinRpcTest extends Command
 
     protected $description = 'Test AFRIK Bitcoin Core RPC connection';
 
-    public function handle(BitcoinRpcClient $bitcoin): int
+    public function handle(BitcoinNode $bitcoin): int
     {
         $this->info('Testing AFRIK Bitcoin RPC connection...');
 

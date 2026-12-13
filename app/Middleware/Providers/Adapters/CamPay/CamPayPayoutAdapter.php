@@ -3,17 +3,13 @@
 namespace App\Middleware\Providers\Adapters\CamPay;
 
 use App\Middleware\Contracts\Providers\PayoutProvider;
-use App\Middleware\Contracts\Providers\PayoutResultNormalizer;
 use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
-use App\Services\Providers\CamPayProvider;
-use App\Services\Providers\FiatPayoutProvider;
-use App\Services\Providers\FiatPayoutWebhookProvider;
-use App\Services\Providers\FiatPayoutResultNormalizer;
+use App\Middleware\Contracts\Providers\PayoutProviderDiagnostics;
 
 /** Middleware adapter around the existing CamPay API implementation. */
-class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutResultNormalizer, FiatPayoutProvider, FiatPayoutWebhookProvider, FiatPayoutResultNormalizer
+class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics
 {
-    public function __construct(private readonly CamPayProvider $campay)
+    public function __construct(private readonly CamPayApiClient $campay)
     {
     }
 
@@ -39,12 +35,12 @@ class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, Payou
 
     public function submit(array $transfer): array
     {
-        return $this->campay->submit($transfer);
+        return $this->campay->normalizeResult($this->campay->submit($transfer));
     }
 
     public function status(string $providerReference): array
     {
-        return $this->campay->status($providerReference);
+        return $this->campay->normalizeResult($this->campay->status($providerReference));
     }
 
     public function verifyWebhook(array $payload): bool
@@ -57,8 +53,8 @@ class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, Payou
         return $this->campay->normalizeWebhook($payload);
     }
 
-    public function normalizeResult(array $response): array
+    public function diagnostics(): array
     {
-        return $this->campay->normalizeResult($response);
+        return $this->campay->diagnostics();
     }
 }

@@ -13,15 +13,17 @@ class ReconcileMobileMoneyPayouts extends Command
 
     public function handle(PayoutExecutionOrchestrator $payouts): int
     {
-        if (! config('services.btc_mobile_money.enabled')
-            || ! \App\Middleware\Providers\Registry\PayoutProviderRegistry::defaultEnabled()) {
-            $this->info('BTC to Mobile Money is disabled; no provider calls were made.');
+        if (! config('services.btc_mobile_money.enabled')) {
+            $this->info('BTC to Mobile Money is disabled; no payout reconciliation was performed.');
             return self::SUCCESS;
         }
 
         $limit = max(1, min(200, (int) $this->option('limit')));
         try {
-            $dispatched = $payouts->recoverUnclaimed($limit);
+            // Provider disablement blocks new dispatch, but must not block
+            // status checks for already-claimed payouts or timeout handling.
+            $dispatchEnabled = \App\Middleware\Providers\Registry\PayoutProviderRegistry::defaultEnabled();
+            $dispatched = $dispatchEnabled ? $payouts->recoverUnclaimed($limit) : 0;
             $timedOut = $payouts->markTimedOut(max($limit, 200));
             $reconciled = $payouts->reconcilePending($limit);
         } catch (Throwable $exception) {

@@ -101,36 +101,30 @@ Developer access is a capability associated with the existing user account. It r
 Users and integrating applications
                  |
                  v
-       Afrik wallet application layer
+             Laravel API
+                 |
+       Identity / authentication
+       scopes / roles / audit logs
                  |
                  v
-           Afrik Laravel API
+             Middleware
+       policies / provider routing
+       adapters / webhooks / recovery
                  |
-       Identity / API authorization
-       scopes / limits / audit logs
-                 |
-                 v
-          Wallet and payment core
-       +-----------+------------+
-       |           |            |
-    Bitcoin     Lightning   Mobile Money
-    Layer 1      Network     Cameroon rail
-       |           |            |
-       +-----------+------------+
+          typed Core contracts
                  |
                  v
-       Financial controls and ledger
-       balances / reservations /
-       idempotency / settlement
+                Core
+       balances / ledger / reservations
+       idempotency / authorization /
+       settlement / reversals
                  |
                  v
-              PostgreSQL
-                 |
-                 v
-       Audit / events / reconciliation
+             PostgreSQL
 ```
 
-See [Architecture](docs/ARCHITECTURE.md).
+
+See [Architecture](docs/ARCHITECTURE.md), [API route security matrix](docs/API_ROUTE_SECURITY_MATRIX.md), [Core and Middleware boundaries](docs/CORE_MIDDLEWARE_BOUNDARIES.md), and [Product readiness](docs/PRODUCT_READINESS.md).
 
 ## Technology
 
@@ -210,7 +204,7 @@ See [Developer API](docs/DEVELOPER_API.md).
 
 ## Testing
 
-Automated tests must use a dedicated test database. The supplied project configuration has been described as expecting PostgreSQL database `afrik_test`; verify `phpunit.xml` and the test environment before running tests.
+Automated tests must use a dedicated test database. The supplied `phpunit.xml` forces `APP_ENV=testing`, `DB_CONNECTION=pgsql`, and `DB_DATABASE=afrik_wallet_test`. Verify those settings before running tests.
 
 ```bash
 php artisan test
@@ -230,7 +224,10 @@ Follow [Deployment](docs/DEPLOYMENT.md) and [Operations checklist](docs/OPERATIO
 |---|---|
 | [Local development](docs/LOCAL_DEVELOPMENT.md) | Install, configure, migrate, run, and troubleshoot |
 | [PostgreSQL](docs/POSTGRESQL.md) | Application and isolated test databases |
-| [Architecture](docs/ARCHITECTURE.md) | Custodial wallet model, services, ledger, and payment lifecycle |
+| [Architecture](docs/ARCHITECTURE.md) | Custodial wallet model, ledger, and payment lifecycle |
+| [API route security matrix](docs/API_ROUTE_SECURITY_MATRIX.md) | Customer, Developer API, administrator, and webhook access controls |
+| [Core and Middleware boundaries](docs/CORE_MIDDLEWARE_BOUNDARIES.md) | Rules for financial Core, adapters, routing, and adding providers |
+| [Product readiness](docs/PRODUCT_READINESS.md) | Implemented surfaces and required live verification evidence |
 | [Developer API](docs/DEVELOPER_API.md) | API access, keys, scopes, terminal authentication |
 | [API testing](docs/API_TESTING.md) | Postman, curl, and safe acceptance testing |
 | [Deployment](docs/DEPLOYMENT.md) | Linux, web server, PHP-FPM, queues, scheduler, backups |
@@ -244,6 +241,8 @@ app/
   Http/Controllers/Api/   API controllers
   Http/Middleware/        API authentication, scopes, logging and IP controls
   Jobs/                   Queued financial and webhook jobs
+  Core/                   Financial contracts, outcomes, and settlement boundaries
+  Middleware/             Provider adapters, policies, routing, webhooks and operations
   Models/                 Wallet, transaction, ledger and developer models
   Services/
     Bitcoin/              Bitcoin and Mobile Money workflows
@@ -251,7 +250,7 @@ app/
     Fiat/                 Money and exchange-rate helpers
     Ledger/               Double-entry ledger
     Lightning/            LND and Lightning payment workflows
-    Providers/             Payment provider contracts and adapters
+    Providers/             Legacy compatibility services and provider helpers
     Security/             Security services
 database/migrations/       Database schema
 routes/api.php             API and provider webhook routes

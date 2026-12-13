@@ -3,78 +3,167 @@
 namespace App\Middleware\Providers\Registry;
 
 use App\Middleware\Contracts\Providers\PayoutProvider;
-use App\Middleware\Providers\Adapters\Legacy\LegacyPayoutProviderBridge;
-use App\Middleware\Providers\Adapters\Legacy\LegacyWebhookPayoutProviderBridge;
-use App\Middleware\Providers\Adapters\Legacy\LegacyNormalizingPayoutProviderBridge;
-use App\Middleware\Providers\Adapters\Legacy\LegacyWebhookNormalizingPayoutProviderBridge;
-use App\Services\Providers\FiatPayoutResultNormalizer;
-use App\Services\Providers\FiatPayoutWebhookProvider;
-use App\Services\Providers\FiatPayoutProviderRegistry as LegacyProviderRegistry;
+use App\Models\PayoutProviderConfiguration;
+use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
+use RuntimeException;
+use Throwable;
 
-/** Middleware facade over the existing provider catalogue. */
+/** Middleware-owned, explicitly registered payout adapter catalogue. */
 class PayoutProviderRegistry
 {
     /** @var array<string, PayoutProvider> */
-    private array $bridges = [];
+    private array $providers = [];
 
-    public function __construct(private readonly LegacyProviderRegistry $providers)
+    public function register(PayoutProvider $provider): void
     {
+        $identifier = strtolower(trim($provider->identifier()));
+        if ($identifier === '' || ! preg_match('/^[a-z0-9_-]{2,64}$/', $identifier)) {
+            throw new InvalidArgumentException('A valid provider identifier is required.');
+        }
+
+        $this->providers[$identifier] = $provider;
     }
 
     public function get(string $identifier, bool $requireEnabled = true): PayoutProvider
     {
-        $provider = $this->providers->get($identifier, $requireEnabled);
-
-        if ($provider instanceof PayoutProvider) {
-            return $provider;
+        $key = strtolower(trim($identifier));
+        $provider = $this->providers[$key] ?? null;
+        if (! $provider) {
+            throw new InvalidArgumentException("Payout provider [{$identifier}] is not registered in Middleware.");
         }
 
-        $key = strtolower(trim($identifier));
+        if ($requireEnabled && ! $this->isEnabled($key)) {
+            throw new RuntimeException("Payout provider [{$identifier}] is disabled.");
+        }
 
-        return $this->bridges[$key] ??= $this->bridge($provider);
+        return $provider;
     }
 
     public function supporting(string $country, string $currency, string $operator, bool $enabledOnly = true): array
     {
-        return array_map(
-            fn ($provider) => $provider instanceof PayoutProvider ? $provider : $this->bridge($provider),
-            $this->providers->supporting($country, $currency, $operator, $enabledOnly)
-        );
-    }
+        $country = strtoupper(trim($country));
+        $currency = strtoupper(trim($currency));
+        $operator = strtoupper(trim($operator));
 
-    /** Whether the Middleware-selected default adapter is enabled for new operations. */
-    public static function defaultEnabled(): bool
-    {
-        $identifier = strtolower(trim((string) config(
-            'middleware.market.default_provider',
-            config('services.fiat_payouts.default_provider', 'campay')
-        )));
+        return array_values(array_filter($this->providers, function (PayoutProvider $provider) use ($country, $currency, $operator, $enabledOnly): bool {
+            if ($enabledOnly && ! $this->isEnabled($provider->identifier())) {
+                return false;
+            }
 
-        return $identifier !== ''
-            && (bool) config('services.fiat_payouts.enabled', false)
-            && (bool) config("services.{$identifier}.enabled", false);
-    }
-
-    private function bridge($provider): PayoutProvider
-    {
-        $webhook = $provider instanceof FiatPayoutWebhookProvider;
-        $normalizer = $provider instanceof FiatPayoutResultNormalizer;
-
-        if ($webhook && $normalizer) {
-            return new LegacyWebhookNormalizingPayoutProviderBridge($provider);
-        }
-        if ($webhook) {
-            return new LegacyWebhookPayoutProviderBridge($provider);
-        }
-        if ($normalizer) {
-            return new LegacyNormalizingPayoutProviderBridge($provider);
-        }
-
-        return new LegacyPayoutProviderBridge($provider);
+            return in_array($country, array_map('strtoupper', $provider->countries()), true)
+                && in_array($currency, array_map('strtoupper', $provider->currencies()), true)
+                && in_array($operator, array_map('strtoupper', $provider->operators()), true);
+        }));
     }
 
     public function capabilities(bool $enabledOnly = true): array
     {
-        return $this->providers->capabilities($enabledOnly);
+        $items = [];
+        foreach ($this->providers as $identifier => $provider) {
+            $enabled = $this->isEnabled($identifier);
+            if ($enabledOnly && ! $enabled) {
+                continue;
+            }
+            $items[] = [
+                'identifier' => $identifier,
+                'enabled' => $enabled,
+                'is_default' => self::defaultIdentifier() === $identifier,
+                'countries' => array_values($provider->countries()),
+                'currencies' => array_values($provider->currencies()),
+                'operators' => array_values($provider->operators()),
+            ];
+        }
+        return $items;
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function diagnostics(): array
+    {
+        $reports = [];
+        foreach ($this->providers as $identifier => $provider) {
+            $report = $provider instanceof \App\Middleware\Contracts\Providers\PayoutProviderDiagnostics
+                ? $provider->diagnostics()
+                : ['diagnostics_supported' => false];
+            $reports[] = array_merge($report, [
+                'identifier' => $identifier,
+                'enabled' => $this->isEnabled($identifier),
+            ]);
+        }
+        return $reports;
+    }
+
+    public function isEnabled(string $identifier): bool
+    {
+        if (self::configurationTableAvailable()) {
+            // Once the database catalogue exists, a missing row is disabled.
+            return (bool) (self::configuration($identifier)?->enabled ?? false);
+        }
+
+        return (bool) config('services.' . strtolower(trim($identifier)) . '.enabled', false);
+    }
+
+    public static function defaultIdentifier(): string
+    {
+        if (self::configurationTableAvailable()) {
+            try {
+                $configured = self::configurationQuery()->where('is_default', true)->value('identifier');
+                return is_string($configured) ? strtolower(trim($configured)) : '';
+            } catch (Throwable) {
+                return '';
+            }
+        }
+
+        return strtolower(trim((string) config(
+            'middleware.market.default_provider',
+            config('services.fiat_payouts.default_provider', '')
+        )));
+    }
+
+    /** Global deployment kill-switch plus database-owned provider enablement. */
+    public static function defaultEnabled(): bool
+    {
+        if (! (bool) config('services.fiat_payouts.enabled', false)) {
+            return false;
+        }
+
+        $identifier = self::defaultIdentifier();
+        if ($identifier === '') {
+            return false;
+        }
+
+        if (self::configurationTableAvailable()) {
+            return (bool) (self::configuration($identifier)?->enabled ?? false);
+        }
+
+        return (bool) config('services.' . $identifier . '.enabled', false);
+    }
+
+    private static function configurationTableAvailable(): bool
+    {
+        try {
+            return Schema::hasTable('payout_provider_configurations');
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    private static function configurationQuery()
+    {
+        return PayoutProviderConfiguration::query();
+    }
+
+    private static function configuration(string $identifier): ?PayoutProviderConfiguration
+    {
+        try {
+            if (! self::configurationTableAvailable()) {
+                return null;
+            }
+            return self::configurationQuery()
+                ->where('identifier', strtolower(trim($identifier)))
+                ->first();
+        } catch (Throwable) {
+            return null;
+        }
     }
 }

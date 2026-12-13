@@ -1,18 +1,14 @@
 <?php
 
-namespace App\Core\Payments\Adapters;
+namespace App\Middleware\Payments\Payouts\Adapters;
 
 use App\Core\Contracts\Payments\PayoutSettlementGateway;
-use App\Middleware\Contracts\Payments\PayoutSettlement;
-use App\Models\BtcMobileMoneyPayout;
 use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Models\BtcMobileMoneyPayout;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 
-/**
- * Bridges the new Core contract to the existing, audited settlement service.
- * Ledger posting and payout invariants remain owned by the existing service.
- */
-class CorePayoutSettlementAdapter implements PayoutSettlementGateway, PayoutSettlement
+/** Middleware-side compatibility adapter for the existing audited settlement implementation. */
+final class BtcMobileMoneySettlementGatewayAdapter implements PayoutSettlementGateway
 {
     public function __construct(private readonly BtcMobileMoneySettlementService $settlement)
     {

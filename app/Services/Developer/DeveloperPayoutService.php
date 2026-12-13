@@ -8,7 +8,7 @@ use App\Models\DeveloperApiKey;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
-use App\Services\Bitcoin\BitcoinRpcClient;
+use App\Middleware\Contracts\Nodes\BitcoinNode;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,7 +25,7 @@ class DeveloperPayoutService
     private const ESTIMATED_VBYTES = 250;
 
     public function __construct(
-        private readonly BitcoinRpcClient $rpc,
+        private readonly BitcoinNode $rpc,
         private readonly ActivityLogger $activityLogger
     ) {}
 

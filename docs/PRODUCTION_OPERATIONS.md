@@ -19,7 +19,7 @@ Nigeria NGN, Kenya KES and Ghana GHS are roadmap corridors only. No code path in
 3. If external funding is selected, the server creates an on-chain or Lightning payment request. The payout is not dispatched until the exact required funding has been verified and credited.
 4. The user authorizes the exact quote with a fresh Google Authenticator code.
 5. The server reserves and posts the user debit in the ledger transaction before provider dispatch.
-6. A queue job calls the shared `BtcMobileMoneyPayoutDispatchService`.
+6. A queue job calls the Middleware-owned `PayoutExecutionOrchestrator` through `DispatchBtcMobileMoneyPayoutJob`.
 7. The dispatch service claims the payout under a PostgreSQL row lock before calling CamPay. It does not submit a second time once the claim is present.
 8. CamPay's provider reference and response are stored when returned.
 9. A verified CamPay callback or provider status query drives final settlement.

@@ -9,5 +9,7 @@ return [
         'currency_by_country' => is_array($currencyMap) ? $currencyMap : ['CM' => 'XAF'],
         'payout_operators' => ['MTN', 'ORANGE'],
         'default_provider' => env('MIDDLEWARE_DEFAULT_PAYOUT_PROVIDER', 'campay'),
+        // Legacy null-provider payout rows predate provider identity persistence.
+        'legacy_provider_identifier' => env('MIDDLEWARE_LEGACY_PAYOUT_PROVIDER', 'campay'),
     ],
 ];

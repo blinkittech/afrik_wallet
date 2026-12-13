@@ -2,15 +2,18 @@
 
 namespace Tests\Unit\Providers;
 
-use App\Services\Providers\CamPayProvider;
-use App\Services\Providers\FiatPayoutProviderRegistry;
+use App\Middleware\Providers\Adapters\CamPay\CamPayPayoutAdapter;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\PayoutProviderConfiguration;
 use RuntimeException;
 use Tests\TestCase;
 
-class CamPayProviderTest extends TestCase
+class CamPayPayoutAdapterTest extends TestCase
 {
+    use RefreshDatabase;
     protected function setUp(): void
     {
         parent::setUp();
@@ -27,7 +30,7 @@ class CamPayProviderTest extends TestCase
 
     public function test_adapter_exposes_cameroon_capabilities(): void
     {
-        $provider = new CamPayProvider();
+        $provider = app(CamPayPayoutAdapter::class);
 
         $this->assertSame('campay', $provider->identifier());
         $this->assertSame(['CM'], $provider->countries());
@@ -42,7 +45,7 @@ class CamPayProviderTest extends TestCase
             'campay.net/withdraw/' => Http::response(['reference' => 'CP-1', 'status' => 'PENDING']),
         ]);
 
-        $result = app(CamPayProvider::class)->submit([
+        $result = app(CamPayPayoutAdapter::class)->submit([
             'amount' => 1000,
             'currency' => 'XAF',
             'recipient' => '237670000000',
@@ -67,7 +70,7 @@ class CamPayProviderTest extends TestCase
             'campay.net/transaction/CP-2/' => Http::response(['status' => 'SUCCESSFUL']),
         ]);
 
-        $result = app(CamPayProvider::class)->status('CP-2');
+        $result = app(CamPayPayoutAdapter::class)->status('CP-2');
 
         $this->assertSame('SUCCESSFUL', $result['status']);
         Http::assertSent(fn ($request) => $request->url() === 'https://campay.net/token/'
@@ -82,7 +85,7 @@ class CamPayProviderTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('CAMPAY_TOKEN or both CAMPAY_USERNAME and CAMPAY_PASSWORD');
 
-        app(CamPayProvider::class)->status('CP-3');
+        app(CamPayPayoutAdapter::class)->status('CP-3');
     }
 
     public function test_default_provider_feature_gate_requires_global_and_provider_enablement(): void
@@ -93,35 +96,39 @@ class CamPayProviderTest extends TestCase
             'services.campay.enabled' => true,
         ]);
 
-        $this->assertTrue(FiatPayoutProviderRegistry::defaultEnabled());
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => true, 'is_default' => true]);
+        $this->assertTrue(PayoutProviderRegistry::defaultEnabled());
 
-        config(['services.campay.enabled' => false]);
-        $this->assertFalse(FiatPayoutProviderRegistry::defaultEnabled());
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => false]);
+        $this->assertFalse(PayoutProviderRegistry::defaultEnabled());
 
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => true]);
         config([
             'services.campay.enabled' => true,
             'services.fiat_payouts.enabled' => false,
         ]);
-        $this->assertFalse(FiatPayoutProviderRegistry::defaultEnabled());
+        $this->assertFalse(PayoutProviderRegistry::defaultEnabled());
     }
 
     public function test_registry_resolves_enabled_default_provider(): void
     {
-        $registry = new FiatPayoutProviderRegistry();
-        $provider = new CamPayProvider();
+        $registry = new PayoutProviderRegistry();
+        $provider = app(CamPayPayoutAdapter::class);
         $registry->register($provider);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => true, 'is_default' => true]);
 
-        config(['services.fiat_payouts.default_provider' => 'campay']);
+        config(['middleware.market.default_provider' => 'campay']);
 
-        $this->assertSame($provider, $registry->default());
-        $this->assertSame('campay', $registry->available()[0]['identifier']);
+        $this->assertSame($provider, $registry->get('campay'));
+        $this->assertSame('campay', $registry->capabilities()[0]['identifier']);
     }
 
     public function test_registry_rejects_disabled_provider(): void
     {
         config(['services.campay.enabled' => false]);
-        $registry = new FiatPayoutProviderRegistry();
-        $registry->register(new CamPayProvider());
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => false]);
+        $registry = new PayoutProviderRegistry();
+        $registry->register(app(CamPayPayoutAdapter::class));
 
         $this->expectException(RuntimeException::class);
         $registry->get('campay');

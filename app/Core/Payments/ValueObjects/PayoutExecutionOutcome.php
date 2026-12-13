@@ -19,8 +19,8 @@ final readonly class PayoutExecutionOutcome
         if (trim($this->payoutReference) === '') {
             throw new \InvalidArgumentException('A payout reference is required.');
         }
-        if (strtoupper(trim($this->currency)) !== 'XAF') {
-            throw new \InvalidArgumentException('Only normalized XAF payout outcomes are supported.');
+        if (! preg_match('/^[A-Z]{3}$/', strtoupper(trim($this->currency)))) {
+            throw new \InvalidArgumentException('A valid three-letter payout currency is required.');
         }
         if ($this->recipientAmount !== null && $this->recipientAmount < 0) {
             throw new \InvalidArgumentException('Recipient amount cannot be negative.');

@@ -8,6 +8,11 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+/* Operational scheduler heartbeat, used by the admin health endpoint. */
+Schedule::command('afrik:ops-heartbeat')
+    ->everyMinute()
+    ->withoutOverlapping(2);
+
 /*
 |--------------------------------------------------------------------------
 | Bitcoin Deposit Scanning

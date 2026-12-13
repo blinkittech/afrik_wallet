@@ -10,9 +10,9 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
-use App\Services\Providers\FiatPayoutProvider;
-use App\Services\Providers\FiatPayoutProviderRegistry;
-use App\Services\Providers\FiatPayoutWebhookProvider;
+use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -116,7 +116,7 @@ class CamPayWebhookLifecycleTest extends TestCase
 
     private function registerCamPayEvent(array $event): void
     {
-        $provider = Mockery::mock(FiatPayoutProvider::class . ', ' . FiatPayoutWebhookProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class . ', ' . PayoutWebhookHandler::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('verifyWebhook')->andReturn(true);
         $provider->shouldReceive('normalizeWebhook')->andReturn($event);
@@ -124,9 +124,7 @@ class CamPayWebhookLifecycleTest extends TestCase
         $provider->shouldReceive('currencies')->andReturn(['XAF']);
         $provider->shouldReceive('operators')->andReturn(['MTN', 'ORANGE']);
 
-        $registry = new FiatPayoutProviderRegistry();
-        $registry->register($provider);
-        $this->app->instance(FiatPayoutProviderRegistry::class, $registry);
+        app(PayoutProviderRegistry::class)->register($provider);
     }
 
     private function event(BtcMobileMoneyPayout $payout, string $status, string $providerReference): array

@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\UserActivityController;
 use App\Http\Controllers\Api\CustomerKycController;
 use App\Http\Controllers\Api\Admin\CustomerKycController as AdminCustomerKycController;
 use App\Http\Controllers\Api\Admin\PayoutRiskAssessmentController;
+use App\Http\Controllers\Api\Admin\PayoutProviderConfigurationController;
 use App\Http\Controllers\Api\Admin\CountryPayoutCompliancePolicyController;
 use App\Http\Controllers\Api\DeveloperAccountController;
 use App\Http\Controllers\Api\DeveloperComplianceController;
@@ -150,6 +151,11 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     ->name('api.admin.')
     ->group(function (): void {
         Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+
+        Route::get('/payment-providers', [PayoutProviderConfigurationController::class, 'index'])->name('payment-providers.index');
+        Route::get('/system/health', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'show'])->name('system.health');
+        Route::post('/system/diagnostics', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'diagnose'])->name('system.diagnostics');
+        Route::patch('/payment-providers/{providerIdentifier}', [PayoutProviderConfigurationController::class, 'update'])->where('providerIdentifier', '[a-z0-9_-]+')->name('payment-providers.update');
 
         Route::get('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'show'])->where('country', '[A-Za-z]{2}')->name('compliance.country-payout-policy.show');
         Route::put('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'update'])->where('country', '[A-Za-z]{2}')->name('compliance.country-payout-policy.update');

@@ -2,6 +2,8 @@
 
 namespace App\Services\Bitcoin;
 
+use App\Middleware\Contracts\Nodes\BitcoinNode;
+
 use App\Models\BitcoinNotificationEvent;
 use App\Models\BitcoinPayout;
 use App\Models\BitcoinTransaction;
@@ -28,7 +30,7 @@ use Throwable;
 class BtcMobileMoneyExternalFundingService
 {
     public function __construct(
-        private readonly BitcoinRpcClient $bitcoin,
+        private readonly BitcoinNode $bitcoin,
         private readonly TwoFactorService $twoFactor,
         private readonly BitcoinUserBalanceService $userBalance,
         private readonly BtcMobileMoneyPayoutDispatchService $dispatch,

@@ -61,3 +61,11 @@ Use this checklist before a release or any change to financial execution setting
 - [ ] Incident response and operator escalation contacts are current.
 
 A checked box records that a control was reviewed. It does not independently prove that a live provider or financial operation is healthy.
+
+## Operational health diagnostics
+
+- [ ] Confirm the OS scheduler invokes `php artisan schedule:run` every minute.
+- [ ] Confirm `afrik:ops-heartbeat` appears in the scheduler and the admin health endpoint reports a recent heartbeat.
+- [ ] Confirm the queue worker is supervised by systemd or Supervisor. The API health report intentionally does not claim worker liveness.
+- [ ] Use `POST /api/admin/system/diagnostics` only with an administrator token. It performs read-only Bitcoin Core and local LND checks.
+- [ ] Treat CamPay as configured, not connected, until a controlled provider certification or documented read-only provider check is performed.

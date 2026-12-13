@@ -2,6 +2,8 @@
 
 namespace App\Services\Lightning;
 
+use App\Middleware\Contracts\Nodes\LightningNode;
+
 use App\Models\BitcoinPayout;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\LedgerAccount;
@@ -10,7 +12,7 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinUserBalanceService;
-use App\Services\Bitcoin\BitcoinRpcClient;
+use App\Middleware\Contracts\Nodes\BitcoinNode;
 use App\Services\Ledger\LedgerService;
 use App\Services\Security\TwoFactorService;
 use App\Services\Developer\DeveloperWebhookEventDispatcher;
@@ -24,10 +26,10 @@ use Throwable;
 class LightningWalletService
 {
     public function __construct(
-        private readonly LndRestClient $lnd,
+        private readonly LightningNode $lnd,
         private readonly LedgerService $ledger,
         private readonly BitcoinUserBalanceService $userBalance,
-        private readonly BitcoinRpcClient $bitcoinRpc,
+        private readonly BitcoinNode $bitcoinRpc,
         private readonly TwoFactorService $twoFactor,
         private readonly ActivityLogger $activityLogger,
         private readonly ?DeveloperWebhookEventDispatcher $developerWebhooks = null,
@@ -833,15 +835,11 @@ class LightningWalletService
                 'updated_at' => now(),
             ]);
 
-        $processed = $staleInvoiceClaims + LightningPayment::query()
-            ->where('network', $network)
-            ->where('direction', LightningPayment::DIRECTION_OUTGOING)
-            ->where('status', LightningPayment::STATUS_PENDING_2FA)
-            ->where(function ($query) {
-                $query->where('challenge_expires_at', '<=', now())
-                    ->orWhere('expires_at', '<=', now());
-            })
-            ->update(['status' => LightningPayment::STATUS_EXPIRED, 'updated_at' => now()]);
+        // Expiration must use the same user -> payment lock order as TOTP
+        // authorization. A bulk UPDATE here could otherwise wait for an
+        // authorization transaction and then overwrite its newly in-flight
+        // state with EXPIRED after the external LND send has started.
+        $processed = $staleInvoiceClaims + $this->expirePendingOutgoingAuthorizations($network, $limit);
 
         $incoming = LightningPayment::query()->where('network', $network)
             ->where('direction', LightningPayment::DIRECTION_INCOMING)
@@ -883,6 +881,69 @@ class LightningWalletService
         }
 
         return $processed;
+    }
+
+    /**
+     * Expire unapproved outgoing payments without racing TOTP authorization.
+     * The lock order intentionally matches authorizeAndSend(): user first,
+     * then the user's Lightning payment.
+     */
+    private function expirePendingOutgoingAuthorizations(string $network, int $limit): int
+    {
+        $candidates = LightningPayment::query()
+            ->where('network', $network)
+            ->where('direction', LightningPayment::DIRECTION_OUTGOING)
+            ->where('status', LightningPayment::STATUS_PENDING_2FA)
+            ->where(function ($query) {
+                $query->where('challenge_expires_at', '<=', now())
+                    ->orWhere('expires_at', '<=', now());
+            })
+            ->orderBy('id')
+            ->limit(max(1, min($limit, 250)))
+            ->get(['id', 'user_id']);
+
+        $expired = 0;
+
+        foreach ($candidates as $candidate) {
+            $didExpire = DB::transaction(function () use ($candidate, $network): bool {
+                $lockedUser = User::query()
+                    ->whereKey($candidate->user_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $lockedUser) {
+                    return false;
+                }
+
+                $record = LightningPayment::query()
+                    ->where('user_id', $lockedUser->getKey())
+                    ->whereKey($candidate->getKey())
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $record
+                    || $record->network !== $network
+                    || $record->direction !== LightningPayment::DIRECTION_OUTGOING
+                    || $record->status !== LightningPayment::STATUS_PENDING_2FA
+                    || ((! $record->challenge_expires_at || $record->challenge_expires_at->isFuture())
+                        && (! $record->expires_at || $record->expires_at->isFuture()))) {
+                    return false;
+                }
+
+                $record->forceFill([
+                    'status' => LightningPayment::STATUS_EXPIRED,
+                    'failure_reason' => 'The authorization challenge or Lightning invoice expired before authorization.',
+                ])->save();
+
+                return true;
+            }, 3);
+
+            if ($didExpire) {
+                $expired++;
+            }
+        }
+
+        return $expired;
     }
 
     private function applyOutgoingUpdate(LightningPayment $payment, array $result, ?User $user): LightningPayment

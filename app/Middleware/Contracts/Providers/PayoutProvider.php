@@ -16,7 +16,9 @@ interface PayoutProvider
 
     public function operators(): array;
 
+    /** Submit and return the normalized, provider-neutral payout result envelope. */
     public function submit(array $transfer): array;
 
+    /** Query and return the normalized, provider-neutral payout result envelope. */
     public function status(string $providerReference): array;
 }

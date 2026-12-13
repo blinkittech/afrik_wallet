@@ -15,7 +15,8 @@ use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Bitcoin\BtcMobileMoneyTransferService;
 use App\Services\Security\TwoFactorService;
-use App\Services\Lightning\LndRestClient;
+// use App\Services\Lightning\LndRestClient;
+use App\Services\Lightning\LightningNode;
 use App\Services\Lightning\LightningMobileMoneyFundingService;
 use App\Services\Ledger\LedgerService;
 use App\Services\Bitcoin\BtcMobileMoneyExternalFundingService;
@@ -292,7 +293,7 @@ class MobileMoneyWalletSourceTest extends TestCase
         ]);
 
         $paymentHashBytes = str_repeat("\x01", 32);
-        $lnd = Mockery::mock(LndRestClient::class);
+        $lnd = Mockery::mock(LightningNode::class);
         $lnd->shouldReceive('createInvoice')->once()->with(
             100_000,
             'AFRIK BTC-MoMo ' . $payout->reference,

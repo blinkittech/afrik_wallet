@@ -2,11 +2,12 @@
 
 namespace App\Services\Bitcoin;
 
+use App\Middleware\Contracts\Nodes\BitcoinNode;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
-class BitcoinRpcClient
+class BitcoinRpcClient implements BitcoinNode
 {
     /**
      * Execute a Bitcoin Core RPC method.

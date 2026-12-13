@@ -37,10 +37,10 @@ The migrations are ordered so referenced tables and user identities exist before
 
 ## Test database
 
-The supplied `phpunit.xml` forces the test database name to `afrik_test` and the PostgreSQL connection. Create a separate role/database or grant the test role access to a dedicated database:
+The supplied `phpunit.xml` forces the test database name to `afrik_wallet_test` and the PostgreSQL connection. Create a separate role/database or grant the test role access to a dedicated database:
 
 ```sql
-CREATE DATABASE afrik_test OWNER afrik_app;
+CREATE DATABASE afrik_wallet_test OWNER afrik_app;
 ```
 
 Before running tests, verify the effective test connection and ensure it is not production:

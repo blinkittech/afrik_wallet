@@ -1,0 +1,21 @@
+<?php
+
+namespace App\Middleware\Contracts\Nodes;
+
+/** Middleware-owned contract for the configured LND node. */
+interface LightningNode
+{
+    public function getInfo(): array;
+
+    public function createInvoice(int $amountSats, string $memo, int $expirySeconds): array;
+
+    public function lookupInvoice(string $paymentHashHex): array;
+
+    public function cancelInvoice(string $paymentHashHex): array;
+
+    public function decodePaymentRequest(string $paymentRequest): array;
+
+    public function sendPayment(string $paymentRequest, int $feeLimitSats, int $timeoutSeconds = 30): array;
+
+    public function trackPayment(string $paymentHashHex): array;
+}

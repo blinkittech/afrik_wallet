@@ -8,10 +8,11 @@ use App\Models\Wallet;
 use App\Models\User;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinPayoutReservationService;
-use App\Services\Bitcoin\BitcoinRpcClient;
+use App\Middleware\Contracts\Nodes\BitcoinNode;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -45,7 +46,7 @@ class UserBitcoinPayoutController extends Controller
 
     public function store(
         Request $request,
-        BitcoinRpcClient $bitcoin,
+        BitcoinNode $bitcoin,
         ActivityLogger $activity
     ): JsonResponse {
         if (! (bool) config('bitcoin.payouts.enabled', false)) {
@@ -233,19 +234,47 @@ class UserBitcoinPayoutController extends Controller
 
     public function cancel(Request $request, int $payout, ActivityLogger $activity): JsonResponse
     {
-        $record = BitcoinPayout::query()
-            ->where('user_id', $request->user()->getKey())
-            ->whereKey($payout)
-            ->firstOrFail();
+        [$cancelled, $record] = DB::transaction(function () use ($request, $payout, $activity): array {
+            // Match the authorization lock order: user first, then payout. This
+            // serializes cancellation against TOTP authorization for this user.
+            $user = User::query()
+                ->whereKey($request->user()->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if ($record->status !== BitcoinPayout::STATUS_PENDING_2FA) {
-            return response()->json(['success' => false, 'error' => ['code' => 'payout_not_cancellable', 'message' => 'Only a payout awaiting authorization can be cancelled.']], 409);
+            $record = BitcoinPayout::query()
+                ->where('user_id', $user->getKey())
+                ->whereKey($payout)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($record->status !== BitcoinPayout::STATUS_PENDING_2FA) {
+                return [false, $record];
+            }
+
+            $record->forceFill(['status' => BitcoinPayout::STATUS_CANCELLED])->save();
+            $activity->log(
+                'bitcoin.payout_cancelled',
+                $user,
+                'A pending Bitcoin payout was cancelled.',
+                ['payout_reference' => $record->reference],
+                $request
+            );
+
+            return [true, $record->fresh()];
+        }, 3);
+
+        if (! $cancelled) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'payout_not_cancellable',
+                    'message' => 'Only a payout awaiting authorization can be cancelled.',
+                ],
+            ], 409);
         }
 
-        $record->forceFill(['status' => BitcoinPayout::STATUS_CANCELLED])->save();
-        $activity->log('bitcoin.payout_cancelled', $request->user(), 'A pending Bitcoin payout was cancelled.', ['payout_reference' => $record->reference], $request);
-
-        return response()->json(['success' => true, 'data' => $this->present($record->fresh())]);
+        return response()->json(['success' => true, 'data' => $this->present($record)]);
     }
 
     private function btcToSatoshis(string $amount): int

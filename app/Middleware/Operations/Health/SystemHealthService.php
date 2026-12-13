@@ -1,0 +1,223 @@
+<?php
+
+namespace App\Middleware\Operations\Health;
+
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
+use App\Middleware\Contracts\Nodes\BitcoinNode;
+use App\Middleware\Contracts\Nodes\LightningNode;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+/** Read-only operational readiness and integration diagnostics. */
+class SystemHealthService
+{
+    public function __construct(
+        private readonly BitcoinNode $bitcoin,
+        private readonly LightningNode $lnd,
+        private readonly PayoutProviderRegistry $providers,
+    ) {
+    }
+
+    public function report(bool $probeExternal = false): array
+    {
+        $checks = [
+            'database' => $this->databaseCheck(),
+            'scheduler' => $this->schedulerCheck(),
+            'queue' => $this->queueCheck(),
+            'bitcoin' => $this->bitcoinCheck($probeExternal),
+            'lightning' => $this->lightningCheck($probeExternal),
+            'mobile_money' => $this->mobileMoneyCheck(),
+        ];
+
+        $blocking = collect($checks)->contains(fn (array $check): bool => ($check['status'] ?? null) === 'unhealthy');
+        $degraded = collect($checks)->contains(fn (array $check): bool => in_array($check['status'] ?? null, ['degraded', 'not_configured', 'not_checked'], true));
+
+        return [
+            'status' => $blocking ? 'unhealthy' : ($degraded ? 'degraded' : 'healthy'),
+            'generated_at' => now()->toISOString(),
+            'checks' => $checks,
+            'safety' => [
+                'diagnostics_are_read_only' => true,
+                'no_provider_payouts_submitted' => true,
+                'no_wallet_transactions_created' => true,
+            ],
+        ];
+    }
+
+    private function databaseCheck(): array
+    {
+        try {
+            DB::select('select 1 as health_check');
+            return ['status' => 'healthy', 'message' => 'Database connection succeeded.'];
+        } catch (Throwable) {
+            return ['status' => 'unhealthy', 'message' => 'Database connection failed.'];
+        }
+    }
+
+    private function schedulerCheck(): array
+    {
+        $heartbeat = Cache::get('afrik:ops:last-scheduler-heartbeat');
+        if (! $heartbeat) {
+            return ['status' => 'degraded', 'message' => 'No scheduler heartbeat has been recorded yet.'];
+        }
+
+        try {
+            $at = CarbonImmutable::parse($heartbeat);
+            $age = max(0, $at->diffInSeconds(now()));
+            return [
+                'status' => $age <= 180 ? 'healthy' : 'degraded',
+                'message' => $age <= 180 ? 'Scheduler heartbeat is recent.' : 'Scheduler heartbeat is stale.',
+                'last_seen_at' => $at->toISOString(),
+                'age_seconds' => $age,
+            ];
+        } catch (Throwable) {
+            return ['status' => 'degraded', 'message' => 'Scheduler heartbeat is invalid.'];
+        }
+    }
+
+    private function queueCheck(): array
+    {
+        $connection = (string) config('queue.default', 'database');
+        $driver = (string) config("queue.connections.{$connection}.driver", 'unknown');
+        $configured = $driver !== 'unknown' && $driver !== '';
+
+        return [
+            'status' => $configured ? 'degraded' : 'unhealthy',
+            'message' => $configured
+                ? 'Queue connection is configured. Worker liveness must be verified by the process supervisor.'
+                : 'Queue connection is not configured.',
+            'connection' => $connection,
+            'driver' => $driver,
+            'worker_liveness_verified' => false,
+        ];
+    }
+
+    private function bitcoinCheck(bool $probe): array
+    {
+        $enabled = (bool) config('bitcoin.enabled', false);
+        $configured = trim((string) config('bitcoin.username', '')) !== ''
+            && trim((string) config('bitcoin.password', '')) !== ''
+            && trim((string) config('bitcoin.url', '')) !== '';
+
+        if (! $enabled) {
+            return ['status' => 'not_configured', 'message' => 'Bitcoin RPC integration is disabled.', 'enabled' => false];
+        }
+        if (! $configured) {
+            return ['status' => 'unhealthy', 'message' => 'Bitcoin RPC credentials or endpoint are missing.', 'enabled' => true];
+        }
+        if (! $probe) {
+            return ['status' => 'not_checked', 'message' => 'Configuration is present. Run read-only diagnostics to verify RPC connectivity.', 'enabled' => true];
+        }
+
+        try {
+            $info = $this->bitcoin->getBlockchainInfo();
+            $actual = strtolower((string) ($info['chain'] ?? ''));
+            $expected = strtolower((string) config('bitcoin.network', ''));
+            $networkMatches = $actual !== '' && $actual === $expected;
+            if (! $networkMatches) {
+                return ['status' => 'unhealthy', 'message' => 'Bitcoin RPC responded, but the configured network does not match.', 'enabled' => true, 'network_matches' => false];
+            }
+
+            return [
+                'status' => empty($info['initialblockdownload']) ? 'healthy' : 'degraded',
+                'message' => empty($info['initialblockdownload']) ? 'Bitcoin Core RPC is reachable and network matches.' : 'Bitcoin Core is still synchronizing.',
+                'enabled' => true,
+                'network' => $actual,
+                'block_height' => isset($info['blocks']) ? (int) $info['blocks'] : null,
+                'initial_block_download' => (bool) ($info['initialblockdownload'] ?? false),
+            ];
+        } catch (Throwable) {
+            return ['status' => 'unhealthy', 'message' => 'Bitcoin Core RPC diagnostic failed. Check the local service and credentials.', 'enabled' => true];
+        }
+    }
+
+    private function lightningCheck(bool $probe): array
+    {
+        $enabled = (bool) config('bitcoin.lightning.enabled', false);
+        if (! $enabled) {
+            return ['status' => 'not_configured', 'message' => 'Lightning integration is disabled.', 'enabled' => false];
+        }
+
+        $host = (string) config('bitcoin.lightning.rest_host', '127.0.0.1');
+        $macaroon = (string) config('bitcoin.lightning.macaroon_path', '');
+        $tls = (string) config('bitcoin.lightning.tls_cert_path', '');
+        $localHost = in_array($host, ['127.0.0.1', '::1', 'localhost'], true);
+        $filesReadable = $macaroon !== '' && is_readable($macaroon) && $tls !== '' && is_readable($tls);
+
+        if (! $localHost || ! $filesReadable) {
+            return ['status' => 'unhealthy', 'message' => 'LND must use a loopback REST host with readable TLS and macaroon files.', 'enabled' => true, 'loopback_only' => $localHost, 'credentials_readable' => $filesReadable];
+        }
+        if (! $probe) {
+            return ['status' => 'not_checked', 'message' => 'LND configuration is present. Run read-only diagnostics to verify connectivity.', 'enabled' => true];
+        }
+
+        try {
+            $info = $this->lnd->getInfo();
+            $chains = is_array($info['chains'] ?? null) ? $info['chains'] : [];
+            $network = null;
+            foreach ($chains as $chain) {
+                if (is_array($chain) && strtolower((string) ($chain['chain'] ?? '')) === 'bitcoin') {
+                    $network = strtolower((string) ($chain['network'] ?? ''));
+                    break;
+                }
+            }
+            $expected = strtolower((string) config('bitcoin.lightning.network', ''));
+            if ($network === null || $network !== $expected) {
+                return ['status' => 'unhealthy', 'message' => 'LND responded, but the configured Bitcoin network does not match.', 'enabled' => true, 'network_matches' => false];
+            }
+
+            $synced = (bool) ($info['synced_to_chain'] ?? false);
+            return [
+                'status' => $synced ? 'healthy' : 'degraded',
+                'message' => $synced ? 'LND is reachable and synchronized to chain.' : 'LND is reachable but not synchronized to chain.',
+                'enabled' => true,
+                'network' => $network,
+                'synced_to_chain' => $synced,
+                'block_height' => isset($info['block_height']) ? (int) $info['block_height'] : null,
+            ];
+        } catch (Throwable) {
+            return ['status' => 'unhealthy', 'message' => 'LND read-only diagnostic failed. Check the local service and credentials.', 'enabled' => true];
+        }
+    }
+
+    private function mobileMoneyCheck(): array
+    {
+        $providers = $this->providers->diagnostics();
+        if ($providers === []) {
+            return [
+                'status' => 'not_configured',
+                'message' => 'No payout provider adapters are registered.',
+                'providers' => [],
+                'provider_reachability_verified' => false,
+            ];
+        }
+
+        $enabled = array_values(array_filter($providers, static fn (array $provider): bool => (bool) ($provider['enabled'] ?? false)));
+        $misconfigured = array_values(array_filter($enabled, static fn (array $provider): bool =>
+            ! (bool) ($provider['credentials_configured'] ?? false)
+            || ! (bool) ($provider['webhook_verification_configured'] ?? false)
+        ));
+
+        if ($enabled === []) {
+            $status = 'not_configured';
+            $message = 'Registered payout providers are currently disabled.';
+        } elseif ($misconfigured !== []) {
+            $status = 'unhealthy';
+            $message = 'One or more enabled payout providers are missing required credentials or webhook verification configuration.';
+        } else {
+            $status = 'degraded';
+            $message = 'Enabled payout provider configuration is present. Provider network reachability has not been verified.';
+        }
+
+        return [
+            'status' => $status,
+            'message' => $message,
+            'providers' => $providers,
+            'registered_provider_count' => count($providers),
+            'enabled_provider_count' => count($enabled),
+            'provider_reachability_verified' => false,
+        ];
+    }
+}

@@ -2,12 +2,13 @@
 
 namespace App\Services\Lightning;
 
+use App\Middleware\Contracts\Nodes\LightningNode;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /** Authenticated, TLS-verified client for AFRIK's local LND REST gateway. */
-class LndRestClient
+class LndRestClient implements LightningNode
 {
     private function request(): PendingRequest
     {

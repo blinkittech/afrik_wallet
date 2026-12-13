@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Providers;
 
-use App\Services\Providers\CamPayProvider;
+use App\Middleware\Providers\Adapters\CamPay\CamPayApiClient;
 use Tests\TestCase;
 
 class CamPayWebhookVerificationTest extends TestCase
@@ -15,7 +15,7 @@ class CamPayWebhookVerificationTest extends TestCase
         $payload = $this->encode(['iat' => time(), 'exp' => time() + 300]);
         $signature = rtrim(strtr(base64_encode(hash_hmac('sha256', $header.'.'.$payload, $secret, true)), '+/', '-_'), '=');
 
-        $this->assertTrue((new CamPayProvider())->verifyWebhook([
+        $this->assertTrue((app(CamPayApiClient::class))->verifyWebhook([
             'signature' => $header.'.'.$payload.'.'.$signature,
         ]));
     }
@@ -23,7 +23,7 @@ class CamPayWebhookVerificationTest extends TestCase
     public function test_invalid_signature_is_rejected(): void
     {
         config(['services.campay.webhook_key' => 'test-webhook-secret']);
-        $this->assertFalse((new CamPayProvider())->verifyWebhook(['signature' => 'a.b.c']));
+        $this->assertFalse((app(CamPayApiClient::class))->verifyWebhook(['signature' => 'a.b.c']));
     }
 
     public function test_expired_webhook_is_rejected(): void
@@ -34,7 +34,7 @@ class CamPayWebhookVerificationTest extends TestCase
         $payload = $this->encode(['exp' => time() - 10]);
         $signature = rtrim(strtr(base64_encode(hash_hmac('sha256', $header.'.'.$payload, $secret, true)), '+/', '-_'), '=');
 
-        $this->assertFalse((new CamPayProvider())->verifyWebhook([
+        $this->assertFalse((app(CamPayApiClient::class))->verifyWebhook([
             'signature' => $header.'.'.$payload.'.'.$signature,
         ]));
     }

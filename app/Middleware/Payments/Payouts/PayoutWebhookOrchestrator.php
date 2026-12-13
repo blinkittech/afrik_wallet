@@ -5,7 +5,7 @@ namespace App\Middleware\Payments\Payouts;
 use App\Models\BtcMobileMoneyPayout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use App\Middleware\Contracts\Payments\PayoutSettlement;
+use App\Core\Contracts\Payments\PayoutSettlementGateway;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +18,7 @@ class PayoutWebhookOrchestrator
 {
     public function __construct(
         private readonly PayoutProviderRegistry $providers,
-        private readonly PayoutSettlement $settlement,
+        private readonly PayoutSettlementGateway $settlement,
     ) {}
 
     public function handle(Request $request, string $providerIdentifier): JsonResponse {
@@ -88,8 +88,9 @@ class PayoutWebhookOrchestrator
         // accepted only for historical payouts created before this migration,
         // when CamPay was the sole registered provider.
         $storedProvider = strtolower(trim((string) $payout->provider));
-        if ($storedProvider === '' && $providerIdentifier === 'campay') {
-            $storedProvider = 'campay';
+        $legacyProvider = strtolower(trim((string) config('middleware.market.legacy_provider_identifier', '')));
+        if ($storedProvider === '' && $legacyProvider !== '' && hash_equals($legacyProvider, $providerIdentifier)) {
+            $storedProvider = $legacyProvider;
         }
         if ($storedProvider === '' || ! hash_equals($storedProvider, $providerIdentifier)) {
             Log::critical('Fiat payout webhook provider does not match the payout provider.', [
@@ -100,7 +101,9 @@ class PayoutWebhookOrchestrator
             return response()->json(['ok' => false, 'message' => 'Provider does not match this transfer.'], 409);
         }
 
-        if ($currency !== 'XAF' || $operator !== strtoupper((string) $payout->operator)) {
+        $marketCurrencies = (array) config('middleware.market.currency_by_country', []);
+        $expectedCurrency = strtoupper(trim((string) ($marketCurrencies[strtoupper((string) $payout->country_code)] ?? '')));
+        if ($expectedCurrency === '' || $currency !== $expectedCurrency || $operator !== strtoupper((string) $payout->operator)) {
             Log::critical('Fiat payout webhook details do not match the authorized transfer.', [
                 'provider' => $providerIdentifier,
                 'transfer_reference' => $payout->reference,

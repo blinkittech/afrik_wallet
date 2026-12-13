@@ -181,6 +181,30 @@ class DeveloperAccountController extends Controller
             return response()->json(['success' => false, 'error' => ['code' => 'api_key_not_usable', 'message' => 'Only active API keys can be rotated.']], 409);
         }
 
+        $account = DeveloperAccount::query()
+            ->where('user_id', $user->getKey())
+            ->first();
+
+        if (! $account || ! $account->isActive()) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'developer_access_inactive',
+                    'message' => 'An active Developer Mode account is required to rotate API credentials.',
+                ],
+            ], 403);
+        }
+
+        if ($key->network === 'main' && ! $account->canUseLiveApi()) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'live_access_not_approved',
+                    'message' => 'Live API credentials cannot be rotated without current compliance approval.',
+                ],
+            ], 403);
+        }
+
         $environment = $key->network === 'main' ? 'live' : 'test';
         $identifier = bin2hex(random_bytes(8));
         $publishableKey = sprintf('afrik_%s_pk_%s', $environment, $identifier);
