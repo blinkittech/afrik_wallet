@@ -145,7 +145,11 @@ All wallet, Bitcoin, Lightning, and Mobile Money endpoints require:
 | `GET` | `/api/wallet` | Wallet and current receiving address |
 | `GET` | `/api/wallet/balance` | Posted, reserved, and available BTC balance |
 | `POST` | `/api/wallet/address` | Get or create receiving address through Bitcoin Core |
+| `GET` | `/api/bitcoin/deposits` | List the authenticated customer's Layer 1 deposits |
+| `GET` | `/api/bitcoin/deposits/{id}` | Retrieve one Layer 1 deposit |
 | `GET` | `/api/transactions` | Combined on-chain, Lightning, and Mobile Money history |
+
+Deposit listing accepts `status`, `txid`, and `per_page` (1 to 100). Deposit detail and listing are restricted to the authenticated customer and the configured Bitcoin network. Responses omit internal metadata and wallet secrets. A credited deposit may later enter `reorg_review`; this does not automatically reverse the ledger credit.
 
 Transaction history accepts `per_page`, `type`, `status`, and `search` query parameters. Supported types include `deposit`, `withdrawal`, `mobile_money`, `lightning_receive`, and `lightning_send`.
 

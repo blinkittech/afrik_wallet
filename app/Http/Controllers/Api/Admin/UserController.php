@@ -19,7 +19,7 @@ class UserController extends Controller
             'admin' => ['nullable', 'in:yes,no'],
         ]);
 
-        $query = User::query()->with('profile')->withCount(['wallets', 'bitcoinTransactions', 'bitcoinPayouts'])->latest('created_at');
+        $query = User::query()->with(['profile', 'adminRoles:id,slug,name'])->withCount(['wallets', 'bitcoinTransactions', 'bitcoinPayouts'])->latest('created_at');
         if (! empty($filters['q'])) {
             $term = trim($filters['q']);
             $query->where(function ($builder) use ($term): void {
@@ -60,6 +60,7 @@ class UserController extends Controller
             'bitcoinTransactions' => fn ($query) => $query->latest('id')->limit(10),
             'bitcoinPayouts' => fn ($query) => $query->latest('id')->limit(10),
             'developerAccount',
+            'adminRoles:id,slug,name',
         ])->whereKey($user)->firstOrFail();
 
         $data = $this->present($record);
@@ -84,6 +85,20 @@ class UserController extends Controller
         return response()->json(['success' => true, 'data' => $data]);
     }
 
+    private function adminRoleSlugs(User $user): array
+    {
+        if (! $user->isAdmin()) {
+            return [];
+        }
+
+        if ($user->relationLoaded('adminRoles')) {
+            $slugs = $user->adminRoles->pluck('slug')->values()->all();
+            return $slugs !== [] ? $slugs : ['administrator'];
+        }
+
+        return $user->adminRoles()->pluck('slug')->all() ?: ['administrator'];
+    }
+
     private function present(User $user): array
     {
         return [
@@ -102,6 +117,7 @@ class UserController extends Controller
             'profile_completed' => $user->hasCompletedProfile(),
             'two_factor_enabled' => $user->hasTwoFactorEnabled(),
             'is_admin' => $user->isAdmin(),
+            'admin_roles' => $this->adminRoleSlugs($user),
             'wallets_count' => $user->wallets_count,
             'bitcoin_transactions_count' => $user->bitcoin_transactions_count,
             'bitcoin_payouts_count' => $user->bitcoin_payouts_count,

@@ -458,6 +458,72 @@ class BitcoinLayerOneDepositFlowTest extends TestCase
         $this->assertSame(0, $deposit->confirmations);
     }
 
+    public function test_multiple_outputs_from_one_transaction_are_recorded_and_credited_independently(): void
+    {
+        $user = $this->readyUser();
+        [, $address] = $this->walletWithAddress($user);
+        $txid = str_repeat('a', 64);
+        $entries = [
+            [
+                'category' => 'receive',
+                'txid' => $txid,
+                'vout' => 0,
+                'address' => $address->address,
+                'amount' => 0.0001,
+                'confirmations' => 1,
+            ],
+            [
+                'category' => 'receive',
+                'txid' => $txid,
+                'vout' => 1,
+                'address' => $address->address,
+                'amount' => 0.0002,
+                'confirmations' => 1,
+            ],
+        ];
+
+        $node = Mockery::mock(BitcoinNode::class);
+        $node->shouldReceive('getBlockchainInfo')->once()->andReturn([
+            'chain' => 'testnet4',
+            'blocks' => 150,
+        ]);
+        $node->shouldReceive('call')->once()
+            ->withArgs(fn ($method, $params = [], $useWallet = false) => $method === 'listsinceblock')
+            ->andReturn([
+                'transactions' => $entries,
+                'removed' => [],
+                'lastblock' => str_repeat('b', 64),
+            ]);
+
+        $creditCalls = 0;
+        $this->bindScannerDependencies($node, function (BitcoinTransaction $deposit) use (&$creditCalls): bool {
+            $creditCalls++;
+            $deposit->update([
+                'status' => 'credited',
+                'credited_at' => now(),
+            ]);
+            return true;
+        });
+
+        $result = app(BitcoinTransactionService::class)->scanDeposits();
+
+        $this->assertSame(2, $result['credited']);
+        $this->assertSame(2, $creditCalls);
+        $this->assertDatabaseCount('bitcoin_transactions', 2);
+        $this->assertDatabaseHas('bitcoin_transactions', [
+            'network' => 'testnet4',
+            'txid' => $txid,
+            'vout' => 0,
+            'amount_sats' => 10000,
+        ]);
+        $this->assertDatabaseHas('bitcoin_transactions', [
+            'network' => 'testnet4',
+            'txid' => $txid,
+            'vout' => 1,
+            'amount_sats' => 20000,
+        ]);
+    }
+
     public function test_rpc_failure_keeps_generation_attempt_pending_and_records_error(): void
     {
         $user = $this->readyUser();

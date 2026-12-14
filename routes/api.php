@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\UserAuthController;
 use App\Http\Controllers\Api\UserWalletController;
+use App\Http\Controllers\Api\UserBitcoinDepositController;
 use App\Http\Controllers\Api\UserBitcoinPayoutController;
 use App\Http\Controllers\Api\UserLightningController;
 use App\Http\Controllers\Api\UserMobileMoneyController;
@@ -82,6 +83,8 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     Route::get('/wallet/balance', [UserWalletController::class, 'balance']);
     Route::post('/wallet/address', [UserWalletController::class, 'address']);
     Route::get('/transactions', [UserWalletController::class, 'transactions']);
+    Route::get('/bitcoin/deposits', [UserBitcoinDepositController::class, 'index']);
+    Route::get('/bitcoin/deposits/{deposit}', [UserBitcoinDepositController::class, 'show'])->whereNumber('deposit');
 
     // Bitcoin withdrawals use a prepare, TOTP authorize, and scheduled execute lifecycle.
     Route::get('/bitcoin/payouts', [UserBitcoinPayoutController::class, 'index']);
@@ -146,60 +149,88 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
 | Administrator access is an additional capability on the existing User
 | identity. It does not replace user authentication or Developer API keys.
 */
+
 Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::class, EnsureAdminUser::class, 'throttle:120,1'])
     ->prefix('admin')
     ->name('api.admin.')
     ->group(function (): void {
-        Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+        Route::get('/me/permissions', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'mine'])->name('me.permissions');
+        Route::get('/permissions', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'permissions'])->middleware('admin.permission:roles.read')->name('permissions.index');
+        Route::get('/roles', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'index'])->middleware('admin.permission:roles.read')->name('roles.index');
+        Route::get('/roles/{role}', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'show'])->middleware('admin.permission:roles.read')->name('roles.show');
+        Route::post('/roles', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'store'])->middleware('admin.permission:roles.manage')->name('roles.store');
+        Route::patch('/roles/{role}', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'update'])->middleware('admin.permission:roles.manage')->name('roles.update');
+        Route::delete('/roles/{role}', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'destroy'])->middleware('admin.permission:roles.manage')->name('roles.destroy');
+        Route::get('/users/{user}/roles', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'userRoles'])->whereUuid('user')->middleware('admin.permission:roles.read')->name('users.roles.show');
+        Route::put('/users/{user}/roles', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'syncUserRoles'])->whereUuid('user')->middleware('admin.permission:roles.manage')->name('users.roles.sync');
 
-        Route::get('/payout-transactions', [\App\Http\Controllers\Api\Admin\PayoutTransactionController::class, 'index'])->name('payout-transactions.index');
-        Route::get('/payout-transactions/{payout}', [\App\Http\Controllers\Api\Admin\PayoutTransactionController::class, 'show'])->whereNumber('payout')->name('payout-transactions.show');
-        Route::post('/payout-transactions/{payout}/provider-reference', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'linkProviderReference'])->whereNumber('payout')->middleware('throttle:10,1')->name('payout-transactions.provider-reference');
-        Route::post('/payout-transactions/{payout}/release-unknown-reservation', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'releaseUnknownReservation'])->whereNumber('payout')->middleware('throttle:5,1')->name('payout-transactions.release-unknown-reservation');
-        Route::post('/payout-transactions/{payout}/reconcile', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'reconcile'])->whereNumber('payout')->middleware('throttle:10,1')->name('payout-transactions.reconcile');
+        Route::middleware('admin.permission:users.read')->group(function (): void {
+            Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+            Route::get('/users/{user}', [AdminUserController::class, 'show'])->whereUuid('user')->name('users.show');
+        });
 
-        Route::get('/payment-providers', [PayoutProviderConfigurationController::class, 'index'])->name('payment-providers.index');
-        Route::get('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'index'])->name('settings.index');
-        Route::patch('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'update'])->middleware('throttle:10,1')->name('settings.update');
-        Route::get('/system/health', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'show'])->name('system.health');
-        Route::post('/system/diagnostics', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'diagnose'])->name('system.diagnostics');
-        Route::patch('/payment-providers/{providerIdentifier}', [PayoutProviderConfigurationController::class, 'update'])->where('providerIdentifier', '[a-z0-9_-]+')->name('payment-providers.update');
+        Route::middleware('admin.permission:payouts.read')->group(function (): void {
+            Route::get('/payout-transactions', [\App\Http\Controllers\Api\Admin\PayoutTransactionController::class, 'index'])->name('payout-transactions.index');
+            Route::get('/payout-transactions/{payout}', [\App\Http\Controllers\Api\Admin\PayoutTransactionController::class, 'show'])->whereNumber('payout')->name('payout-transactions.show');
+        });
+        Route::middleware('admin.permission:payouts.operate')->group(function (): void {
+            Route::post('/payout-transactions/{payout}/provider-reference', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'linkProviderReference'])->whereNumber('payout')->middleware('throttle:10,1')->name('payout-transactions.provider-reference');
+            Route::post('/payout-transactions/{payout}/release-unknown-reservation', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'releaseUnknownReservation'])->whereNumber('payout')->middleware('throttle:5,1')->name('payout-transactions.release-unknown-reservation');
+            Route::post('/payout-transactions/{payout}/reconcile', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'reconcile'])->whereNumber('payout')->middleware('throttle:10,1')->name('payout-transactions.reconcile');
+        });
 
-        Route::get('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'show'])->where('country', '[A-Za-z]{2}')->name('compliance.country-payout-policy.show');
-        Route::put('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'update'])->where('country', '[A-Za-z]{2}')->name('compliance.country-payout-policy.update');
+        Route::get('/payment-providers', [PayoutProviderConfigurationController::class, 'index'])->middleware('admin.permission:providers.read')->name('payment-providers.index');
+        Route::patch('/payment-providers/{providerIdentifier}', [PayoutProviderConfigurationController::class, 'update'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.manage')->name('payment-providers.update');
 
-        Route::get('/compliance/payout-risk-assessments', [PayoutRiskAssessmentController::class, 'index'])->name('compliance.payout-risk.index');
-        Route::get('/compliance/payout-risk-assessments/{assessment}', [PayoutRiskAssessmentController::class, 'show'])->whereNumber('assessment')->name('compliance.payout-risk.show');
-        Route::post('/compliance/payout-risk-assessments/{assessment}/decision', [PayoutRiskAssessmentController::class, 'decide'])->whereNumber('assessment')->name('compliance.payout-risk.decide');
+        Route::get('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'index'])->middleware('admin.permission:settings.read')->name('settings.index');
+        Route::patch('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'update'])->middleware(['admin.permission:settings.manage', 'throttle:10,1'])->name('settings.update');
 
-        Route::get('/kyc/applications', [AdminCustomerKycController::class, 'index'])->name('kyc.index');
-        Route::get('/kyc/applications/{profile}', [AdminCustomerKycController::class, 'show'])->whereNumber('profile')->name('kyc.show');
-        Route::post('/kyc/applications/{profile}/start-review', [AdminCustomerKycController::class, 'startReview'])->whereNumber('profile')->name('kyc.start-review');
-        Route::post('/kyc/applications/{profile}/request-information', [AdminCustomerKycController::class, 'requestInformation'])->whereNumber('profile')->name('kyc.request-information');
-        Route::post('/kyc/applications/{profile}/approve', [AdminCustomerKycController::class, 'approve'])->whereNumber('profile')->name('kyc.approve');
-        Route::post('/kyc/applications/{profile}/reject', [AdminCustomerKycController::class, 'reject'])->whereNumber('profile')->name('kyc.reject');
-        Route::post('/kyc/applications/{profile}/suspend', [AdminCustomerKycController::class, 'suspend'])->whereNumber('profile')->name('kyc.suspend');
-        Route::post('/kyc/applications/{profile}/reinstate', [AdminCustomerKycController::class, 'reinstate'])->whereNumber('profile')->name('kyc.reinstate');
-        Route::post('/kyc/applications/{profile}/revoke', [AdminCustomerKycController::class, 'revoke'])->whereNumber('profile')->name('kyc.revoke');
-        Route::post('/kyc/applications/{profile}/documents/{document}/review', [AdminCustomerKycController::class, 'reviewDocument'])->whereNumber('profile')->whereNumber('document')->name('kyc.documents.review');
-        Route::get('/kyc/applications/{profile}/documents/{document}/download', [AdminCustomerKycController::class, 'downloadDocument'])->whereNumber('profile')->whereNumber('document')->name('kyc.documents.download');
-        Route::get('/users/{user}', [AdminUserController::class, 'show'])->whereUuid('user')->name('users.show');
-        Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])->name('activity-logs.index');
-        Route::get('/activity-logs/{activityLog}', [AdminActivityLogController::class, 'show'])->whereNumber('activityLog')->name('activity-logs.show');
+        Route::get('/system/health', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'show'])->middleware('admin.permission:system.health.read')->name('system.health');
+        Route::post('/system/diagnostics', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'diagnose'])->middleware(['admin.permission:system.diagnostics.run', 'throttle:5,1'])->name('system.diagnostics');
 
-        Route::get('/developer/compliance/applications', [AdminDeveloperComplianceController::class, 'index'])->name('developer.compliance.index');
-        Route::get('/developer/compliance/applications/{application}', [AdminDeveloperComplianceController::class, 'show'])->whereNumber('application')->name('developer.compliance.show');
-        Route::post('/developer/compliance/applications/{application}/start-review', [AdminDeveloperComplianceController::class, 'startReview'])->whereNumber('application')->name('developer.compliance.start-review');
-        Route::post('/developer/compliance/applications/{application}/request-information', [AdminDeveloperComplianceController::class, 'requestInformation'])->whereNumber('application')->name('developer.compliance.request-information');
-        Route::post('/developer/compliance/applications/{application}/approve', [AdminDeveloperComplianceController::class, 'approve'])->whereNumber('application')->name('developer.compliance.approve');
-        Route::post('/developer/compliance/applications/{application}/reject', [AdminDeveloperComplianceController::class, 'reject'])->whereNumber('application')->name('developer.compliance.reject');
-        Route::post('/developer/compliance/applications/{application}/documents/{document}/review', [AdminDeveloperComplianceController::class, 'reviewDocument'])->whereNumber('application')->whereNumber('document')->name('developer.compliance.documents.review');
-        Route::get('/developer/compliance/applications/{application}/documents/{document}/download', [AdminDeveloperComplianceController::class, 'downloadDocument'])->whereNumber('application')->whereNumber('document')->name('developer.compliance.documents.download');
+        Route::get('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'show'])->where('country', '[A-Za-z]{2}')->middleware('admin.permission:payout_policy.read')->name('compliance.country-payout-policy.show');
+        Route::put('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'update'])->where('country', '[A-Za-z]{2}')->middleware('admin.permission:payout_policy.manage')->name('compliance.country-payout-policy.update');
 
-        Route::get('/ip-blocks', [AdminIpBlockController::class, 'index'])->name('ip-blocks.index');
-        Route::post('/ip-blocks', [AdminIpBlockController::class, 'store'])->name('ip-blocks.store');
-        Route::post('/ip-blocks/{ipBlock}/toggle', [AdminIpBlockController::class, 'toggle'])->whereNumber('ipBlock')->name('ip-blocks.toggle');
-        Route::delete('/ip-blocks/{ipBlock}', [AdminIpBlockController::class, 'destroy'])->whereNumber('ipBlock')->name('ip-blocks.destroy');
+        Route::get('/compliance/payout-risk-assessments', [PayoutRiskAssessmentController::class, 'index'])->middleware('admin.permission:payout_risk.read')->name('compliance.payout-risk.index');
+        Route::get('/compliance/payout-risk-assessments/{assessment}', [PayoutRiskAssessmentController::class, 'show'])->whereNumber('assessment')->middleware('admin.permission:payout_risk.read')->name('compliance.payout-risk.show');
+        Route::post('/compliance/payout-risk-assessments/{assessment}/decision', [PayoutRiskAssessmentController::class, 'decide'])->whereNumber('assessment')->middleware('admin.permission:payout_risk.review')->name('compliance.payout-risk.decide');
+
+        Route::middleware('admin.permission:kyc.read')->group(function (): void {
+            Route::get('/kyc/applications', [AdminCustomerKycController::class, 'index'])->name('kyc.index');
+            Route::get('/kyc/applications/{profile}', [AdminCustomerKycController::class, 'show'])->whereNumber('profile')->name('kyc.show');
+            Route::get('/kyc/applications/{profile}/documents/{document}/download', [AdminCustomerKycController::class, 'downloadDocument'])->whereNumber('profile')->whereNumber('document')->name('kyc.documents.download');
+        });
+        Route::middleware('admin.permission:kyc.review')->group(function (): void {
+            Route::post('/kyc/applications/{profile}/start-review', [AdminCustomerKycController::class, 'startReview'])->whereNumber('profile')->name('kyc.start-review');
+            Route::post('/kyc/applications/{profile}/request-information', [AdminCustomerKycController::class, 'requestInformation'])->whereNumber('profile')->name('kyc.request-information');
+            Route::post('/kyc/applications/{profile}/approve', [AdminCustomerKycController::class, 'approve'])->whereNumber('profile')->name('kyc.approve');
+            Route::post('/kyc/applications/{profile}/reject', [AdminCustomerKycController::class, 'reject'])->whereNumber('profile')->name('kyc.reject');
+            Route::post('/kyc/applications/{profile}/suspend', [AdminCustomerKycController::class, 'suspend'])->whereNumber('profile')->name('kyc.suspend');
+            Route::post('/kyc/applications/{profile}/reinstate', [AdminCustomerKycController::class, 'reinstate'])->whereNumber('profile')->name('kyc.reinstate');
+            Route::post('/kyc/applications/{profile}/revoke', [AdminCustomerKycController::class, 'revoke'])->whereNumber('profile')->name('kyc.revoke');
+            Route::post('/kyc/applications/{profile}/documents/{document}/review', [AdminCustomerKycController::class, 'reviewDocument'])->whereNumber('profile')->whereNumber('document')->name('kyc.documents.review');
+        });
+
+        Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])->middleware('admin.permission:activity_logs.read')->name('activity-logs.index');
+        Route::get('/activity-logs/{activityLog}', [AdminActivityLogController::class, 'show'])->whereNumber('activityLog')->middleware('admin.permission:activity_logs.read')->name('activity-logs.show');
+
+        Route::middleware('admin.permission:developer_compliance.read')->group(function (): void {
+            Route::get('/developer/compliance/applications', [AdminDeveloperComplianceController::class, 'index'])->name('developer.compliance.index');
+            Route::get('/developer/compliance/applications/{application}', [AdminDeveloperComplianceController::class, 'show'])->whereNumber('application')->name('developer.compliance.show');
+            Route::get('/developer/compliance/applications/{application}/documents/{document}/download', [AdminDeveloperComplianceController::class, 'downloadDocument'])->whereNumber('application')->whereNumber('document')->name('developer.compliance.documents.download');
+        });
+        Route::middleware('admin.permission:developer_compliance.review')->group(function (): void {
+            Route::post('/developer/compliance/applications/{application}/start-review', [AdminDeveloperComplianceController::class, 'startReview'])->whereNumber('application')->name('developer.compliance.start-review');
+            Route::post('/developer/compliance/applications/{application}/request-information', [AdminDeveloperComplianceController::class, 'requestInformation'])->whereNumber('application')->name('developer.compliance.request-information');
+            Route::post('/developer/compliance/applications/{application}/approve', [AdminDeveloperComplianceController::class, 'approve'])->whereNumber('application')->name('developer.compliance.approve');
+            Route::post('/developer/compliance/applications/{application}/reject', [AdminDeveloperComplianceController::class, 'reject'])->whereNumber('application')->name('developer.compliance.reject');
+            Route::post('/developer/compliance/applications/{application}/documents/{document}/review', [AdminDeveloperComplianceController::class, 'reviewDocument'])->whereNumber('application')->whereNumber('document')->name('developer.compliance.documents.review');
+        });
+
+        Route::get('/ip-blocks', [AdminIpBlockController::class, 'index'])->middleware('admin.permission:ip_blocks.read')->name('ip-blocks.index');
+        Route::post('/ip-blocks', [AdminIpBlockController::class, 'store'])->middleware('admin.permission:ip_blocks.manage')->name('ip-blocks.store');
+        Route::post('/ip-blocks/{ipBlock}/toggle', [AdminIpBlockController::class, 'toggle'])->whereNumber('ipBlock')->middleware('admin.permission:ip_blocks.manage')->name('ip-blocks.toggle');
+        Route::delete('/ip-blocks/{ipBlock}', [AdminIpBlockController::class, 'destroy'])->whereNumber('ipBlock')->middleware('admin.permission:ip_blocks.manage')->name('ip-blocks.destroy');
     });
 
 /*

@@ -144,3 +144,41 @@ All endpoints below require an authenticated, active administrator account:
 - `POST /api/admin/system/diagnostics`: read-only Bitcoin Core and local LND diagnostics. This endpoint never submits transactions or provider payouts.
 
 CamPay status reflects adapter registration and credential presence only. It does not claim that the provider API is reachable.
+
+
+## Roles and permissions
+
+All administrator routes retain the existing user bearer-token, account-readiness, 2FA and `users.is_admin` checks. Phase F adds route-specific permission checks.
+
+Built-in roles:
+- `super_admin`: all permissions, including role management.
+- `administrator`: broad operational permissions, excluding role management.
+- `operations`: payout operations and operational diagnostics.
+- `compliance_officer`: KYC, Developer live-access, payout policy and risk review.
+- `support`: read-only user and payout support.
+- `auditor`: read-only operational, payout and compliance visibility.
+
+The `roles.manage` permission is reserved to the built-in `super_admin` role. Built-in roles cannot be edited or deleted. Custom roles can be created with permissions from the code-seeded permission catalogue, excluding `roles.manage`.
+
+Endpoints:
+- `GET /api/admin/me/permissions`
+- `GET /api/admin/roles`
+- `GET /api/admin/roles/{role}`
+- `GET /api/admin/permissions`
+- `POST /api/admin/roles`
+- `PATCH /api/admin/roles/{role}`
+- `DELETE /api/admin/roles/{role}`
+- `GET /api/admin/users/{uuid}/roles`
+- `PUT /api/admin/users/{uuid}/roles`
+
+Only super administrators can create, update, delete, or assign roles. Every write requires a reason and creates an activity log. A target account must have verified email, completed profile and enabled 2FA before administrator roles can be assigned. The last super administrator cannot be removed, and self-removal of the super-admin role is blocked.
+
+Existing `is_admin=true` users receive the `administrator` role in the Phase F migration. They are not automatically promoted to `super_admin`.
+
+Bootstrap or promote a super administrator only through the controlled CLI after verifying the user's UUID and readiness:
+
+```bash
+php artisan afrik:admin:role USER_UUID super_admin --force
+```
+
+See `docs/PHASE_F_ADMIN_ROLES_PERMISSIONS.md` for the full permission matrix and request examples.

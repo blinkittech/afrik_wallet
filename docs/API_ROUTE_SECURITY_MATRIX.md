@@ -19,7 +19,7 @@ All authenticated customer routes require the existing User bearer token. Wallet
 
 - `/api/auth/*`: account, profile, KYC, password, email, and 2FA management.
 - `/api/activity`: authenticated user's own activity.
-- `/api/wallet*`, `/api/transactions`: customer wallet and history.
+- `/api/wallet*`, `/api/transactions`, `/api/bitcoin/deposits*`: customer wallet, Layer 1 deposit history/detail, and transaction history.
 - `/api/bitcoin/payouts*`: prepare, inspect, TOTP-authorize, and cancel before execution.
 - `/api/lightning/*`: create/inspect invoices and prepare, TOTP-authorize, refresh, or cancel Lightning payments.
 - `/api/mobile-money/*`: quote, inspect, and authorize Cameroon BTC-to-XAF transfers.
@@ -68,6 +68,7 @@ Mainnet keys additionally require an active Developer Mode account and current e
 1. Existing User bearer-token authentication.
 2. Account readiness.
 3. `EnsureAdminUser`.
+4. Route-specific `EnsureAdminPermission` checks for least-privilege authorization.
 
 Administrator access is separate from Developer Mode and Developer API keys. Provider activation/default routing, compliance review, KYC review, payout risk decisions, canonical payout inspection, exceptional payout reconciliation actions, activity-log access, user administration, and IP-block management are administrator operations.
 
@@ -105,3 +106,24 @@ The `LayerBoundaryTest` checks that every Developer API v1 route except `/api/v1
 | `PATCH /api/admin/settings` | Update approved runtime business settings | Code allowlist, integer bounds, required reason, transaction, audit log, throttled |
 
 Runtime-editable settings cover Bitcoin deposit/payout policy, Lightning amount/fee/expiry limits, and the existing BTC-to-XAF payout quote, fee, amount, and funding-confirmation policy. Bitcoin node identity and credentials, Lightning node identity and credentials, payout execution/broadcast/hold switches, global fiat payout gate, provider credentials, adapter registration, and corridor activation are deployment-controlled and cannot be changed through this API. See `PHASE-E-SETTINGS-API.md`.
+
+
+## Administrator roles and permissions, Phase F
+
+The administrator capability remains an additional flag on the existing User identity. Each administrator route now requires a named permission in addition to the existing bearer-token, account-readiness and administrator checks.
+
+| Permission group | Representative permissions | Route coverage |
+|---|---|---|
+| Users | `users.read` | User list and detail |
+| Payouts | `payouts.read`, `payouts.operate` | Canonical payout reads and audited operator actions |
+| Providers | `providers.read`, `providers.manage` | Provider catalogue and configuration |
+| Settings | `settings.read`, `settings.manage` | Runtime settings read/update |
+| Compliance | `kyc.*`, `developer_compliance.*`, `payout_policy.*`, `payout_risk.*` | Customer KYC, Developer live access, country policy and risk decisions |
+| Operations | `system.health.read`, `system.diagnostics.run` | Read-only health and diagnostics |
+| Security | `ip_blocks.read`, `ip_blocks.manage` | IP block management |
+| Audit | `activity_logs.read` | Activity log search and detail |
+| Access control | `roles.read`, `roles.manage` | Role and permission catalogue, role assignment |
+
+Built-in roles are `super_admin`, `administrator`, `operations`, `compliance_officer`, `support`, and `auditor`. The `roles.manage` permission is reserved for the built-in `super_admin` role. Existing administrators are migrated to `administrator`, preserving broad operational access without automatically granting super-admin authority.
+
+Role assignment is available only to a super administrator through the admin API or the controlled CLI. The last super administrator cannot be removed. All role changes are audited. See `docs/PHASE_F_ADMIN_ROLES_PERMISSIONS.md`.

@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\AdminRole;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -13,6 +14,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 #[Fillable([
     'name',
@@ -157,6 +159,53 @@ class User extends Authenticatable implements MustVerifyEmail
             'uploaded_by',
             'uuid'
         );
+    }
+
+    public function adminRoles(): BelongsToMany
+    {
+        return $this->belongsToMany(AdminRole::class, 'admin_user_role', 'user_uuid', 'role_id', 'uuid', 'id')
+            ->withTimestamps();
+    }
+
+    public function hasAdminRole(string $slug): bool
+    {
+        return $this->adminRoles()->where('slug', $slug)->exists();
+    }
+
+    public function hasAdminPermission(string $permission): bool
+    {
+        if (! $this->isAdmin()) {
+            return false;
+        }
+
+        if (! $this->adminRoles()->exists()) {
+            // Backward compatibility for legacy administrator identities.
+            return AdminRole::query()
+                ->where('slug', 'administrator')
+                ->whereHas('permissions', fn ($query) => $query->where('slug', $permission))
+                ->exists();
+        }
+
+        return $this->adminRoles()
+            ->whereHas('permissions', fn ($query) => $query->where('slug', $permission))
+            ->exists();
+    }
+
+    public function adminPermissionSlugs(): array
+    {
+        if (! $this->isAdmin()) {
+            return [];
+        }
+
+        if (! $this->adminRoles()->exists()) {
+            return AdminRole::query()->where('slug', 'administrator')
+                ->with('permissions:id,slug')
+                ->first()?->permissions->pluck('slug')->all() ?? [];
+        }
+
+        return $this->adminRoles()->with('permissions:id,slug')
+            ->get()->flatMap(fn (AdminRole $role) => $role->permissions->pluck('slug'))
+            ->unique()->values()->all();
     }
 
     public function hasDeveloperAccount(): bool

@@ -5,6 +5,8 @@ namespace App\Console\Commands;
 use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use App\Models\AdminRole;
 
 class GrantAdminAccess extends Command
 {
@@ -21,6 +23,8 @@ class GrantAdminAccess extends Command
         }
 
         $grant = ! (bool) $this->option('revoke');
+
+
         $action = $grant ? 'grant administrator access to' : 'revoke administrator access from';
 
         if ($grant && (! $user->hasVerifiedEmail() || ! $user->hasCompletedProfile() || ! $user->hasTwoFactorEnabled())) {
@@ -38,13 +42,43 @@ class GrantAdminAccess extends Command
             return self::SUCCESS;
         }
 
-        $user->forceFill(['is_admin' => $grant])->save();
-        ActivityLog::query()->create([
-            'user_id' => null,
-            'event' => $grant ? 'admin.privilege.granted' : 'admin.privilege.revoked',
-            'description' => $grant ? 'Administrator capability granted through a controlled CLI operation.' : 'Administrator capability revoked through a controlled CLI operation.',
-            'metadata' => ['source' => 'artisan', 'operator' => get_current_user(), 'target_user_id' => $user->getKey(), 'target_email' => $user->email],
-        ]);
+        $result = DB::transaction(function () use ($user, $grant): ?string {
+            $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+
+            if (! $grant && $locked->hasAdminRole('super_admin')) {
+                $otherSuperAdmins = User::query()
+                    ->whereHas('adminRoles', fn ($query) => $query->where('slug', 'super_admin'))
+                    ->where('uuid', '<>', $locked->getKey())
+                    ->lockForUpdate()
+                    ->pluck('uuid');
+
+                if ($otherSuperAdmins->isEmpty()) {
+                    return 'Cannot revoke the last super administrator.';
+                }
+            }
+
+            if ($grant) {
+                $role = AdminRole::query()->where('slug', 'administrator')->firstOrFail();
+                $locked->adminRoles()->syncWithoutDetaching([$role->getKey()]);
+            } else {
+                $locked->adminRoles()->detach();
+            }
+
+            $locked->forceFill(['is_admin' => $grant])->save();
+            ActivityLog::query()->create([
+                'user_id' => null,
+                'event' => $grant ? 'admin.privilege.granted' : 'admin.privilege.revoked',
+                'description' => $grant ? 'Administrator capability granted through a controlled CLI operation with the administrator role.' : 'Administrator capability revoked through a controlled CLI operation.',
+                'metadata' => ['source' => 'artisan', 'operator' => get_current_user(), 'target_user_id' => $locked->getKey(), 'target_email' => $locked->email, 'role' => $grant ? 'administrator' : null],
+            ]);
+
+            return null;
+        });
+
+        if ($result !== null) {
+            $this->error($result);
+            return self::FAILURE;
+        }
 
         $this->info($grant ? 'Administrator capability granted.' : 'Administrator capability revoked.');
         return self::SUCCESS;
