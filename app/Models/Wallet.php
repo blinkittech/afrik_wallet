@@ -26,9 +26,20 @@ class Wallet extends Model
         return $this->hasMany(WalletAddress::class);
     }
 
-    public function activeAddress(): HasMany
+    /**
+     * General customer receiving addresses only. Dedicated payment-request
+     * and external-funding addresses must never be exposed as the wallet's
+     * reusable receiving address.
+     */
+    public function generalDepositAddresses(): HasMany
     {
         return $this->addresses()
+            ->where('label', 'like', 'afrik-user-%');
+    }
+
+    public function activeAddress(): HasMany
+    {
+        return $this->generalDepositAddresses()
             ->where('status', 'active');
     }
 

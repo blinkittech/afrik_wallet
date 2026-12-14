@@ -70,10 +70,11 @@ class DeveloperLightningController extends Controller
                 $request
             );
 
+            $unresolved = in_array($payment->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true);
             return response()->json([
                 'success' => true,
                 'data' => $this->formatPayment($payment),
-            ], $payment->wasRecentlyCreated ? 201 : 200);
+            ], $unresolved ? 202 : ($payment->wasRecentlyCreated ? 201 : 200));
         } catch (ValidationException $exception) {
             return $this->validationError($exception);
         } catch (ConflictHttpException $exception) {
@@ -351,7 +352,7 @@ class DeveloperLightningController extends Controller
             'reference' => $payment->reference,
             'network' => $payment->network,
             'direction' => $payment->direction,
-            'payment_hash' => $payment->payment_hash,
+            'payment_hash' => str_starts_with((string) $payment->payment_request, 'pending://') ? null : $payment->payment_hash,
             'amount_sats' => (int) $payment->amount_sats,
             'amount_btc' => $this->formatBtc((int) $payment->amount_sats),
             'fee_limit_sats' => (int) $payment->fee_limit_sats,
@@ -369,7 +370,7 @@ class DeveloperLightningController extends Controller
         ];
 
         if ($payment->direction === LightningPayment::DIRECTION_INCOMING) {
-            $data['payment_request'] = $payment->payment_request;
+            $data['payment_request'] = str_starts_with((string) $payment->payment_request, 'pending://') ? null : $payment->payment_request;
         }
 
         if ($payment->direction === LightningPayment::DIRECTION_OUTGOING) {

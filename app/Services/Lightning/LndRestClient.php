@@ -54,14 +54,28 @@ class LndRestClient implements LightningNode
         return $this->send('GET', '/v1/getinfo');
     }
 
-    /** Create a fixed-value invoice. Amount is expressed in satoshis. */
+    /**
+     * Legacy one-shot invoice helper. Durable application workflows should
+     * persist their preimage first and call createInvoiceWithPreimage().
+     */
     public function createInvoice(int $amountSats, string $memo, int $expirySeconds): array
     {
-        if ($amountSats < 1 || $expirySeconds < 60 || $expirySeconds > 7200) {
-            throw new RuntimeException('Invalid Lightning invoice amount or expiry.');
+        return $this->createInvoiceWithPreimage($amountSats, $memo, $expirySeconds, random_bytes(32));
+    }
+
+    /**
+     * Create an invoice using a preimage already durably recorded by AFRIK.
+     * This lets AFRIK recover the invoice by its known payment hash if the
+     * LND response is lost after the node has created it.
+     */
+    public function createInvoiceWithPreimage(int $amountSats, string $memo, int $expirySeconds, string $preimage): array
+    {
+        if ($amountSats < 1 || $expirySeconds < 60 || $expirySeconds > 7200 || strlen($preimage) !== 32) {
+            throw new RuntimeException('Invalid Lightning invoice amount, expiry, or preimage.');
         }
 
         return $this->send('POST', '/v1/invoices', [
+            'r_preimage' => base64_encode($preimage),
             'value' => (string) $amountSats,
             'memo' => mb_substr($memo, 0, 120),
             'expiry' => (string) $expirySeconds,
@@ -71,10 +85,11 @@ class LndRestClient implements LightningNode
     /** Look up an invoice using its 32-byte payment hash encoded as hex. */
     public function lookupInvoice(string $paymentHashHex): array
     {
-        $rawHash = $this->paymentHashBytes($paymentHashHex);
-        $encodedHash = rtrim(strtr(base64_encode($rawHash), '+/', '-_'), '=');
+        $this->paymentHashBytes($paymentHashHex);
 
-        return $this->send('GET', '/v1/invoice/' . rawurlencode($encodedHash));
+        // LND's legacy REST path parameter is r_hash_str, which is hex encoded.
+        // Base64 is used for the newer r_hash query parameter, not this path.
+        return $this->send('GET', '/v1/invoice/' . strtolower($paymentHashHex), [], true);
     }
 
     /**
@@ -191,7 +206,7 @@ class LndRestClient implements LightningNode
         return $rawHash;
     }
 
-    private function send(string $method, string $uri, array $payload = []): array
+    private function send(string $method, string $uri, array $payload = [], bool $invoiceLookup = false): array
     {
         $request = $this->request();
         $response = $method === 'GET'
@@ -199,6 +214,9 @@ class LndRestClient implements LightningNode
             : $request->post($uri, $payload);
 
         if (! $response->successful()) {
+            if ($invoiceLookup && $response->status() === 404) {
+                throw new LndInvoiceNotFoundException('LND does not have an invoice for this payment hash.');
+            }
             // Avoid exposing raw LND response bodies, which may contain sensitive data.
             throw new RuntimeException('LND REST request failed with HTTP ' . $response->status() . '.');
         }

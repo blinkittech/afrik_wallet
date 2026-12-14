@@ -123,8 +123,15 @@ class DeveloperLightningApiTest extends TestCase
         $payment = $this->createLightningPayment($user, 'incoming', LightningPayment::STATUS_PENDING);
         $payment->wasRecentlyCreated = true;
 
-        $this->mock(LightningWalletService::class, function ($mock) use ($payment) {
-            $mock->shouldReceive('createReceiveInvoice')->once()->andReturn($payment);
+        $this->mock(LightningWalletService::class, function ($mock) use ($payment, $user) {
+            $mock->shouldReceive('createReceiveInvoice')->once()->withArgs(function ($owner, $amount, $memo, $metadata, $paymentIdempotencyKey) use ($user): bool {
+                return $owner->is($user)
+                    && $amount === 25000
+                    && str_starts_with($memo, 'AFRIK API ')
+                    && data_get($metadata, 'source') === 'developer_api'
+                    && data_get($metadata, 'developer_api.request_id') === $paymentIdempotencyKey
+                    && Str::isUuid($paymentIdempotencyKey);
+            })->andReturn($payment);
         });
         $this->mock(ActivityLogger::class, function ($mock) {
             $mock->shouldReceive('log')->once();
@@ -238,5 +245,53 @@ class DeveloperLightningApiTest extends TestCase
         ], ['Idempotency-Key' => 'invoice-scope-1001'])
             ->assertForbidden()
             ->assertJsonPath('error.code', 'insufficient_scope');
+    }
+
+    public function test_unresolved_invoice_claim_does_not_expose_placeholder_identity(): void
+    {
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:receive', 'lightning:read']);
+        $payment = $this->createLightningPayment($user, 'incoming', LightningPayment::STATUS_UNKNOWN);
+        $payment->forceFill([
+            'payment_request' => 'pending://afrik-lightning-invoice/' . Str::uuid(),
+        ])->save();
+        $payment->wasRecentlyCreated = true;
+
+        $this->mock(LightningWalletService::class, function ($mock) use ($payment) {
+            $mock->shouldReceive('createReceiveInvoice')->once()->andReturn($payment);
+        });
+        $this->mock(ActivityLogger::class, function ($mock) {
+            $mock->shouldReceive('log')->once();
+        });
+
+        $this->withToken($token)->postJson('/api/v1/lightning/invoices', [
+            'amount_sats' => 25000,
+            'memo' => 'Unresolved invoice',
+        ], ['Idempotency-Key' => 'invoice-unresolved-1001'])
+            ->assertStatus(202)
+            ->assertJsonPath('data.status', LightningPayment::STATUS_UNKNOWN)
+            ->assertJsonPath('data.payment_hash', null)
+            ->assertJsonPath('data.payment_request', null);
+
+        $claim = DeveloperLightningApiRequest::query()->where('lightning_payment_id', $payment->id)->firstOrFail();
+        $this->assertSame(DeveloperLightningApiRequest::STATUS_UNKNOWN, $claim->status);
+
+        // Simulate the invoice reconciler replacing the placeholder with the real invoice.
+        $payment->forceFill([
+            'status' => LightningPayment::STATUS_PENDING,
+            'payment_request' => 'lnbc-reconciled-invoice',
+        ])->save();
+
+        $this->withToken($token)->getJson('/api/v1/lightning/requests/' . $claim->reference)
+            ->assertOk()
+            ->assertJsonPath('data.status', DeveloperLightningApiRequest::STATUS_READY)
+            ->assertJsonPath('data.payment.status', LightningPayment::STATUS_PENDING)
+            ->assertJsonPath('data.payment.payment_request', 'lnbc-reconciled-invoice');
+
+        $this->assertDatabaseHas('developer_lightning_api_requests', [
+            'user_id' => $user->getKey(),
+            'status' => DeveloperLightningApiRequest::STATUS_READY,
+            'lightning_payment_id' => $payment->id,
+        ]);
     }
 }

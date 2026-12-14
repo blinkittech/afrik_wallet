@@ -134,6 +134,13 @@ class DeveloperLightningApiService
         );
 
         if ($existingPayment) {
+            $claim->forceFill([
+                'status' => in_array($existingPayment->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true)
+                    ? DeveloperLightningApiRequest::STATUS_UNKNOWN
+                    : DeveloperLightningApiRequest::STATUS_READY,
+                'lightning_payment_id' => $existingPayment->id,
+                'failure_code' => in_array($existingPayment->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true) ? $claim->failure_code : null,
+            ])->save();
             return $existingPayment;
         }
 
@@ -150,23 +157,30 @@ class DeveloperLightningApiService
                 $user,
                 $amountSats,
                 $invoiceMemo,
-                ['developer_api' => [
+                ['source' => 'developer_api', 'developer_api' => [
                     'developer_account_id' => $claim->developer_account_id,
                     'api_key_id' => $apiKey->id,
                     'request_id' => $claim->reference,
                     'operation' => 'receive_invoice',
-                ]]
+                ]],
+                $claim->reference
             );
 
+            $invoiceUnresolved = in_array($payment->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true);
             $claim->forceFill([
-                'status' => DeveloperLightningApiRequest::STATUS_READY,
+                'status' => $invoiceUnresolved
+                    ? DeveloperLightningApiRequest::STATUS_UNKNOWN
+                    : DeveloperLightningApiRequest::STATUS_READY,
                 'lightning_payment_id' => $payment->id,
+                'failure_code' => $invoiceUnresolved ? $claim->failure_code : null,
             ])->save();
 
             $this->activityLogger->log(
-                'developer.lightning.invoice_created',
+                $invoiceUnresolved ? 'developer.lightning.invoice_creation_unknown' : 'developer.lightning.invoice_created',
                 $user,
-                'A Lightning receive invoice was created through the Developer API.',
+                $invoiceUnresolved
+                    ? 'A Developer API Lightning invoice is awaiting reconciliation.'
+                    : 'A Lightning receive invoice was created through the Developer API.',
                 [
                     'reference' => $payment->reference,
                     'payment_hash' => $payment->payment_hash,
@@ -194,8 +208,11 @@ class DeveloperLightningApiService
 
             if ($recovered) {
                 $claim->forceFill([
-                    'status' => DeveloperLightningApiRequest::STATUS_READY,
+                    'status' => in_array($recovered->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true)
+                        ? DeveloperLightningApiRequest::STATUS_UNKNOWN
+                        : DeveloperLightningApiRequest::STATUS_READY,
                     'lightning_payment_id' => $recovered->id,
+                    'failure_code' => in_array($recovered->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true) ? $claim->failure_code : null,
                 ])->save();
                 report($exception);
                 return $recovered;
@@ -377,7 +394,12 @@ class DeveloperLightningApiService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (! $record->lightning_payment_id) {
+            $payment = $record->lightning_payment_id
+                ? LightningPayment::query()->whereKey($record->lightning_payment_id)
+                    ->where('user_id', $user->getKey())->first()
+                : null;
+
+            if (! $payment) {
                 $direction = $record->operation === 'receive_invoice'
                     ? LightningPayment::DIRECTION_INCOMING
                     : LightningPayment::DIRECTION_OUTGOING;
@@ -387,13 +409,16 @@ class DeveloperLightningApiService
                     ->where('direction', $direction)
                     ->where('metadata->developer_api->request_id', $record->reference)
                     ->first();
+            }
 
-                if ($payment) {
-                    $record->forceFill([
-                        'status' => DeveloperLightningApiRequest::STATUS_READY,
-                        'lightning_payment_id' => $payment->id,
-                    ])->save();
-                }
+            if ($payment) {
+                $record->forceFill([
+                    'status' => in_array($payment->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true)
+                        ? DeveloperLightningApiRequest::STATUS_UNKNOWN
+                        : DeveloperLightningApiRequest::STATUS_READY,
+                    'lightning_payment_id' => $payment->id,
+                    'failure_code' => in_array($payment->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true) ? $record->failure_code : null,
+                ])->save();
             }
 
             return $record->fresh();

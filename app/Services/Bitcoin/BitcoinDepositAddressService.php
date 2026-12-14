@@ -3,13 +3,15 @@
 namespace App\Services\Bitcoin;
 
 use App\Middleware\Contracts\Nodes\BitcoinNode;
-
+use App\Models\BitcoinAddressGenerationAttempt;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletAddress;
 use App\Services\Activity\ActivityLogger;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use RuntimeException;
+use Throwable;
 
 class BitcoinDepositAddressService
 {
@@ -20,190 +22,40 @@ class BitcoinDepositAddressService
 
     public function getOrCreateAddress(User $user): WalletAddress
     {
-        return DB::transaction(function () use ($user) {
-            // Serialize address requests for this user.
-            $lockedUser = User::query()
-                ->whereKey($user->getKey())
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            $network = config('bitcoin.network');
-            $asset = 'BTC';
-
-            if (!in_array($network, ['testnet4', 'main'], true)) {
-                throw new RuntimeException(
-                    'Unsupported Bitcoin network configuration.'
-                );
-            }
-
-            if (
-                !$lockedUser->hasCompletedProfile()
-                || !$lockedUser->hasTwoFactorEnabled()
-            ) {
-                throw new RuntimeException(
-                    'Your profile and two-factor authentication must be completed.'
-                );
-            }
-
-            // Confirm that Bitcoin Core is connected to the expected network.
-            $blockchain = $this->bitcoin->getBlockchainInfo();
-
-            if (($blockchain['chain'] ?? null) !== $network) {
-                throw new RuntimeException(
-                    'Bitcoin network mismatch. Address generation stopped.'
-                );
-            }
-
-            // Find or create the user's BTC wallet.
-            $wallet = Wallet::query()
-                ->where('user_id', $lockedUser->getKey())
-                ->where('asset', $asset)
-                ->where('network', $network)
-                ->lockForUpdate()
-                ->first();
-
-            if (!$wallet) {
-                $wallet = Wallet::create([
-                    'user_id' => $lockedUser->getKey(),
-                    'asset' => $asset,
-                    'network' => $network,
-                    'status' => 'active',
-                ]);
-
-                $this->activityLogger->log(
-                    'wallet.created',
-                    $lockedUser,
-                    'Bitcoin wallet created.',
-                    [
-                        'wallet_id' => $wallet->id,
-                        'asset' => $asset,
-                        'network' => $network,
-                    ]
-                );
-            }
-
-            if ($wallet->status !== 'active') {
-                throw new RuntimeException(
-                    'This Bitcoin wallet is currently unavailable.'
-                );
-            }
-
-            // Reuse the current address until a deposit is detected.
-            $existingAddress = $wallet->addresses()
-                ->where('status', 'active')
-                ->latest('id')
-                ->first();
-
-            if ($existingAddress) {
-                $this->activityLogger->log(
-                    'bitcoin.deposit_address.reused',
-                    $lockedUser,
-                    'Existing Bitcoin deposit address retrieved.',
-                    [
-                        'wallet_id' => $wallet->id,
-                        'wallet_address_id' => $existingAddress->id,
-                        'network' => $network,
-                    ]
-                );
-
-                return $existingAddress;
-            }
-
-            $label = 'afrik-user-' . $lockedUser->getKey();
-
-            // Generate a native SegWit deposit address.
-            $address = $this->bitcoin->call(
-                'getnewaddress',
-                [$label, 'bech32'],
-                true
-            );
-
-            if (!is_string($address) || $address === '') {
-                throw new RuntimeException(
-                    'Bitcoin Core did not return a deposit address.'
-                );
-            }
-
-            // Verify that the address belongs to our configured wallet.
-            $addressInfo = $this->bitcoin->call(
-                'getaddressinfo',
-                [$address],
-                true
-            );
-
-            if (
-                empty($addressInfo['ismine'])
-                || ($addressInfo['address'] ?? null) !== $address
-            ) {
-                throw new RuntimeException(
-                    'Generated address failed wallet ownership verification.'
-                );
-            }
-
-            $walletAddress = $wallet->addresses()->create([
-                'address' => $address,
-                'network' => $network,
-                'address_type' => 'bech32',
-                'label' => $label,
-                'script_pub_key' => $addressInfo['scriptPubKey'] ?? null,
-                'status' => 'active',
-                'is_used' => false,
-            ]);
-
-            $this->activityLogger->log(
-                'bitcoin.deposit_address.generated',
-                $lockedUser,
-                'New Bitcoin deposit address generated.',
-                [
-                    'wallet_id' => $wallet->id,
-                    'wallet_address_id' => $walletAddress->id,
-                    'network' => $network,
-                    'address_type' => 'bech32',
-                ]
-            );
-
-            return $walletAddress;
-        }, 3);
+        return $this->resolveAddress($user, false);
     }
 
     public function regenerateAddress(User $user): WalletAddress
     {
-        return DB::transaction(function () use ($user) {
+        return $this->resolveAddress($user, true);
+    }
 
+    private function resolveAddress(User $user, bool $forceNew): WalletAddress
+    {
+        $network = $this->configuredNetwork();
+        $this->assertUserCanReceive($user);
+        $this->assertNodeNetwork($network);
+
+        $prepared = DB::transaction(function () use ($user, $network, $forceNew) {
             $lockedUser = User::query()
                 ->whereKey($user->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (
-                !$lockedUser->hasCompletedProfile()
-                || !$lockedUser->hasTwoFactorEnabled()
-            ) {
-                throw new RuntimeException(
-                    'Your profile and two-factor authentication must be completed.'
-                );
-            }
+            $this->assertUserCanReceive($lockedUser);
 
-            $network = config('bitcoin.network');
-
-            if (!in_array($network, ['testnet4', 'main'], true)) {
-                throw new RuntimeException(
-                    'Unsupported Bitcoin network configuration.'
-                );
-            }
-
-            $blockchain = $this->bitcoin->getBlockchainInfo();
-
-            if (($blockchain['chain'] ?? null) !== $network) {
-                throw new RuntimeException(
-                    'Bitcoin network mismatch. Address regeneration stopped.'
-                );
-            }
+            $wallet = Wallet::query()->firstOrCreate(
+                [
+                    'user_id' => $lockedUser->getKey(),
+                    'asset' => 'BTC',
+                    'network' => $network,
+                ],
+                ['status' => 'active']
+            );
+            $walletWasCreated = $wallet->wasRecentlyCreated;
 
             $wallet = Wallet::query()
-                ->where('user_id', $lockedUser->getKey())
-                ->where('asset', 'BTC')
-                ->where('network', $network)
+                ->whereKey($wallet->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
@@ -213,65 +65,286 @@ class BitcoinDepositAddressService
                 );
             }
 
-            // Preserve all previous addresses and their transaction history.
-            $wallet->addresses()
-                ->where('status', 'active')
-                ->update([
-                    'status' => 'inactive',
+            if (!$forceNew) {
+                $availableAddress = $wallet->generalDepositAddresses()
+                    ->where('status', 'active')
+                    ->where('is_used', false)
+                    ->latest('id')
+                    ->first();
+
+                if ($availableAddress) {
+                    return [
+                        'address' => $availableAddress,
+                        'attempt_id' => null,
+                        'wallet_created' => $walletWasCreated,
+                        'user_id' => $lockedUser->getKey(),
+                        'wallet_id' => $wallet->getKey(),
+                    ];
+                }
+            }
+
+            // Resume an interrupted request instead of generating another node address.
+            $attempt = BitcoinAddressGenerationAttempt::query()
+                ->where('wallet_id', $wallet->getKey())
+                ->where('status', 'pending')
+                ->oldest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$attempt) {
+                $attemptId = (string) Str::uuid();
+                $label = sprintf(
+                    'afrik-user-%s-receive-%s',
+                    $lockedUser->getKey(),
+                    $attemptId
+                );
+
+                $attempt = BitcoinAddressGenerationAttempt::query()->create([
+                    'wallet_id' => $wallet->getKey(),
+                    'user_id' => $lockedUser->getKey(),
+                    'network' => $network,
+                    'label' => $label,
+                    'status' => 'pending',
                 ]);
-
-            $label = 'afrik-user-' . $lockedUser->getKey();
-
-            $address = $this->bitcoin->call(
-                'getnewaddress',
-                [$label, 'bech32'],
-                true
-            );
-
-            if (!is_string($address) || $address === '') {
-                throw new RuntimeException(
-                    'Bitcoin Core did not return a deposit address.'
-                );
             }
 
-            $addressInfo = $this->bitcoin->call(
-                'getaddressinfo',
-                [$address],
-                true
-            );
+            return [
+                'address' => null,
+                'attempt_id' => $attempt->getKey(),
+                'wallet_created' => $walletWasCreated,
+                'user_id' => $lockedUser->getKey(),
+                'wallet_id' => $wallet->getKey(),
+            ];
+        });
 
-            if (
-                empty($addressInfo['ismine'])
-                || ($addressInfo['address'] ?? null) !== $address
-            ) {
-                throw new RuntimeException(
-                    'Generated address failed wallet ownership verification.'
-                );
-            }
-
-            $walletAddress = $wallet->addresses()->create([
-                'address' => $address,
-                'network' => $network,
-                'address_type' => 'bech32',
-                'label' => $label,
-                'script_pub_key' => $addressInfo['scriptPubKey'] ?? null,
-                'status' => 'active',
-                'is_used' => false,
-            ]);
-
+        if (!empty($prepared['wallet_created'])) {
             $this->activityLogger->log(
-                'bitcoin.deposit_address.regenerated',
-                $lockedUser,
-                'User regenerated their Bitcoin deposit address.',
+                'wallet.created',
+                User::query()->whereKey($prepared['user_id'])->first(),
+                'Bitcoin wallet created.',
                 [
-                    'wallet_id' => $wallet->id,
-                    'new_wallet_address_id' => $walletAddress->id,
+                    'wallet_id' => $prepared['wallet_id'],
+                    'asset' => 'BTC',
                     'network' => $network,
                 ]
             );
+        }
 
-            return $walletAddress;
+        if ($prepared['address'] instanceof WalletAddress) {
+            return $prepared['address'];
+        }
 
-        }, 3);
+        return $this->completeGenerationAttempt((int) $prepared['attempt_id']);
+    }
+
+    /**
+     * Complete a durable address-generation attempt.
+     *
+     * The attempt is committed before calling Bitcoin Core. If the process
+     * stops after getnewaddress succeeds, the next request recovers the same
+     * address through the unique wallet label instead of creating another.
+     */
+    private function completeGenerationAttempt(int $attemptId): WalletAddress
+    {
+        try {
+            $result = DB::transaction(function () use ($attemptId) {
+                $attempt = BitcoinAddressGenerationAttempt::query()
+                    ->whereKey($attemptId)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($attempt->status === 'recorded' && $attempt->address) {
+                    return [
+                        'wallet_address' => WalletAddress::query()
+                            ->where('address', $attempt->address)
+                            ->where('network', $attempt->network)
+                            ->firstOrFail(),
+                        'created' => false,
+                    ];
+                }
+
+                if ($attempt->status !== 'pending') {
+                    throw new RuntimeException(
+                        'Bitcoin address generation attempt is not recoverable.'
+                    );
+                }
+
+                $labels = $this->bitcoin->call('listlabels', [], true);
+
+                if (!is_array($labels)) {
+                    throw new RuntimeException(
+                        'Bitcoin Core returned an invalid wallet label response.'
+                    );
+                }
+
+                $address = null;
+
+                if (in_array($attempt->label, $labels, true)) {
+                    $labelledAddresses = $this->bitcoin->call(
+                        'getaddressesbylabel',
+                        [$attempt->label],
+                        true
+                    );
+
+                    if (!is_array($labelledAddresses) || empty($labelledAddresses)) {
+                        throw new RuntimeException(
+                            'Bitcoin Core reports the generation label exists, but no address was returned. Manual reconciliation is required.'
+                        );
+                    }
+
+                    if (count($labelledAddresses) !== 1) {
+                        throw new RuntimeException(
+                            'Multiple Bitcoin addresses exist under one generation label. Manual reconciliation is required.'
+                        );
+                    }
+
+                    $address = array_key_first($labelledAddresses);
+                } else {
+                    $address = $this->bitcoin->call(
+                        'getnewaddress',
+                        [$attempt->label, 'bech32'],
+                        true
+                    );
+                }
+
+                if (!is_string($address) || $address === '') {
+                    throw new RuntimeException(
+                        'Bitcoin Core did not return a deposit address.'
+                    );
+                }
+
+                $addressInfo = $this->bitcoin->call(
+                    'getaddressinfo',
+                    [$address],
+                    true
+                );
+
+                if (
+                    !is_array($addressInfo)
+                    || empty($addressInfo['ismine'])
+                    || ($addressInfo['address'] ?? null) !== $address
+                ) {
+                    throw new RuntimeException(
+                        'Generated address failed wallet ownership verification.'
+                    );
+                }
+
+                $wallet = Wallet::query()
+                    ->whereKey($attempt->wallet_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $walletAddress = WalletAddress::query()->firstOrCreate(
+                    ['address' => $address],
+                    [
+                        'wallet_id' => $wallet->getKey(),
+                        'network' => $attempt->network,
+                        'address_type' => 'bech32',
+                        'label' => $attempt->label,
+                        'script_pub_key' => $addressInfo['scriptPubKey'] ?? null,
+                        'status' => 'active',
+                        'is_used' => false,
+                    ]
+                );
+
+                if (
+                    (int) $walletAddress->wallet_id !== (int) $wallet->getKey()
+                    || $walletAddress->network !== $attempt->network
+                ) {
+                    throw new RuntimeException(
+                        'Bitcoin Core returned an address already assigned to another wallet.'
+                    );
+                }
+
+                // Keep the new address active before retiring older display addresses.
+                $wallet->generalDepositAddresses()
+                    ->where('id', '<>', $walletAddress->getKey())
+                    ->where('status', 'active')
+                    ->update(['status' => 'inactive']);
+
+                $attempt->update([
+                    'address' => $address,
+                    'status' => 'recorded',
+                    'last_error' => null,
+                    'completed_at' => now(),
+                ]);
+
+                return [
+                    'wallet_address' => $walletAddress,
+                    'created' => true,
+                    'user_id' => $attempt->user_id,
+                    'wallet_id' => $wallet->getKey(),
+                    'network' => $attempt->network,
+                ];
+            }, 3);
+        } catch (Throwable $exception) {
+            // Keep the durable attempt pending so a later request can recover it.
+            try {
+                BitcoinAddressGenerationAttempt::query()
+                    ->whereKey($attemptId)
+                    ->where('status', 'pending')
+                    ->update([
+                        'last_error' => substr($exception->getMessage(), 0, 5000),
+                        'updated_at' => now(),
+                    ]);
+            } catch (Throwable $diagnosticException) {
+                report($diagnosticException);
+            }
+
+            throw $exception;
+        }
+
+        if (!empty($result['created'])) {
+            $user = User::query()->whereKey($result['user_id'])->first();
+            $this->activityLogger->log(
+                'bitcoin.deposit_address.generated',
+                $user,
+                'New Bitcoin deposit address generated or recovered.',
+                [
+                    'wallet_id' => $result['wallet_id'],
+                    'wallet_address_id' => $result['wallet_address']->getKey(),
+                    'network' => $result['network'],
+                    'address_type' => 'bech32',
+                ]
+            );
+        }
+
+        return $result['wallet_address'];
+    }
+
+    private function configuredNetwork(): string
+    {
+        $network = (string) config('bitcoin.network');
+
+        if (!in_array($network, ['testnet4', 'main'], true)) {
+            throw new RuntimeException(
+                'Unsupported Bitcoin network configuration.'
+            );
+        }
+
+        return $network;
+    }
+
+    private function assertNodeNetwork(string $network): void
+    {
+        $blockchain = $this->bitcoin->getBlockchainInfo();
+
+        if (($blockchain['chain'] ?? null) !== $network) {
+            throw new RuntimeException(
+                'Bitcoin network mismatch. Address generation stopped.'
+            );
+        }
+    }
+
+    private function assertUserCanReceive(User $user): void
+    {
+        if (
+            !$user->hasCompletedProfile()
+            || !$user->hasTwoFactorEnabled()
+        ) {
+            throw new RuntimeException(
+                'Your profile and two-factor authentication must be completed.'
+            );
+        }
     }
 }

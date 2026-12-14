@@ -16,12 +16,27 @@ class ReconcileBitcoinPayouts extends Command
     public function handle(
         BitcoinPayoutExecutionService $executionService
     ): int {
-        $this->info('Starting Bitcoin payout reconciliation...');
+        if (! config('bitcoin.enabled', false)) {
+            $this->warn('Bitcoin RPC is disabled. No payouts were reconciled.');
+
+            return self::SUCCESS;
+        }
+
+        $network = (string) config('bitcoin.network', '');
+
+        if ($network === '') {
+            $this->error('Bitcoin network is not configured.');
+
+            return self::FAILURE;
+        }
+
+        $this->info('Starting Bitcoin payout reconciliation for '.$network.'...');
 
         $processed = 0;
         $errors = 0;
 
         BitcoinPayout::query()
+            ->where('network', $network)
             ->whereNotNull('txid')
             ->whereIn('status', [
                 BitcoinPayout::STATUS_BROADCAST_UNKNOWN,

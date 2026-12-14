@@ -9,6 +9,9 @@ interface LightningNode
 
     public function createInvoice(int $amountSats, string $memo, int $expirySeconds): array;
 
+    /** Create an invoice with a caller-supplied 32-byte preimage for safe recovery. */
+    public function createInvoiceWithPreimage(int $amountSats, string $memo, int $expirySeconds, string $preimage): array;
+
     public function lookupInvoice(string $paymentHashHex): array;
 
     public function cancelInvoice(string $paymentHashHex): array;

@@ -364,22 +364,6 @@ class BitcoinTransactionService
             }
 
             /*
-            * Update any payment request associated with this dedicated
-            * receiving address. This does not credit the deposit.
-            */
-            $trackedDeposit = BitcoinTransaction::query()
-                ->where('network', $network)
-                ->where('txid', $txid)
-                ->where('vout', (int) $vout)
-                ->first();
-
-            if ($trackedDeposit) {
-                app(
-                    \App\Services\Developer\DeveloperPaymentRequestLifecycleService::class
-                )->syncForDeposit($trackedDeposit);
-            }
-
-            /*
              * An already credited output is never silently downgraded
              * by an ordinary scan result.
              */
@@ -476,28 +460,34 @@ class BitcoinTransactionService
          * Credit outside the detection transaction.
          * LedgerService has its own database transaction and idempotency.
          */
-        if ($confirmations >= $requiredConfirmations) {
-            $deposit = BitcoinTransaction::query()
-                ->where('network', $network)
-                ->where('txid', $txid)
-                ->where('vout', (int) $vout)
-                ->firstOrFail();
+        $deposit = BitcoinTransaction::query()
+            ->where('network', $network)
+            ->where('txid', $txid)
+            ->where('vout', (int) $vout)
+            ->firstOrFail();
 
-            if ($deposit->credited_at === null) {
-                $wasCredited = $this->ledger->creditBitcoinDeposit($deposit);
-                $deposit->refresh();
-                if ($wasCredited) {
-                    $outcome = 'credited';
-                }
-            }
-
-            // This is deliberately after LedgerService has returned (its DB
-            // transaction has committed). The external funding service checks
-            // credited_at and the exact satoshi amount before it can submit.
+        if ($confirmations >= $requiredConfirmations && $deposit->credited_at === null) {
+            $wasCredited = $this->ledger->creditBitcoinDeposit($deposit);
             $deposit->refresh();
-            if ($deposit->credited_at !== null) {
-                $this->externalFunding->processConfirmedDeposit($deposit);
+            if ($wasCredited || $deposit->credited_at !== null) {
+                $outcome = 'credited';
             }
+        }
+
+        $deposit->refresh();
+
+        // Synchronize developer payment requests only after the deposit row
+        // exists and its latest ledger state has been committed. This also
+        // records pending incoming payments before their confirmation threshold.
+        app(
+            \App\Services\Developer\DeveloperPaymentRequestLifecycleService::class
+        )->syncForDeposit($deposit);
+
+        // This is deliberately after LedgerService has returned (its DB
+        // transaction has committed). The external funding service checks
+        // credited_at and the exact satoshi amount before it can submit.
+        if ($deposit->credited_at !== null) {
+            $this->externalFunding->processConfirmedDeposit($deposit);
         }
 
         return $outcome;
@@ -590,17 +580,21 @@ class BitcoinTransactionService
         }
 
         /*
-         * Bitcoin Core returns amounts with at most eight decimal places.
-         * Format to the satoshi precision before integer conversion.
+         * Bitcoin Core returns BTC amounts with at most eight decimal places.
+         * Convert the formatted decimal components directly to integer sats.
+         * This avoids a runtime dependency on the optional BCMath extension.
          */
-        $btc = number_format((float) $amount, 8, '.', '');
-
-        if (bccomp($btc, '0', 8) <= 0) {
+        $btcValue = (float) $amount;
+        if (!is_finite($btcValue) || $btcValue <= 0) {
             return 0;
         }
 
-        $satoshis = bcmul($btc, '100000000', 0);
+        $btc = number_format($btcValue, 8, '.', '');
+        [$wholeBtc, $fractionalBtc] = explode('.', $btc, 2);
 
-        return (int) $satoshis;
+        $wholeSats = (int) $wholeBtc * 100_000_000;
+        $fractionalSats = (int) str_pad($fractionalBtc, 8, '0');
+
+        return $wholeSats + $fractionalSats;
     }
 }

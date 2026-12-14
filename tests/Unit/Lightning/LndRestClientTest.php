@@ -3,6 +3,7 @@
 namespace Tests\Unit\Lightning;
 
 use App\Services\Lightning\LndRestClient;
+use App\Services\Lightning\LndInvoiceNotFoundException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Tests\TestCase;
@@ -80,16 +81,11 @@ class LndRestClientTest extends TestCase
     }
 
 
-    public function test_it_looks_up_invoice_using_url_safe_base64_payment_hash(): void
+    public function test_it_looks_up_invoice_using_hex_payment_hash_path_parameter(): void
     {
         $paymentHash = str_repeat('ab', 32);
-        $encodedHash = rtrim(
-            strtr(base64_encode(hex2bin($paymentHash)), '+/', '-_'),
-            '='
-        );
-
         Http::fake([
-            'https://127.0.0.1:8080/v1/invoice/' . $encodedHash => Http::response([
+            'https://127.0.0.1:8080/v1/invoice/' . $paymentHash => Http::response([
                 'state' => 'SETTLED',
                 'r_hash' => base64_encode(hex2bin($paymentHash)),
                 'amt_paid_msat' => '1000000',
@@ -100,7 +96,7 @@ class LndRestClientTest extends TestCase
 
         $this->assertSame('SETTLED', $invoice['state']);
         Http::assertSent(fn ($request): bool =>
-            $request->url() === 'https://127.0.0.1:8080/v1/invoice/' . $encodedHash
+            $request->url() === 'https://127.0.0.1:8080/v1/invoice/' . $paymentHash
         );
     }
 
@@ -169,5 +165,33 @@ class LndRestClientTest extends TestCase
     {
         $this->expectException(RuntimeException::class);
         (new LndRestClient())->lookupInvoice('not-a-payment-hash');
+    }
+
+    public function test_it_creates_an_invoice_with_the_preimage_supplied_by_afrik(): void
+    {
+        $preimage = random_bytes(32);
+        Http::fake([
+            'https://127.0.0.1:8080/v1/invoices' => Http::response([
+                'r_hash' => base64_encode(hash('sha256', $preimage, true)),
+                'payment_request' => 'lntb-preimage-invoice',
+            ]),
+        ]);
+
+        $invoice = (new LndRestClient())->createInvoiceWithPreimage(1234, 'AFRIK receive', 3600, $preimage);
+
+        $this->assertSame('lntb-preimage-invoice', $invoice['payment_request']);
+        Http::assertSent(fn ($request): bool =>
+            $request->url() === 'https://127.0.0.1:8080/v1/invoices'
+            && $request['r_preimage'] === base64_encode($preimage)
+            && $request['value'] === '1234'
+        );
+    }
+
+    public function test_invoice_lookup_returns_a_typed_not_found_for_http_404(): void
+    {
+        Http::fake(['https://127.0.0.1:8080/v1/invoice/*' => Http::response([], 404)]);
+
+        $this->expectException(LndInvoiceNotFoundException::class);
+        (new LndRestClient())->lookupInvoice(str_repeat('ab', 32));
     }
 }

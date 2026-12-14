@@ -115,6 +115,8 @@ class BitcoinPayoutExecutionService
             );
         }
 
+        $this->assertConfiguredNodeNetwork($payout->network);
+
         if (! $payout->reserved_at || $payout->reservation_released_at !== null) {
             throw new RuntimeException(
                 'The payout reservation state is inconsistent. Manual review is required.'
@@ -181,17 +183,13 @@ class BitcoinPayoutExecutionService
 
         $confirmations = $transaction['confirmations'];
         if ($confirmations < 0) {
-            $this->activityLogger->log(
+            return $this->persistPayoutReview(
+                $payout,
+                'broadcast_conflict_review',
                 'bitcoin.payout_reconciliation_review',
-                $payout->user,
                 'A Bitcoin payout has a negative confirmation count and requires manual review.',
-                [
-                    'payout_reference' => $payout->reference,
-                    'txid' => $payout->txid,
-                    'confirmations' => $confirmations,
-                ]
+                $confirmations
             );
-            return $payout->fresh();
         }
 
 
@@ -209,10 +207,35 @@ class BitcoinPayoutExecutionService
                     [$payout->txid]
                 );
             } catch (Throwable $exception) {
+                if ($this->isTransactionNotInMempool($exception)) {
+                    if ($payout->status === BitcoinPayout::STATUS_CONFIRMED) {
+                        return $this->persistPayoutReview(
+                            $payout,
+                            'confirmation_reorg_review',
+                            'bitcoin.payout_confirmation_reorg_review',
+                            'A previously confirmed Bitcoin payout is no longer in the mempool and requires manual review.',
+                            0
+                        );
+                    }
+
+                    if ($payout->status === BitcoinPayout::STATUS_BROADCAST) {
+                        return $this->persistPayoutReview(
+                            $payout,
+                            'broadcast_mempool_absence_review',
+                            'bitcoin.payout_mempool_absence_review',
+                            'A broadcast Bitcoin payout is no longer in the mempool and requires manual review.',
+                            0
+                        );
+                    }
+
+                    // An uncertain payout remains reserved until its outcome is known.
+                    return $payout->fresh();
+                }
+
                 report($exception);
 
+                // An unavailable node is not evidence of a reorganisation.
                 // Keep the existing payout state and reservation.
-                // A later reconciliation can retry this check.
                 return $payout->fresh();
             }
 
@@ -367,13 +390,7 @@ class BitcoinPayoutExecutionService
     private function buildSignAndBroadcast(
         BitcoinPayout $payout
         ): BitcoinPayout {
-        $network = config('bitcoin.network', 'testnet4');
-
-        if ($payout->network !== $network) {
-            throw new RuntimeException(
-                'The payout network does not match the configured Bitcoin network.'
-            );
-        }
+        $this->assertConfiguredNodeNetwork($payout->network);
 
         $addressCheck = $this->rpc->call(
             'validateaddress',
@@ -588,6 +605,18 @@ class BitcoinPayoutExecutionService
             $reason = is_string($reason) && $reason !== ''
                 ? mb_substr($reason, 0, 500)
                 : 'Transaction rejected by Bitcoin mempool policy.';
+
+            if ($this->isAlreadyKnownMempoolRejection($reason)) {
+                $this->preservePreparedPayoutForReconciliation(
+                    $payout,
+                    $reason,
+                    'initial_preflight'
+                );
+
+                throw new RuntimeException(
+                    'Bitcoin Core reports that the prepared transaction is already known. The payout remains reserved for reconciliation.'
+                );
+            }
 
             $this->failBeforeBroadcast($payout, $reason, true);
 
@@ -947,6 +976,199 @@ class BitcoinPayoutExecutionService
     }
 
     
+    /**
+     * Verify both the configured payout network and the actual Bitcoin Core
+     * chain before signing, recovery or reconciliation.
+     */
+    private function assertConfiguredNodeNetwork(string $payoutNetwork): void
+    {
+        $configuredNetwork = (string) config('bitcoin.network', '');
+
+        if ($configuredNetwork === '' || $payoutNetwork !== $configuredNetwork) {
+            throw new RuntimeException(
+                'The payout network does not match the configured Bitcoin network.'
+            );
+        }
+
+        $blockchain = $this->rpc->getBlockchainInfo();
+
+        if (
+            ! is_array($blockchain)
+            || ! is_string($blockchain['chain'] ?? null)
+            || $blockchain['chain'] !== $configuredNetwork
+        ) {
+            throw new RuntimeException(
+                'The connected Bitcoin Core node is on a different network. Payout processing has been stopped.'
+            );
+        }
+    }
+
+    /**
+     * Bitcoin Core uses RPC error -5 when getmempoolentry cannot find a
+     * transaction in the mempool. Other RPC failures must not be interpreted
+     * as proof that the transaction was dropped.
+     */
+    private function isTransactionNotInMempool(Throwable $exception): bool
+    {
+        return preg_match(
+            '/Bitcoin RPC error \\(-5\\):.*(?:not in mempool|not found)/i',
+            $exception->getMessage()
+        ) === 1;
+    }
+
+    /**
+     * Persist a reconciliation warning without releasing funds or changing
+     * the payout's broadcast/confirmed lifecycle state.
+     */
+    private function persistPayoutReview(
+        BitcoinPayout $payout,
+        string $reviewKey,
+        string $event,
+        string $message,
+        int $reportedConfirmations
+    ): BitcoinPayout {
+        $updated = DB::transaction(function () use (
+            $payout,
+            $reviewKey,
+            $reportedConfirmations
+        ) {
+            $locked = BitcoinPayout::query()
+                ->whereKey($payout->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! in_array($locked->status, [
+                BitcoinPayout::STATUS_BROADCAST_UNKNOWN,
+                BitcoinPayout::STATUS_BROADCAST,
+                BitcoinPayout::STATUS_CONFIRMED,
+            ], true)) {
+                return [$locked->fresh(), false];
+            }
+
+            $metadata = is_array($locked->metadata)
+                ? $locked->metadata
+                : [];
+
+            $existingReview = is_array($metadata[$reviewKey] ?? null)
+                ? $metadata[$reviewKey]
+                : [];
+
+            $firstDetection = empty($existingReview['requires_manual_review']);
+
+            $metadata[$reviewKey] = [
+                'detected_at' => $existingReview['detected_at']
+                    ?? now()->toIso8601String(),
+                'reported_confirmations' => $reportedConfirmations,
+                'previous_confirmed_at' => $locked->confirmed_at?->toIso8601String(),
+                'requires_manual_review' => true,
+            ];
+
+            $changes = ['metadata' => $metadata];
+
+            // The database column is unsigned, so negative conflict counts
+            // are retained only in metadata.
+            if ($reportedConfirmations >= 0) {
+                $changes['confirmations'] = $reportedConfirmations;
+            }
+
+            $locked->update($changes);
+
+            return [$locked->fresh(), $firstDetection];
+        }, 3);
+
+        [$updatedPayout, $firstDetection] = $updated;
+
+        if ($firstDetection) {
+            $this->activityLogger->log(
+                $event,
+                $updatedPayout->user,
+                $message,
+                [
+                    'payout_reference' => $updatedPayout->reference,
+                    'txid' => $updatedPayout->txid,
+                    'confirmations' => $reportedConfirmations,
+                    'review_key' => $reviewKey,
+                ]
+            );
+        }
+
+        return $updatedPayout;
+    }
+
+    /**
+     * Bitcoin Core can reject testmempoolaccept because the exact transaction
+     * is already in the mempool or chain. That response is not proof that the
+     * payout was never broadcast, so it must never release the reservation.
+     */
+    private function isAlreadyKnownMempoolRejection(string $reason): bool
+    {
+        return in_array(strtolower(trim($reason)), [
+            'txn-already-in-mempool',
+            'txn-already-known',
+            'txn-already-in-chain',
+        ], true);
+    }
+
+    /**
+     * Preserve an already-known transaction for reconciliation without
+     * fabricating a sendrawtransaction attempt timestamp.
+     */
+    private function preservePreparedPayoutForReconciliation(
+        BitcoinPayout $payout,
+        string $reason,
+        string $source
+    ): void {
+        $updated = DB::transaction(function () use ($payout, $reason, $source) {
+            $locked = BitcoinPayout::query()
+                ->whereKey($payout->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (
+                ! in_array($locked->status, [
+                    BitcoinPayout::STATUS_QUEUED,
+                    BitcoinPayout::STATUS_BROADCAST_UNKNOWN,
+                ], true)
+                || ! $locked->reserved_at
+                || $locked->reservation_released_at !== null
+                || ! $locked->txid
+                || ! $locked->signed_transaction_hex
+                || ! $locked->transaction_prepared_at
+            ) {
+                throw new RuntimeException(
+                    'The already-known transaction cannot be safely preserved. Manual review is required.'
+                );
+            }
+
+            $metadata = is_array($locked->metadata) ? $locked->metadata : [];
+            $metadata['broadcast_uncertainty'] = [
+                'source' => $source,
+                'reason' => mb_substr($reason, 0, 500),
+                'detected_at' => now()->toIso8601String(),
+                'requires_reconciliation' => true,
+            ];
+
+            $locked->update([
+                'status' => BitcoinPayout::STATUS_BROADCAST_UNKNOWN,
+                'metadata' => $metadata,
+            ]);
+
+            return $locked->fresh();
+        }, 3);
+
+        $this->activityLogger->log(
+            'bitcoin.payout_already_known_reconciliation_required',
+            $updated->user,
+            'Bitcoin Core reports that a prepared payout transaction is already known. The reservation remains active pending reconciliation.',
+            [
+                'payout_reference' => $updated->reference,
+                'txid' => $updated->txid,
+                'source' => $source,
+                'reason' => mb_substr($reason, 0, 500),
+            ]
+        );
+    }
+
     private function failBeforeBroadcast(
         BitcoinPayout $payout,
         string $reason,
@@ -1274,6 +1496,10 @@ class BitcoinPayoutExecutionService
             $wasUncertain = $payout->status
                 === BitcoinPayout::STATUS_BROADCAST_UNKNOWN;
 
+            if (! $wasUncertain) {
+                $this->assertConfiguredNodeNetwork($payout->network);
+            }
+
             /*
             * The status and timestamp must agree.
             * Never guess whether an earlier broadcast was attempted.
@@ -1421,7 +1647,23 @@ class BitcoinPayoutExecutionService
                     ? mb_substr($reason, 0, 500)
                     : 'Transaction rejected by Bitcoin mempool policy.';
 
-                $this->failBeforeBroadcast($payout, $reason);
+                if ($this->isAlreadyKnownMempoolRejection($reason)) {
+                    $this->preservePreparedPayoutForReconciliation(
+                        $payout,
+                        $reason,
+                        'recovery_preflight'
+                    );
+
+                    throw new RuntimeException(
+                        'Bitcoin Core reports that the persisted transaction is already known. The payout remains reserved for reconciliation.'
+                    );
+                }
+
+                $this->failBeforeBroadcast(
+                    $payout,
+                    $reason,
+                    ! $wasUncertain
+                );
 
                 throw new RuntimeException($reason);
             }
