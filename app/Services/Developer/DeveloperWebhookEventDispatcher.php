@@ -10,6 +10,7 @@ use App\Models\DeveloperPaymentRequest;
 use App\Models\DeveloperMobileMoneyApiRequest;
 use App\Models\DeveloperWebhookDelivery;
 use App\Models\LightningPayment;
+use App\Models\PayoutTransaction;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -545,6 +546,162 @@ class DeveloperWebhookEventDispatcher
                 'data' => ['object' => $object],
             ];
             $sourceEventKey = sprintf('mobile-money-payout:%s:%s', $payout->id, $eventType);
+            $inserted = DB::table('developer_webhook_deliveries')->insertOrIgnore([
+                'webhook_id' => $webhook->id,
+                'event_id' => $eventId,
+                'event_type' => $eventType,
+                'network' => $environment,
+                'webhook_url' => $webhook->url,
+                'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+                'source_event_key' => $sourceEventKey,
+                'status' => DeveloperWebhookDelivery::STATUS_PENDING,
+                'attempts' => 0,
+                'max_attempts' => 5,
+                'queued_at' => $createdAt,
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
+            ]);
+            if ($inserted !== 1) {
+                continue;
+            }
+
+            $delivery = DeveloperWebhookDelivery::query()
+                ->where('webhook_id', $webhook->id)
+                ->where('source_event_key', $sourceEventKey)
+                ->first();
+            if ($delivery) {
+                DeliverDeveloperWebhookJob::dispatch($delivery->id)->afterCommit();
+                $dispatched++;
+            }
+        }
+
+        return $dispatched;
+    }
+
+    /** Dispatch finalized provider-neutral payout events from the canonical record. */
+    public function dispatchPayoutTransactionSettled(PayoutTransaction $transaction): int
+    {
+        if ($transaction->status !== PayoutTransaction::STATUS_SETTLED
+            || $transaction->settled_at === null
+            || $transaction->ledger_posted_at === null
+            || $transaction->reservation_released_at === null) {
+            return 0;
+        }
+
+        return $this->dispatchPayoutTransactionEvent($transaction, 'mobile_money.payout.settled');
+    }
+
+    public function dispatchPayoutTransactionFailed(PayoutTransaction $transaction): int
+    {
+        if ($transaction->status !== PayoutTransaction::STATUS_FAILED
+            || $transaction->refunded_at === null
+            || $transaction->reservation_released_at === null) {
+            return 0;
+        }
+
+        return $this->dispatchPayoutTransactionEvent($transaction, 'mobile_money.payout.failed');
+    }
+
+    private function dispatchPayoutTransactionEvent(PayoutTransaction $transaction, string $eventType): int
+    {
+        if ($transaction->funding_source !== 'internal' || ! is_array($transaction->metadata)) {
+            return 0;
+        }
+
+        $developer = $transaction->metadata['developer_api'] ?? null;
+        if (! is_array($developer)) {
+            return 0;
+        }
+
+        $accountId = $developer['developer_account_id'] ?? null;
+        $apiKeyId = $developer['api_key_id'] ?? null;
+        $requestHash = $developer['request_hash'] ?? null;
+
+        // Compatibility lookup for older developer requests that stored only
+        // the request reference in metadata. The canonical payout link scopes it.
+        if ((! $this->isPositiveInteger($accountId)
+                || ! $this->isPositiveInteger($apiKeyId)
+                || ! is_string($requestHash)
+                || ! preg_match('/^[a-f0-9]{64}$/i', $requestHash))
+            && is_string($developer['request_reference'] ?? null)) {
+            $claim = DeveloperMobileMoneyApiRequest::query()
+                ->where('reference', $developer['request_reference'])
+                ->where('user_id', $transaction->user_id)
+                ->where('btc_mobile_money_payout_id', $transaction->legacy_btc_mobile_money_payout_id)
+                ->first();
+            if ($claim) {
+                $accountId = $claim->developer_account_id;
+                $apiKeyId = $claim->api_key_id;
+                $requestHash = $claim->request_hash;
+            }
+        }
+
+        if (! $this->isPositiveInteger($accountId)
+            || ! $this->isPositiveInteger($apiKeyId)
+            || ! is_string($requestHash)
+            || ! preg_match('/^[a-f0-9]{64}$/i', $requestHash)) {
+            return 0;
+        }
+
+        $environment = $this->environmentForNetwork((string) $transaction->network);
+        if ($environment === null) {
+            return 0;
+        }
+
+        $account = DeveloperAccount::query()
+            ->whereKey((int) $accountId)
+            ->where('user_id', $transaction->user_id)
+            ->where('status', DeveloperAccount::STATUS_ACTIVE)
+            ->first();
+        if (! $account) {
+            return 0;
+        }
+
+        $recipient = is_array($transaction->recipient_details)
+            ? ($transaction->recipient_details['phone'] ?? $transaction->recipient_reference)
+            : $transaction->recipient_reference;
+        $object = [
+            'id' => (string) $transaction->id,
+            'reference' => $transaction->reference,
+            'wallet_source' => $transaction->wallet_source,
+            'network' => $transaction->network,
+            'country_code' => $transaction->country_code,
+            'currency' => $transaction->currency_code,
+            'payout_rail' => $transaction->payout_rail,
+            'operator' => $transaction->operator,
+            'recipient_reference' => $recipient,
+            'amount_sats' => (int) $transaction->amount_sats,
+            'gross_amount_minor' => (int) $transaction->gross_amount_minor,
+            'recipient_amount_minor' => (int) $transaction->recipient_amount_minor,
+            'provider_fee_minor' => (int) $transaction->provider_fee_minor,
+            'platform_fee_minor' => (int) $transaction->platform_fee_minor,
+            'status' => $transaction->status,
+            'settled_at' => $transaction->settled_at?->toIso8601String(),
+            'refunded_at' => $transaction->refunded_at?->toIso8601String(),
+            'ledger_posted_at' => $transaction->ledger_posted_at?->toIso8601String(),
+        ];
+        if ($eventType === 'mobile_money.payout.failed') {
+            $object['failure_reason'] = $transaction->failure_reason;
+        }
+
+        $dispatched = 0;
+        $webhooks = $account->webhooks()
+            ->where('is_active', true)
+            ->where('network', $environment)
+            ->whereJsonContains('events', $eventType)
+            ->get();
+
+        foreach ($webhooks as $webhook) {
+            $createdAt = now();
+            $eventId = (string) Str::uuid();
+            $payload = [
+                'id' => $eventId,
+                'type' => $eventType,
+                'created_at' => $createdAt->toIso8601String(),
+                'livemode' => $environment === 'main',
+                'data' => ['object' => $object],
+            ];
+            $sourceEventKey = sprintf('payout-transaction:%s:%s', $transaction->id, $eventType);
             $inserted = DB::table('developer_webhook_deliveries')->insertOrIgnore([
                 'webhook_id' => $webhook->id,
                 'event_id' => $eventId,

@@ -6,6 +6,7 @@ use App\Models\BtcMobileMoneyPayout;
 use App\Models\LedgerAccount;
 use App\Models\LedgerEntry;
 use App\Models\LedgerTransaction;
+use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Bitcoin\BitcoinUserBalanceService;
@@ -14,6 +15,7 @@ use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Mockery;
 use Tests\TestCase;
 
@@ -37,6 +39,9 @@ class CamPayWebhookLifecycleTest extends TestCase
         $second->assertOk()->assertJsonPath('ok', true)->assertJsonPath('processed', false);
 
         $this->assertSame(BtcMobileMoneyPayout::STATUS_SETTLED, $payout->fresh()->status);
+        $canonical = PayoutTransaction::query()->where('reference', $payout->reference)->firstOrFail();
+        $this->assertSame(PayoutTransaction::STATUS_SETTLED, $canonical->status);
+        $this->assertNotNull($canonical->settled_at);
         $this->assertNotNull($payout->fresh()->settled_at);
         $this->assertNotNull($payout->fresh()->reservation_released_at);
         $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
@@ -61,6 +66,9 @@ class CamPayWebhookLifecycleTest extends TestCase
 
         $fresh = $payout->fresh();
         $this->assertSame(BtcMobileMoneyPayout::STATUS_FAILED, $fresh->status);
+        $canonical = PayoutTransaction::query()->where('reference', $payout->reference)->firstOrFail();
+        $this->assertSame(PayoutTransaction::STATUS_FAILED, $canonical->status);
+        $this->assertNotNull($canonical->refunded_at);
         $this->assertNotNull($fresh->refunded_at);
         $this->assertNotNull($fresh->reservation_released_at);
         $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
@@ -90,6 +98,30 @@ class CamPayWebhookLifecycleTest extends TestCase
         $this->assertNull($fresh->settled_at);
         $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
         $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+    }
+
+    public function test_callback_is_rejected_when_legacy_settlement_projection_disagrees_with_canonical_quote(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+        $payout->forceFill(['provider' => 'campay'])->save();
+        // Simulate out-of-band database corruption while respecting the model's
+        // application-level immutability guard.
+        DB::table('btc_mobile_money_payouts')
+            ->where('id', $payout->id)
+            ->update(['recipient_phone' => '237699999999']);
+
+        $this->registerCamPayEvent($this->event($payout, 'SUCCESSFUL', 'CAMPAY-CANONICAL-MISMATCH-1'));
+        $this->postJson('/api/webhooks/campay/btc-mobile-money', ['signature' => 'valid'])
+            ->assertStatus(409)
+            ->assertJsonPath('ok', false);
+
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_PROCESSING, $payout->fresh()->status);
+        $this->assertNull($payout->fresh()->settled_at);
+        $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+        $canonical = PayoutTransaction::query()->where('reference', $payout->reference)->firstOrFail();
+        $this->assertSame(PayoutTransaction::STATUS_PROCESSING, $canonical->status);
+        $this->assertNull($canonical->provider_reference);
     }
 
     public function test_failure_callback_after_success_cannot_reverse_settled_payout(): void
@@ -124,7 +156,7 @@ class CamPayWebhookLifecycleTest extends TestCase
         $provider->shouldReceive('currencies')->andReturn(['XAF']);
         $provider->shouldReceive('operators')->andReturn(['MTN', 'ORANGE']);
 
-        app(PayoutProviderRegistry::class)->register($provider);
+        app(PayoutProviderRegistry::class)->register($provider, replace: true);
     }
 
     private function event(BtcMobileMoneyPayout $payout, string $status, string $providerReference): array
@@ -160,7 +192,7 @@ class CamPayWebhookLifecycleTest extends TestCase
         $payout = BtcMobileMoneyPayout::query()->create([
             'user_id' => $user->getKey(), 'wallet_id' => $wallet->id,
             'reference' => 'AFM-WEBHOOK-' . strtoupper(fake()->unique()->lexify('????????')),
-            'idempotency_key' => (string) fake()->uuid(), 'network' => 'main', 'wallet_source' => 'onchain',
+            'idempotency_key' => (string) fake()->uuid(), 'network' => 'main', 'country_code' => 'CM', 'wallet_source' => 'onchain',
             'funding_source' => 'internal', 'operator' => 'MTN', 'recipient_phone' => '237670000000',
             'input_mode' => 'BTC', 'amount_sats' => 100_000, 'btc_usd_cents' => 100_000_000,
             'usd_xaf_milli' => 600_000, 'xaf_per_btc' => 60_000_000, 'gross_xaf' => 60_000,
@@ -168,6 +200,34 @@ class CamPayWebhookLifecycleTest extends TestCase
             'btc_price_source' => 'test', 'fx_rate_source' => 'test', 'quote_expires_at' => now()->addMinutes(5),
             'status' => BtcMobileMoneyPayout::STATUS_PROCESSING, 'authorized_at' => now(),
             'reserved_at' => now(), 'funding_status' => 'not_required',
+        ]);
+
+        PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => $payout->id,
+            'user_id' => $payout->user_id,
+            'wallet_id' => $payout->wallet_id,
+            'reference' => $payout->reference,
+            'idempotency_key' => $payout->idempotency_key,
+            'network' => $payout->network,
+            'country_code' => $payout->country_code,
+            'currency_code' => 'XAF',
+            'payout_rail' => 'mobile_money',
+            'operator' => $payout->operator,
+            'recipient_reference' => $payout->recipient_phone,
+            'recipient_details' => ['phone' => $payout->recipient_phone],
+            'wallet_source' => $payout->wallet_source,
+            'funding_source' => $payout->funding_source,
+            'funding_status' => $payout->funding_status,
+            'amount_sats' => $payout->amount_sats,
+            'gross_amount_minor' => $payout->gross_xaf,
+            'recipient_amount_minor' => $payout->payout_xaf,
+            'provider_fee_minor' => $payout->provider_fee_xaf,
+            'platform_fee_minor' => $payout->platform_fee_xaf,
+            'quote_snapshot' => ['test_fixture' => true],
+            'quote_expires_at' => $payout->quote_expires_at,
+            'status' => $payout->status,
+            'authorized_at' => $payout->authorized_at,
+            'reserved_at' => $payout->reserved_at,
         ]);
 
         return [$payout, $userAccount];

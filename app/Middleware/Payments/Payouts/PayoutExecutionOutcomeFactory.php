@@ -5,12 +5,13 @@ namespace App\Middleware\Payments\Payouts;
 use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
 use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\PayoutTransaction;
 use RuntimeException;
 
 /** Translates provider-normalized data into the deliberately smaller Core contract. */
 final class PayoutExecutionOutcomeFactory
 {
-    public function fromProviderResult(BtcMobileMoneyPayout $payout, array $result): PayoutExecutionOutcome
+    public function fromProviderResult(BtcMobileMoneyPayout|PayoutTransaction $payout, array $result): PayoutExecutionOutcome
     {
         $status = strtoupper(trim((string) ($result['status'] ?? '')));
         $mapped = match ($status) {
@@ -37,7 +38,10 @@ final class PayoutExecutionOutcomeFactory
             && ! hash_equals((string) $payout->provider_reference, (string) $result['reference'])) {
             throw new RuntimeException('Provider outcome reference does not match the initiated execution.');
         }
-        if (isset($result['to']) && ! hash_equals((string) $payout->recipient_phone, (string) $result['to'])) {
+        $recipient = $payout instanceof PayoutTransaction
+            ? (string) ($payout->recipient_reference ?? ((array) $payout->recipient_details)['phone'] ?? '')
+            : (string) $payout->recipient_phone;
+        if (isset($result['to']) && ! hash_equals($recipient, (string) $result['to'])) {
             throw new RuntimeException('Provider outcome recipient does not match the authorized recipient.');
         }
         if (isset($result['operator'])

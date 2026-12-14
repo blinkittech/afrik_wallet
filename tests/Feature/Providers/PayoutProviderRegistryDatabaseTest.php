@@ -27,7 +27,7 @@ class PayoutProviderRegistryDatabaseTest extends TestCase
 
     public function test_enabled_database_provider_is_resolvable_when_global_kill_switch_is_on(): void
     {
-        config(['services.fiat_payouts.enabled' => true, 'services.campay.enabled' => false]);
+        config(['services.fiat_payouts.enabled' => true, 'services.campay.enabled' => true]);
         PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
             'enabled' => true,
             'is_default' => true,
@@ -36,6 +36,24 @@ class PayoutProviderRegistryDatabaseTest extends TestCase
         $registry = app(PayoutProviderRegistry::class);
         $this->assertTrue(PayoutProviderRegistry::defaultEnabled());
         $this->assertSame('campay', $registry->get('campay')->identifier());
+    }
+
+    public function test_provider_environment_switch_is_a_hard_ceiling_over_database_enablement(): void
+    {
+        config(['services.fiat_payouts.enabled' => true, 'services.campay.enabled' => false]);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
+            'enabled' => true,
+            'is_default' => true,
+        ]);
+
+        $registry = app(PayoutProviderRegistry::class);
+
+        $this->assertFalse($registry->isEnabled('campay'));
+        $this->assertFalse(PayoutProviderRegistry::defaultEnabled());
+        $this->assertSame('campay', $registry->get('campay', false)->identifier());
+
+        $this->expectException(RuntimeException::class);
+        $registry->get('campay');
     }
 
     public function test_global_deployment_kill_switch_overrides_database_enablement(): void

@@ -5,6 +5,7 @@ namespace Tests\Feature\Compliance;
 use App\Middleware\Compliance\Limits\PayoutLimitReservationService;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutLimitReservation;
+use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -26,11 +27,13 @@ class PayoutLimitReservationTest extends TestCase
         $this->assertSame($first->id, $again->id);
         $this->assertDatabaseCount('payout_limit_reservations', 1);
 
-        $service->consume($payout);
-        $service->consume($payout);
+        $canonical = PayoutTransaction::query()->where('legacy_btc_mobile_money_payout_id', $payout->id)->firstOrFail();
+        $this->assertSame($canonical->id, $first->payout_transaction_id);
+        $service->consume($canonical);
+        $service->consume($canonical);
 
         $this->assertDatabaseHas('payout_limit_reservations', [
-            'payout_id' => $payout->id,
+            'payout_transaction_id' => $canonical->id,
             'status' => PayoutLimitReservation::STATUS_CONSUMED,
         ]);
     }
@@ -52,7 +55,8 @@ class PayoutLimitReservationTest extends TestCase
         [$user, $payout] = $this->makePayout();
         $service = app(PayoutLimitReservationService::class);
         $service->reserve($user, $payout, 'CM', 'XAF', 20000, 25000, 50000, 100000);
-        $service->release($payout, 'Confirmed expiry');
+        $canonical = PayoutTransaction::query()->where('legacy_btc_mobile_money_payout_id', $payout->id)->firstOrFail();
+        $service->release($canonical, 'Confirmed expiry');
 
         $this->assertDatabaseHas('payout_limit_reservations', [
             'payout_id' => $payout->id,
@@ -87,6 +91,17 @@ class PayoutLimitReservationTest extends TestCase
             'platform_fee_xaf' => 0, 'payout_xaf' => 30000, 'btc_price_source' => 'test',
             'fx_rate_source' => 'test', 'quote_expires_at' => now()->addMinutes(5),
             'status' => BtcMobileMoneyPayout::STATUS_PENDING_2FA,
+        ]);
+        PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => $payout->id,
+            'user_id' => $user->getKey(), 'wallet_id' => $wallet->id,
+            'reference' => $payout->reference, 'idempotency_key' => $payout->idempotency_key,
+            'network' => 'main', 'country_code' => 'CM', 'currency_code' => 'XAF',
+            'payout_rail' => 'mobile_money', 'operator' => 'MTN',
+            'recipient_reference' => '237670000000', 'recipient_details' => ['phone' => '237670000000'],
+            'wallet_source' => 'onchain', 'funding_source' => 'external', 'funding_status' => 'not_required',
+            'amount_sats' => 100000, 'gross_amount_minor' => 30000, 'recipient_amount_minor' => 30000,
+            'provider_fee_minor' => 0, 'platform_fee_minor' => 0, 'status' => PayoutTransaction::STATUS_PENDING_2FA,
         ]);
 
         return [$user, $payout];

@@ -2,15 +2,18 @@
 
 namespace App\Core\Contracts\Payments;
 
-use App\Models\BtcMobileMoneyPayout;
 use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Models\BtcMobileMoneyPayout;
+use App\Models\PayoutTransaction;
 
-/** Public Core contract for payout ledger operations requested by Middleware. */
+/** Core payout ledger operations exposed to the Middleware execution boundary. */
 interface PayoutSettlementGateway
 {
+    /** Debit remains on the legacy funding entry point until funding cutover. */
     public function debitForDispatch(BtcMobileMoneyPayout $payout): bool;
 
-    public function settle(BtcMobileMoneyPayout $payout, PayoutExecutionOutcome $outcome): bool;
+    /** Finalization is always addressed by the canonical payout transaction. */
+    public function settle(PayoutTransaction $transaction, PayoutExecutionOutcome $outcome): bool;
 
-    public function fail(BtcMobileMoneyPayout $payout, PayoutExecutionOutcome $outcome): void;
+    public function fail(PayoutTransaction $transaction, PayoutExecutionOutcome $outcome): void;
 }

@@ -107,6 +107,11 @@ class PayoutTransaction extends Model
         return $this->belongsTo(Wallet::class);
     }
 
+    public function limitReservation(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(PayoutLimitReservation::class, 'payout_transaction_id');
+    }
+
     public function legacyMobileMoneyPayout(): BelongsTo
     {
         return $this->belongsTo(BtcMobileMoneyPayout::class, 'legacy_btc_mobile_money_payout_id');

@@ -3,11 +3,13 @@
 namespace App\Services\Bitcoin;
 
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Fiat\IntegerMoney;
 use App\Services\Fiat\UsdXafRateService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -108,36 +110,28 @@ class BtcMobileMoneyQuoteService
         $btcRetrievedAt = $quote['btc_usd_retrieved_at'];
         $fxRetrievedAt = $quote['usd_xaf_retrieved_at'];
 
-        return BtcMobileMoneyPayout::create([
-            'user_id' => $user->getKey(),
-            'wallet_id' => $wallet->id,
-            'reference' => 'AFM-' . Str::upper(Str::random(18)),
-            'idempotency_key' => $idempotencyKey ?? (string) Str::uuid(),
-            'network' => $network,
-            'country_code' => strtoupper((string) config('customer_kyc.country', 'CM')),
-            'wallet_source' => $walletSource,
-            'operator' => $operator,
-            'recipient_phone' => $phone,
-            'funding_source' => $fundingSource,
-            'funding_status' => $fundingSource === 'external' ? 'awaiting_authorization' : 'not_required',
-            'input_mode' => $quote['input_mode'],
-            'requested_xaf' => $quote['requested_xaf'],
-            'amount_sats' => $quote['amount_sats'],
-            'btc_usd_cents' => $quote['btc_usd_cents'],
-            'usd_xaf_milli' => $quote['usd_xaf_milli'],
-            // This is the adjusted rate, including AFRIK's per-BTC markup.
-            'xaf_per_btc' => $quote['xaf_per_btc'],
-            'gross_xaf' => $quote['gross_xaf'],
-            'provider_fee_xaf' => $quote['provider_fee_xaf'],
-            'platform_fee_xaf' => $quote['platform_fee_xaf'],
-            'payout_xaf' => $quote['payout_xaf'],
-            'btc_price_source' => $quote['btc_price_source'],
-            'fx_rate_source' => $quote['fx_rate_source'],
-            'rate_retrieved_at' => Carbon::parse($btcRetrievedAt),
-            'quote_expires_at' => now()->addSeconds($ttl),
-            'status' => BtcMobileMoneyPayout::STATUS_PENDING_2FA,
-            'challenge_expires_at' => now()->addSeconds($ttl),
-            'metadata' => array_merge([
+        return DB::transaction(function () use (
+            $user,
+            $wallet,
+            $operator,
+            $phone,
+            $walletSource,
+            $fundingSource,
+            $quote,
+            $btcRetrievedAt,
+            $fxRetrievedAt,
+            $ttl,
+            $sourceMetadata,
+            $idempotencyKey,
+            $network
+        ): BtcMobileMoneyPayout {
+            $reference = 'AFM-' . Str::upper(Str::random(18));
+            $idempotencyKey ??= (string) Str::uuid();
+            $countryCode = strtoupper((string) config('customer_kyc.country', 'CM'));
+            $quoteExpiresAt = now()->addSeconds($ttl);
+            $challengeExpiresAt = now()->addSeconds($ttl);
+
+            $metadata = array_merge([
                 'btc_usd_retrieved_at' => $btcRetrievedAt,
                 'usd_xaf_retrieved_at' => $fxRetrievedAt,
                 'quote_precision' => 'BTC/USD cents; USD/XAF milli-units; integer XAF and satoshis',
@@ -146,8 +140,87 @@ class BtcMobileMoneyQuoteService
                 'market_xaf_per_btc' => $quote['market_xaf_per_btc'],
                 'rate_markup_xaf_per_btc' => $quote['rate_markup_xaf_per_btc'],
                 'adjusted_xaf_per_btc' => $quote['xaf_per_btc'],
-            ], $sourceMetadata),
-        ]);
+            ], $sourceMetadata);
+
+            $payout = BtcMobileMoneyPayout::create([
+                'user_id' => $user->getKey(),
+                'wallet_id' => $wallet->id,
+                'reference' => $reference,
+                'idempotency_key' => $idempotencyKey,
+                'network' => $network,
+                'country_code' => $countryCode,
+                'wallet_source' => $walletSource,
+                'operator' => $operator,
+                'recipient_phone' => $phone,
+                'funding_source' => $fundingSource,
+                'funding_status' => $fundingSource === 'external' ? 'awaiting_authorization' : 'not_required',
+                'input_mode' => $quote['input_mode'],
+                'requested_xaf' => $quote['requested_xaf'],
+                'amount_sats' => $quote['amount_sats'],
+                'btc_usd_cents' => $quote['btc_usd_cents'],
+                'usd_xaf_milli' => $quote['usd_xaf_milli'],
+                'xaf_per_btc' => $quote['xaf_per_btc'],
+                'gross_xaf' => $quote['gross_xaf'],
+                'provider_fee_xaf' => $quote['provider_fee_xaf'],
+                'platform_fee_xaf' => $quote['platform_fee_xaf'],
+                'payout_xaf' => $quote['payout_xaf'],
+                'btc_price_source' => $quote['btc_price_source'],
+                'fx_rate_source' => $quote['fx_rate_source'],
+                'rate_retrieved_at' => Carbon::parse($btcRetrievedAt),
+                'quote_expires_at' => $quoteExpiresAt,
+                'status' => BtcMobileMoneyPayout::STATUS_PENDING_2FA,
+                'challenge_expires_at' => $challengeExpiresAt,
+                'metadata' => $metadata,
+            ]);
+
+            // The canonical provider-neutral record is created in the same
+            // transaction as the legacy compatibility record. Dispatch must
+            // never manufacture or infer this record after funds are reserved.
+            PayoutTransaction::create([
+                'legacy_btc_mobile_money_payout_id' => $payout->id,
+                'user_id' => $payout->user_id,
+                'wallet_id' => $payout->wallet_id,
+                'reference' => $payout->reference,
+                'idempotency_key' => $payout->idempotency_key,
+                'network' => $payout->network,
+                'country_code' => $countryCode,
+                'currency_code' => 'XAF',
+                'payout_rail' => 'mobile_money',
+                'operator' => $operator,
+                'recipient_reference' => $phone,
+                'recipient_details' => ['phone' => $phone],
+                'wallet_source' => $walletSource,
+                'funding_source' => $fundingSource,
+                'funding_status' => $payout->funding_status,
+                'funding_metadata' => [
+                    'source_metadata' => $sourceMetadata,
+                ],
+                'amount_sats' => $quote['amount_sats'],
+                'gross_amount_minor' => $quote['gross_xaf'],
+                'recipient_amount_minor' => $quote['payout_xaf'],
+                'provider_fee_minor' => $quote['provider_fee_xaf'],
+                'platform_fee_minor' => $quote['platform_fee_xaf'],
+                'quote_snapshot' => [
+                    'btc_usd_cents' => $quote['btc_usd_cents'],
+                    'usd_xaf_milli' => $quote['usd_xaf_milli'],
+                    'xaf_per_btc' => $quote['xaf_per_btc'],
+                    'btc_price_source' => $quote['btc_price_source'],
+                    'fx_rate_source' => $quote['fx_rate_source'],
+                    'input_mode' => $quote['input_mode'],
+                    'requested_amount_minor' => $quote['requested_xaf'],
+                    'market_xaf_per_btc' => $quote['market_xaf_per_btc'],
+                    'rate_markup_xaf_per_btc' => $quote['rate_markup_xaf_per_btc'],
+                ],
+                'rate_retrieved_at' => Carbon::parse($btcRetrievedAt),
+                'quote_expires_at' => $quoteExpiresAt,
+                'status' => $payout->status,
+                'challenge_expires_at' => $challengeExpiresAt,
+                'challenge_attempts' => 0,
+                'metadata' => $metadata,
+            ]);
+
+            return $payout;
+        }, 3);
     }
 
     private function calculate(string $amountMode, string $amount): array

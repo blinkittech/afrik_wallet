@@ -49,4 +49,14 @@ class MiddlewarePayoutProviderRegistryCapabilitiesTest extends TestCase
         $this->assertCount(0, $registry->supporting('CM', 'XAF', 'MTN'));
         $this->assertCount(1, $registry->supporting('CM', 'XAF', 'MTN', false));
     }
+    public function test_duplicate_adapter_registration_is_rejected(): void
+    {
+        $registry = new PayoutProviderRegistry();
+        $adapter = app(CamPayPayoutAdapter::class);
+        $registry->register($adapter);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $registry->register($adapter);
+    }
+
 }

@@ -4,6 +4,7 @@ namespace App\Middleware\Compliance\Limits;
 
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutLimitReservation;
+use App\Models\PayoutTransaction;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -21,7 +22,16 @@ class PayoutLimitReservationService
             throw ValidationException::withMessages(['compliance' => 'Valid payout amount and all unverified payout limits are required.']);
         }
 
-        $existing = PayoutLimitReservation::query()->where('payout_id', $payout->getKey())->lockForUpdate()->first();
+        $canonical = PayoutTransaction::query()->where('legacy_btc_mobile_money_payout_id', $payout->getKey())->lockForUpdate()->first();
+        if (! $canonical) {
+            throw new RuntimeException('Canonical payout transaction is required before reserving payout limits.');
+        }
+
+        $existing = PayoutLimitReservation::query()
+            ->where(function ($query) use ($payout, $canonical): void {
+                $query->where('payout_id', $payout->getKey())
+                    ->orWhere('payout_transaction_id', $canonical->getKey());
+            })->lockForUpdate()->first();
         if ($existing) {
             if ($existing->status === PayoutLimitReservation::STATUS_RELEASED) {
                 throw ValidationException::withMessages(['compliance' => 'The unverified payout allowance for this request has already been released. Request a new payout quote.']);
@@ -55,6 +65,7 @@ class PayoutLimitReservationService
 
         return PayoutLimitReservation::query()->create([
             'payout_id' => $payout->getKey(),
+            'payout_transaction_id' => $canonical->getKey(),
             'user_id' => $user->getKey(),
             'country_code' => $country,
             'currency_code' => $currency,
@@ -64,10 +75,10 @@ class PayoutLimitReservationService
         ]);
     }
 
-    public function consume(BtcMobileMoneyPayout $payout): void
+    public function consume(BtcMobileMoneyPayout|PayoutTransaction $payout): void
     {
         DB::transaction(function () use ($payout): void {
-            $reservation = PayoutLimitReservation::query()->where('payout_id', $payout->getKey())->lockForUpdate()->first();
+            $reservation = $this->findReservationForUpdate($payout);
             if (! $reservation || $reservation->status === PayoutLimitReservation::STATUS_CONSUMED) {
                 return;
             }
@@ -78,10 +89,10 @@ class PayoutLimitReservationService
         }, 3);
     }
 
-    public function release(BtcMobileMoneyPayout $payout, string $reason): void
+    public function release(BtcMobileMoneyPayout|PayoutTransaction $payout, string $reason): void
     {
         DB::transaction(function () use ($payout, $reason): void {
-            $reservation = PayoutLimitReservation::query()->where('payout_id', $payout->getKey())->lockForUpdate()->first();
+            $reservation = $this->findReservationForUpdate($payout);
             if (! $reservation || $reservation->status === PayoutLimitReservation::STATUS_RELEASED) {
                 return;
             }
@@ -92,4 +103,25 @@ class PayoutLimitReservationService
             ])->save();
         }, 3);
     }
+    private function findReservationForUpdate(BtcMobileMoneyPayout|PayoutTransaction $payout): ?PayoutLimitReservation
+    {
+        if ($payout instanceof PayoutTransaction) {
+            return PayoutLimitReservation::query()
+                ->where('payout_transaction_id', $payout->getKey())
+                ->lockForUpdate()->first();
+        }
+
+        $canonicalId = PayoutTransaction::query()
+            ->where('legacy_btc_mobile_money_payout_id', $payout->getKey())
+            ->value('id');
+
+        return PayoutLimitReservation::query()
+            ->where(function ($query) use ($payout, $canonicalId): void {
+                $query->where('payout_id', $payout->getKey());
+                if ($canonicalId !== null) {
+                    $query->orWhere('payout_transaction_id', $canonicalId);
+                }
+            })->lockForUpdate()->first();
+    }
+
 }

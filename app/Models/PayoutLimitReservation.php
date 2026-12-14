@@ -12,7 +12,7 @@ class PayoutLimitReservation extends Model
     public const STATUS_RELEASED = 'released';
 
     protected $fillable = [
-        'payout_id', 'user_id', 'country_code', 'currency_code', 'amount_minor',
+        'payout_id', 'payout_transaction_id', 'user_id', 'country_code', 'currency_code', 'amount_minor',
         'status', 'reserved_at', 'consumed_at', 'released_at', 'release_reason',
     ];
 
@@ -27,5 +27,6 @@ class PayoutLimitReservation extends Model
     }
 
     public function payout(): BelongsTo { return $this->belongsTo(BtcMobileMoneyPayout::class, 'payout_id'); }
+    public function payoutTransaction(): BelongsTo { return $this->belongsTo(PayoutTransaction::class, 'payout_transaction_id'); }
     public function user(): BelongsTo { return $this->belongsTo(User::class, 'user_id', 'uuid'); }
 }

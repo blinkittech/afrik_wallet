@@ -3,6 +3,7 @@
 namespace Tests\Feature\Bitcoin;
 
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\PayoutTransaction;
 use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
 use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
 use App\Models\LedgerAccount;
@@ -15,6 +16,7 @@ use App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Middleware\Operations\Payouts\PayoutOperatorService;
 use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Contracts\Providers\PayoutRailCapabilities;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutProviderConfiguration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -38,6 +40,59 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $this->assertDatabaseCount('ledger_transactions', 1);
         $this->assertDatabaseCount('ledger_entries', 2);
         $this->assertSame(-100_000, app(BitcoinUserBalanceService::class)->getPostedBalanceForAccount($userAccount));
+    }
+
+    public function test_legacy_lifecycle_updates_are_mirrored_to_the_canonical_payout(): void
+    {
+        [$payout] = $this->createInternalPayout();
+
+        $payout->forceFill([
+            'provider' => 'campay',
+            'provider_status' => 'SUBMITTING',
+            'submission_started_at' => now(),
+            'status' => BtcMobileMoneyPayout::STATUS_PROCESSING,
+        ])->save();
+
+        $canonical = PayoutTransaction::query()
+            ->where('legacy_btc_mobile_money_payout_id', $payout->id)
+            ->firstOrFail();
+
+        $this->assertSame('campay', $canonical->provider);
+        $this->assertSame('SUBMITTING', $canonical->provider_status);
+        $this->assertNotNull($canonical->provider_submission_claimed_at);
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_PROCESSING, $canonical->status);
+
+        $payout->forceFill([
+            'provider_reference' => 'CAMPAY-TEST-REFERENCE',
+            'provider_status' => 'SUCCESSFUL',
+            'provider_checked_at' => now(),
+            'status' => BtcMobileMoneyPayout::STATUS_SETTLED,
+            'settled_at' => now(),
+            'ledger_posted_at' => now(),
+            'reservation_released_at' => now(),
+        ])->save();
+
+        $canonical->refresh();
+        $this->assertSame('CAMPAY-TEST-REFERENCE', $canonical->provider_reference);
+        $this->assertSame('SUCCESSFUL', $canonical->provider_status);
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_SETTLED, $canonical->status);
+        $this->assertNotNull($canonical->settled_at);
+        $this->assertNotNull($canonical->ledger_posted_at);
+        $this->assertNotNull($canonical->reservation_released_at);
+    }
+
+    public function test_canonical_sync_does_not_create_a_missing_transaction(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        PayoutTransaction::query()
+            ->where('legacy_btc_mobile_money_payout_id', $payout->id)
+            ->delete();
+
+        $payout->forceFill(['status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN])->save();
+
+        $this->assertDatabaseMissing('payout_transactions', [
+            'legacy_btc_mobile_money_payout_id' => $payout->id,
+        ]);
     }
 
     public function test_duplicate_success_callback_does_not_post_a_second_debit(): void
@@ -86,7 +141,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(PayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->with(Mockery::on(
             fn (array $request) => $request['external_reference'] === $payout->reference
@@ -103,6 +158,45 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $this->assertNull($payout->fresh()->provider_reference);
         $this->assertSame('PENDING', $payout->fresh()->provider_status);
         $this->assertNotNull($payout->fresh()->submission_started_at);
+
+        $canonical = PayoutTransaction::query()
+            ->where('legacy_btc_mobile_money_payout_id', $payout->id)
+            ->firstOrFail();
+        $this->assertSame('campay', $canonical->provider);
+        $this->assertSame('PENDING', $canonical->provider_status);
+        $this->assertNotNull($canonical->provider_submission_claimed_at);
+    }
+
+    public function test_provider_submission_uses_canonical_amount_and_recipient(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+
+        // Deliberately corrupt the legacy projection through the query builder.
+        // Provider submission must still use the immutable canonical quote.
+        BtcMobileMoneyPayout::query()->whereKey($payout->id)->update([
+            'gross_xaf' => 99999,
+            'recipient_phone' => '237699999999',
+        ]);
+
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
+        $provider->shouldReceive('submit')->once()->with(Mockery::on(
+            fn (array $request) => $request['external_reference'] === $payout->reference
+                && $request['amount'] === 60000
+                && $request['currency'] === 'XAF'
+                && $request['recipient'] === '237670000000'
+        ))->andReturn(['status' => 'PENDING']);
+
+        $this->registerProvider($provider);
+        $this->assertTrue(app(BtcMobileMoneyPayoutDispatchService::class)->dispatch((int) $payout->id));
+
+        $canonical = PayoutTransaction::query()
+            ->where('legacy_btc_mobile_money_payout_id', $payout->id)
+            ->firstOrFail();
+        $this->assertSame(60000, $canonical->gross_amount_minor);
+        $this->assertSame('237670000000', $canonical->recipient_reference);
+        $this->assertNotNull($canonical->provider_submission_claimed_at);
     }
 
     public function test_successful_provider_status_with_wrong_recipient_amount_is_not_settled(): void
@@ -111,7 +205,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(PayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'reference' => 'CAMPAY-AMOUNT-MISMATCH-001',
@@ -146,7 +240,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(PayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'external_reference' => $payout->reference,
@@ -175,7 +269,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(PayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'reference' => 'CAMPAY-REAL-WORLD-001',
@@ -275,7 +369,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(PayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturnUsing(function () use ($payout, $settlement): array {
             $payout->fresh()->forceFill([
@@ -320,7 +414,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
 
-        $provider = Mockery::mock(PayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturnUsing(function () use ($payout, $settlement): array {
             $payout->fresh()->forceFill([
@@ -362,7 +456,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         [$payout] = $this->createInternalPayout();
         app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
 
-        $provider = Mockery::mock(PayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andThrow(new \RuntimeException('Connection timed out after request write.'));
 
@@ -386,7 +480,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         [$payout] = $this->createInternalPayout();
         app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
 
-        $provider = Mockery::mock(PayoutProvider::class);
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->andReturn([
             'reference' => 'CAMPAY-WRONG-AFRIK-REF-001',
@@ -424,7 +518,8 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $provider->shouldReceive('countries')->andReturn(['CM']);
         $provider->shouldReceive('currencies')->andReturn(['XAF']);
         $provider->shouldReceive('operators')->andReturn(['MTN', 'ORANGE']);
-        app(PayoutProviderRegistry::class)->register($provider);
+        $provider->shouldReceive('rails')->andReturn(['mobile_money']);
+        app(PayoutProviderRegistry::class)->register($provider, replace: true);
     }
 
     private function createInternalPayout(): array
@@ -483,6 +578,34 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
             'authorized_at' => now(),
             'reserved_at' => now(),
             'funding_status' => 'not_required',
+        ]);
+
+        PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => $payout->id,
+            'user_id' => $payout->user_id,
+            'wallet_id' => $payout->wallet_id,
+            'reference' => $payout->reference,
+            'idempotency_key' => $payout->idempotency_key,
+            'network' => $payout->network,
+            'country_code' => 'CM',
+            'currency_code' => 'XAF',
+            'payout_rail' => 'mobile_money',
+            'operator' => $payout->operator,
+            'recipient_reference' => $payout->recipient_phone,
+            'recipient_details' => ['phone' => $payout->recipient_phone],
+            'wallet_source' => $payout->wallet_source,
+            'funding_source' => $payout->funding_source,
+            'funding_status' => $payout->funding_status,
+            'amount_sats' => $payout->amount_sats,
+            'gross_amount_minor' => $payout->gross_xaf,
+            'recipient_amount_minor' => $payout->payout_xaf,
+            'provider_fee_minor' => $payout->provider_fee_xaf,
+            'platform_fee_minor' => $payout->platform_fee_xaf,
+            'quote_snapshot' => ['test_fixture' => true],
+            'quote_expires_at' => $payout->quote_expires_at,
+            'status' => $payout->status,
+            'authorized_at' => $payout->authorized_at,
+            'reserved_at' => $payout->reserved_at,
         ]);
 
         return [$payout, $userAccount];

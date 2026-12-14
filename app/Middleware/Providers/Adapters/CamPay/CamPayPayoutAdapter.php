@@ -7,7 +7,7 @@ use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use App\Middleware\Contracts\Providers\PayoutProviderDiagnostics;
 
 /** Middleware adapter around the existing CamPay API implementation. */
-class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics
+class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics, \App\Middleware\Contracts\Providers\PayoutRailCapabilities
 {
     public function __construct(private readonly CamPayApiClient $campay)
     {
@@ -31,6 +31,11 @@ class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, Payou
     public function operators(): array
     {
         return $this->campay->operators();
+    }
+
+    public function rails(): array
+    {
+        return ['mobile_money'];
     }
 
     public function submit(array $transfer): array

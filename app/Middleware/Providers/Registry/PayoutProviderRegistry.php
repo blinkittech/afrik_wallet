@@ -15,11 +15,15 @@ class PayoutProviderRegistry
     /** @var array<string, PayoutProvider> */
     private array $providers = [];
 
-    public function register(PayoutProvider $provider): void
+    public function register(PayoutProvider $provider, bool $replace = false): void
     {
         $identifier = strtolower(trim($provider->identifier()));
         if ($identifier === '' || ! preg_match('/^[a-z0-9_-]{2,64}$/', $identifier)) {
             throw new InvalidArgumentException('A valid provider identifier is required.');
+        }
+
+        if (isset($this->providers[$identifier]) && ! $replace) {
+            throw new InvalidArgumentException("Payout provider [{$identifier}] is already registered. Explicit replacement is required.");
         }
 
         $this->providers[$identifier] = $provider;
@@ -93,14 +97,27 @@ class PayoutProviderRegistry
         return $reports;
     }
 
+    /**
+     * Effective enablement is deliberately fail-closed:
+     *  - the adapter must be present in the code-owned registry;
+     *  - its deployment environment switch must be on;
+     *  - once the DB catalogue exists, its DB enablement must also be on.
+     *
+     * This lets operations disable a provider immediately through deployment
+     * configuration, while the DB remains the explicit operational approval.
+     */
     public function isEnabled(string $identifier): bool
     {
-        if (self::configurationTableAvailable()) {
-            // Once the database catalogue exists, a missing row is disabled.
-            return (bool) (self::configuration($identifier)?->enabled ?? false);
+        $key = strtolower(trim($identifier));
+        if (! isset($this->providers[$key]) || ! self::deploymentEnabled($key)) {
+            return false;
         }
 
-        return (bool) config('services.' . strtolower(trim($identifier)) . '.enabled', false);
+        if (self::configurationTableAvailable()) {
+            return (bool) (self::configuration($key)?->enabled ?? false);
+        }
+
+        return true;
     }
 
     public static function defaultIdentifier(): string
@@ -120,7 +137,7 @@ class PayoutProviderRegistry
         )));
     }
 
-    /** Global deployment kill-switch plus database-owned provider enablement. */
+    /** Global and provider deployment kill-switches plus DB approval. */
     public static function defaultEnabled(): bool
     {
         if (! (bool) config('services.fiat_payouts.enabled', false)) {
@@ -128,7 +145,7 @@ class PayoutProviderRegistry
         }
 
         $identifier = self::defaultIdentifier();
-        if ($identifier === '') {
+        if ($identifier === '' || ! self::deploymentEnabled($identifier)) {
             return false;
         }
 
@@ -136,6 +153,13 @@ class PayoutProviderRegistry
             return (bool) (self::configuration($identifier)?->enabled ?? false);
         }
 
+        return true;
+    }
+
+    private static function deploymentEnabled(string $identifier): bool
+    {
+        // Provider-specific deployment switch is a hard ceiling. It is not
+        // overridden by a database row that remains enabled.
         return (bool) config('services.' . $identifier . '.enabled', false);
     }
 

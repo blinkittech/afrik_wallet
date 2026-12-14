@@ -7,6 +7,7 @@ use App\Middleware\Payments\Payouts\Adapters\BtcMobileMoneySettlementGatewayAdap
 use App\Middleware\Capabilities\CameroonPayoutCapabilities;
 use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Models\PayoutProviderConfiguration;
+use App\Models\PayoutTransaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use Tests\TestCase;
@@ -31,6 +32,8 @@ class MiddlewareFoundationTest extends TestCase
         PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => true, 'is_default' => true]);
 
         $registry = app(PayoutProviderRegistry::class);
+
+        $this->assertSame(\App\Middleware\Providers\Adapters\CamPay\CamPayPayoutAdapter::class, config('middleware.payout_providers.campay.adapter'));
 
         $provider = $registry->get('campay');
 
@@ -76,5 +79,10 @@ class MiddlewareFoundationTest extends TestCase
     {
         $this->assertInstanceOf(BtcMobileMoneySettlementGatewayAdapter::class, app(PayoutSettlementGateway::class));
         $this->assertInstanceOf(BtcMobileMoneySettlementGatewayAdapter::class, app(BtcMobileMoneySettlementGatewayAdapter::class));
+
+        $settle = new \ReflectionMethod(PayoutSettlementGateway::class, 'settle');
+        $fail = new \ReflectionMethod(PayoutSettlementGateway::class, 'fail');
+        $this->assertSame(PayoutTransaction::class, $settle->getParameters()[0]->getType()->getName());
+        $this->assertSame(PayoutTransaction::class, $fail->getParameters()[0]->getType()->getName());
     }
 }

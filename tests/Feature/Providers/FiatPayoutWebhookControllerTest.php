@@ -3,6 +3,7 @@
 namespace Tests\Feature\Providers;
 
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Middleware\Contracts\Providers\PayoutProvider;
@@ -45,6 +46,42 @@ class FiatPayoutWebhookControllerTest extends TestCase
         $this->postJson('/api/webhooks/campay/btc-mobile-money', ['event' => 'callback'])
             ->assertNotFound()
             ->assertJsonPath('ok', false);
+    }
+
+    public function test_legacy_payout_without_canonical_record_is_rejected_fail_closed(): void
+    {
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        $payout = BtcMobileMoneyPayout::query()->create([
+            'user_id' => $user->getKey(), 'wallet_id' => $wallet->id,
+            'reference' => 'AFR-LEGACY-WITHOUT-CANONICAL',
+            'idempotency_key' => (string) fake()->uuid(), 'network' => 'main', 'wallet_source' => 'onchain',
+            'funding_source' => 'internal', 'operator' => 'MTN', 'recipient_phone' => '237670000000',
+            'input_mode' => 'BTC', 'amount_sats' => 100_000, 'btc_usd_cents' => 100_000_000,
+            'usd_xaf_milli' => 600_000, 'xaf_per_btc' => 60_000_000, 'gross_xaf' => 60_000,
+            'provider_fee_xaf' => 600, 'platform_fee_xaf' => 0, 'payout_xaf' => 59_400,
+            'btc_price_source' => 'test', 'fx_rate_source' => 'test', 'quote_expires_at' => now()->addMinutes(5),
+            'status' => BtcMobileMoneyPayout::STATUS_PROCESSING, 'authorized_at' => now(),
+            'reserved_at' => now(), 'funding_status' => 'not_required', 'provider' => 'campay',
+        ]);
+
+        $this->registerProvider([
+            'provider' => 'campay',
+            'external_reference' => $payout->reference,
+            'reference' => 'CP-LEGACY-NO-CANONICAL',
+            'status' => 'SUCCESSFUL',
+            'currency' => 'XAF',
+            'operator' => 'MTN',
+        ]);
+
+        $this->postJson('/api/webhooks/campay/btc-mobile-money', ['event' => 'callback'])
+            ->assertStatus(409)
+            ->assertJsonPath('ok', false);
+
+        $this->assertDatabaseMissing('payout_transactions', ['reference' => $payout->reference]);
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_PROCESSING, $payout->fresh()->status);
     }
 
     public function test_callback_provider_identity_must_match_normalized_provider(): void
@@ -104,7 +141,7 @@ class FiatPayoutWebhookControllerTest extends TestCase
             $provider->shouldReceive('normalizeWebhook')->andReturn($event);
         }
 
-        app(PayoutProviderRegistry::class)->register($provider);
+        app(PayoutProviderRegistry::class)->register($provider, replace: true);
 
         return $provider;
     }

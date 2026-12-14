@@ -112,6 +112,7 @@ class CamPayPayoutAdapterTest extends TestCase
 
     public function test_registry_resolves_enabled_default_provider(): void
     {
+        config(['services.campay.enabled' => true]);
         $registry = new PayoutProviderRegistry();
         $provider = app(CamPayPayoutAdapter::class);
         $registry->register($provider);
