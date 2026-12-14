@@ -2,118 +2,195 @@
 
 namespace App\Middleware\Operations\Payouts;
 
+use App\Middleware\Compliance\Limits\PayoutLimitReservationService;
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\PayoutTransaction;
+use App\Models\PayoutLimitReservation;
+use App\Models\User;
 use App\Services\Activity\ActivityLogger;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/** Audited operator actions for exceptional payout reconciliation cases. */
+/** Audited, fail-closed operator actions for exceptional payout reconciliation cases. */
 final class PayoutOperatorService
 {
     public function __construct(private readonly ActivityLogger $activityLogger)
     {
     }
 
-    public function linkProviderReference(string $transferReference, string $providerReference): bool
-    {
+    public function linkProviderReference(
+        string $transferReference,
+        string $providerReference,
+        ?User $actor = null,
+        ?Request $request = null,
+        ?string $reason = null,
+    ): bool {
         $transferReference = trim($transferReference);
         $providerReference = trim($providerReference);
 
-        if ($transferReference === '' || $providerReference === '' || strlen($providerReference) > 255) {
+        if ($transferReference === '' || $providerReference === '' || strlen($providerReference) > 100) {
             return false;
         }
 
-        $payout = BtcMobileMoneyPayout::query()->where('reference', $transferReference)->first();
-        if (! $payout) {
-            return false;
-        }
-
-        $updated = DB::transaction(function () use ($payout, $providerReference): bool {
-            $locked = BtcMobileMoneyPayout::query()->whereKey($payout->id)->lockForUpdate()->firstOrFail();
-
-            if (! in_array($locked->status, [
-                BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-                BtcMobileMoneyPayout::STATUS_PROCESSING,
-            ], true) || $locked->provider_reference !== null
-                || $locked->reservation_released_at !== null
-                || $locked->ledger_posted_at === null
-                || $locked->submission_started_at === null
-                || BtcMobileMoneyPayout::query()
-                    ->where('provider_reference', $providerReference)
-                    ->where('id', '<>', $locked->id)
-                    ->exists()) {
+        $updated = DB::transaction(function () use ($transferReference, $providerReference, $actor, $request, $reason): bool {
+            $canonical = PayoutTransaction::query()
+                ->where('reference', $transferReference)
+                ->lockForUpdate()
+                ->first();
+            if (! $canonical || ! $canonical->legacy_btc_mobile_money_payout_id) {
                 return false;
             }
 
-            $locked->forceFill([
+            $legacy = BtcMobileMoneyPayout::query()
+                ->whereKey($canonical->legacy_btc_mobile_money_payout_id)
+                ->lockForUpdate()
+                ->first();
+            if (! $legacy) {
+                return false;
+            }
+
+            $eligible = [PayoutTransaction::STATUS_PROVIDER_UNKNOWN, PayoutTransaction::STATUS_PROCESSING];
+            if (! in_array($canonical->status, $eligible, true)
+                || ! in_array($legacy->status, $eligible, true)
+                || $canonical->provider === null
+                || ($legacy->provider !== null && ! hash_equals(strtolower((string) $canonical->provider), strtolower((string) $legacy->provider)))
+                || $canonical->provider_reference !== null
+                || $legacy->provider_reference !== null
+                || $canonical->reservation_released_at !== null
+                || $legacy->reservation_released_at !== null
+                || $canonical->ledger_posted_at === null
+                || $legacy->ledger_posted_at === null
+                || $canonical->provider_submission_claimed_at === null
+                || $legacy->submission_started_at === null
+                || PayoutTransaction::query()->where('provider_reference', $providerReference)->where('id', '<>', $canonical->getKey())->exists()
+                || BtcMobileMoneyPayout::query()->where('provider_reference', $providerReference)->where('id', '<>', $legacy->getKey())->exists()) {
+                return false;
+            }
+
+            $canonical->forceFill([
+                'provider_reference' => $providerReference,
+                'provider_checked_at' => null,
+                'status' => PayoutTransaction::STATUS_PROCESSING,
+            ])->save();
+
+            $legacy->forceFill([
+                'provider' => $canonical->provider,
                 'provider_reference' => $providerReference,
                 'provider_checked_at' => null,
                 'status' => BtcMobileMoneyPayout::STATUS_PROCESSING,
             ])->save();
 
-            return true;
-        }, 3);
-
-        if ($updated) {
             $this->activityLogger->log(
-                'bitcoin.mobile_money.provider_reference_linked',
-                null,
+                'bitcoin.payout.provider_reference_linked',
+                $actor,
                 'An operator linked a manually verified provider reference for payout reconciliation.',
                 [
                     'transfer_reference' => $transferReference,
                     'provider_reference' => $providerReference,
-                    'provider' => $payout->provider,
-                    'performed_via' => 'artisan',
-                ]
+                    'reason' => $reason,
+                    'performed_via' => $actor ? 'admin_api' : 'artisan',
+                ],
+                $request,
             );
-        }
+
+            return true;
+        }, 3);
 
         return $updated;
     }
 
-    public function releaseUnknownReservation(string $transferReference): bool
-    {
+    public function releaseUnknownReservation(
+        string $transferReference,
+        ?User $actor = null,
+        ?Request $request = null,
+        ?string $reason = null,
+    ): bool {
         $transferReference = trim($transferReference);
         if ($transferReference === '') {
             return false;
         }
 
-        $payout = BtcMobileMoneyPayout::query()->where('reference', $transferReference)->first();
-        if (! $payout) {
-            return false;
-        }
-
-        $updated = DB::transaction(function () use ($payout): bool {
-            $locked = BtcMobileMoneyPayout::query()->whereKey($payout->id)->lockForUpdate()->firstOrFail();
-
-            if ($locked->status !== BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN
-                || $locked->provider_reference !== null
-                || $locked->reserved_at === null
-                || $locked->submission_started_at === null
-                || $locked->reservation_released_at !== null
-                || $locked->ledger_posted_at !== null
-                || $locked->submission_started_at->gt(now()->subMinutes(15))) {
+        $reason = trim((string) ($reason ?: 'Operator verified with the assigned payout provider that no disbursement was accepted.'));
+        $updated = DB::transaction(function () use ($transferReference, $reason, $actor, $request): bool {
+            $canonical = PayoutTransaction::query()
+                ->where('reference', $transferReference)
+                ->lockForUpdate()
+                ->first();
+            if (! $canonical || ! $canonical->legacy_btc_mobile_money_payout_id) {
                 return false;
             }
 
-            $locked->forceFill([
-                'status' => BtcMobileMoneyPayout::STATUS_FAILED,
-                'reservation_released_at' => now(),
-                'failure_reason' => 'Operator verified with the assigned payout provider that no disbursement was accepted.',
+            $legacy = BtcMobileMoneyPayout::query()
+                ->whereKey($canonical->legacy_btc_mobile_money_payout_id)
+                ->lockForUpdate()
+                ->first();
+            if (! $legacy) {
+                return false;
+            }
+
+            if ($canonical->status !== PayoutTransaction::STATUS_PROVIDER_UNKNOWN
+                || $legacy->status !== BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN
+                || $canonical->provider_reference !== null
+                || $legacy->provider_reference !== null
+                || $canonical->provider === null
+                || ($legacy->provider !== null && ! hash_equals(strtolower((string) $canonical->provider), strtolower((string) $legacy->provider)))
+                || $canonical->reserved_at === null
+                || $legacy->reserved_at === null
+                || $canonical->provider_submission_claimed_at === null
+                || $legacy->submission_started_at === null
+                || $canonical->reservation_released_at !== null
+                || $legacy->reservation_released_at !== null
+                || $canonical->ledger_posted_at !== null
+                || $legacy->ledger_posted_at !== null
+                || in_array(strtoupper((string) $canonical->provider_status), ['SUCCESSFUL', 'SETTLED', 'COMPLETED'], true)
+                || in_array(strtoupper((string) $legacy->provider_status), ['SUCCESSFUL', 'SETTLED', 'COMPLETED'], true)
+                || $canonical->provider_submission_claimed_at->gt(now()->subMinutes(15))
+                || $legacy->submission_started_at->gt(now()->subMinutes(15))) {
+                return false;
+            }
+
+            $limitReservation = PayoutLimitReservation::query()
+                ->where('payout_transaction_id', $canonical->getKey())
+                ->lockForUpdate()
+                ->first();
+            if ($limitReservation && $limitReservation->status !== PayoutLimitReservation::STATUS_RESERVED) {
+                return false;
+            }
+
+            $now = now();
+            $failure = 'Operator verified with the assigned payout provider that no disbursement was accepted. ' . $reason;
+            $canonical->forceFill([
+                'status' => PayoutTransaction::STATUS_FAILED,
+                'reservation_released_at' => $now,
+                'failure_reason' => $failure,
                 'provider_status' => 'NOT_FOUND_VERIFIED',
-                'provider_checked_at' => now(),
+                'provider_checked_at' => $now,
             ])->save();
+
+            $legacy->forceFill([
+                'status' => BtcMobileMoneyPayout::STATUS_FAILED,
+                'reservation_released_at' => $now,
+                'failure_reason' => $failure,
+                'provider_status' => 'NOT_FOUND_VERIFIED',
+                'provider_checked_at' => $now,
+            ])->save();
+
+            app(PayoutLimitReservationService::class)->release($canonical, $failure);
+
+            $this->activityLogger->log(
+                'bitcoin.payout.unknown_reservation_released',
+                $actor,
+                'An operator released an uncertain BTC reservation after verifying with the assigned provider that no payout exists.',
+                [
+                    'transfer_reference' => $transferReference,
+                    'reason' => $reason,
+                    'performed_via' => $actor ? 'admin_api' : 'artisan',
+                ],
+                $request,
+            );
 
             return true;
         }, 3);
-
-        if ($updated) {
-            $this->activityLogger->log(
-                'bitcoin.mobile_money.unknown_reservation_released',
-                null,
-                'An operator released an uncertain BTC reservation after verifying with the assigned provider that no payout exists.',
-                ['transfer_reference' => $transferReference, 'provider' => $payout->provider, 'performed_via' => 'artisan']
-            );
-        }
 
         return $updated;
     }

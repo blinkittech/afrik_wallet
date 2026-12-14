@@ -152,7 +152,15 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     ->group(function (): void {
         Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
 
+        Route::get('/payout-transactions', [\App\Http\Controllers\Api\Admin\PayoutTransactionController::class, 'index'])->name('payout-transactions.index');
+        Route::get('/payout-transactions/{payout}', [\App\Http\Controllers\Api\Admin\PayoutTransactionController::class, 'show'])->whereNumber('payout')->name('payout-transactions.show');
+        Route::post('/payout-transactions/{payout}/provider-reference', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'linkProviderReference'])->whereNumber('payout')->middleware('throttle:10,1')->name('payout-transactions.provider-reference');
+        Route::post('/payout-transactions/{payout}/release-unknown-reservation', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'releaseUnknownReservation'])->whereNumber('payout')->middleware('throttle:5,1')->name('payout-transactions.release-unknown-reservation');
+        Route::post('/payout-transactions/{payout}/reconcile', [\App\Http\Controllers\Api\Admin\PayoutTransactionOperationsController::class, 'reconcile'])->whereNumber('payout')->middleware('throttle:10,1')->name('payout-transactions.reconcile');
+
         Route::get('/payment-providers', [PayoutProviderConfigurationController::class, 'index'])->name('payment-providers.index');
+        Route::get('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'index'])->name('settings.index');
+        Route::patch('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'update'])->middleware('throttle:10,1')->name('settings.update');
         Route::get('/system/health', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'show'])->name('system.health');
         Route::post('/system/diagnostics', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'diagnose'])->name('system.diagnostics');
         Route::patch('/payment-providers/{providerIdentifier}', [PayoutProviderConfigurationController::class, 'update'])->where('providerIdentifier', '[a-z0-9_-]+')->name('payment-providers.update');

@@ -26,7 +26,46 @@ class PayoutRiskAssessmentController extends Controller
     public function show(int $assessment): JsonResponse
     {
         $record = PayoutRiskAssessment::query()->with(['user:uuid,name,email', 'payout', 'reviewer:uuid,name,email'])->findOrFail($assessment);
-        return response()->json(['success' => true, 'data' => $record]);
+        $payout = $record->payout;
+
+        return response()->json(['success' => true, 'data' => [
+            'id' => $record->id,
+            'payout_id' => $record->payout_id,
+            'user' => $record->user ? [
+                'uuid' => $record->user->uuid,
+                'name' => $record->user->name,
+                'email' => $record->user->email,
+            ] : null,
+            'country_code' => $record->country_code,
+            'currency_code' => $record->currency_code,
+            'amount_minor' => (int) $record->amount_minor,
+            'risk_score' => (int) $record->risk_score,
+            'decision' => $record->decision,
+            'status' => $record->status,
+            'reasons' => $record->reasons,
+            'reviewed_by' => $record->reviewed_by,
+            'reviewed_at' => $record->reviewed_at?->toISOString(),
+            'review_reason' => $record->review_reason,
+            'reviewer' => $record->reviewer ? [
+                'uuid' => $record->reviewer->uuid,
+                'name' => $record->reviewer->name,
+                'email' => $record->reviewer->email,
+            ] : null,
+            'payout' => $payout ? [
+                'id' => $payout->id,
+                'reference' => $payout->reference,
+                'status' => $payout->status,
+                'country_code' => $payout->country_code,
+                'operator' => $payout->operator,
+                'recipient_phone' => $payout->recipient_phone,
+                'payout_amount_minor' => (int) $payout->payout_xaf,
+                'provider' => $payout->provider,
+                'provider_reference' => $payout->provider_reference,
+                'provider_status' => $payout->provider_status,
+            ] : null,
+            'created_at' => $record->created_at?->toISOString(),
+            'updated_at' => $record->updated_at?->toISOString(),
+        ]]);
     }
 
     public function decide(Request $request, int $assessment, ActivityLogger $activity): JsonResponse

@@ -32,6 +32,10 @@ class CountryPayoutCompliancePolicyTest extends TestCase
             'unverified_monthly_limit_minor' => 500000,
             'updated_by' => $admin->getKey(),
         ]);
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $admin->getKey(),
+            'event' => 'compliance.country_payout_policy_updated',
+        ]);
     }
 
     public function test_policy_rejects_currency_not_configured_for_country(): void

@@ -21,7 +21,7 @@ class PayoutProviderConfigurationController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $records->map(function (PayoutProviderConfiguration $record) use ($registered): array {
+            'data' => $records->map(function (PayoutProviderConfiguration $record) use ($registered, $providers): array {
                 $adapter = $registered->get($record->identifier);
                 return [
                     'identifier' => $record->identifier,
@@ -31,7 +31,7 @@ class PayoutProviderConfigurationController extends Controller
                     'countries' => $record->countries ?? [],
                     'currencies' => $record->currencies ?? [],
                     'operators' => $record->operators ?? [],
-                    'effective' => $adapter !== null && $record->enabled && $record->is_default && (bool) config('services.fiat_payouts.enabled', false),
+                    'effective' => $adapter !== null && $providers->isEnabled($record->identifier) && (bool) config('services.fiat_payouts.enabled', false),
                     'changed_at' => $record->updated_at?->toISOString(),
                     'change_reason' => $record->change_reason,
                 ];
@@ -119,7 +119,7 @@ class PayoutProviderConfigurationController extends Controller
                 'countries' => $record->countries ?? [],
                 'currencies' => $record->currencies ?? [],
                 'operators' => $record->operators ?? [],
-                'effective' => (bool) $record->enabled && (bool) $record->is_default && (bool) config('services.fiat_payouts.enabled', false),
+                'effective' => $providers->isEnabled($identifier) && (bool) config('services.fiat_payouts.enabled', false),
             ],
         ]);
     }

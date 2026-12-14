@@ -300,7 +300,12 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
     {
         [$payout] = $this->createInternalPayout();
         app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+        // debitForDispatch locks and updates a separately loaded model. Refresh
+        // this fixture before changing lifecycle fields so a stale null
+        // ledger_posted_at value cannot overwrite the posted debit timestamp.
+        $payout->refresh();
         $payout->forceFill([
+            'provider' => 'campay',
             'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
             'submission_started_at' => now()->subMinutes(20),
         ])->save();
@@ -322,8 +327,14 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $settlement->debitForDispatch($first);
         $settlement->debitForDispatch($second);
 
+        // The settlement service updates locked model instances, not these
+        // original fixture objects. Refresh both before changing their state.
+        $first->refresh();
+        $second->refresh();
+
         foreach ([$first, $second] as $payout) {
             $payout->forceFill([
+                'provider' => 'campay',
                 'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
                 'submission_started_at' => now()->subMinutes(20),
             ])->save();
@@ -339,6 +350,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
     {
         [$payout] = $this->createInternalPayout();
         $payout->forceFill([
+            'provider' => 'campay',
             'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
             'submission_started_at' => now()->subMinutes(5),
         ])->save();
@@ -352,6 +364,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
     {
         [$payout] = $this->createInternalPayout();
         $payout->forceFill([
+            'provider' => 'campay',
             'status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
             'submission_started_at' => now()->subMinutes(20),
         ])->save();

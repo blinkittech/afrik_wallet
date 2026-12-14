@@ -69,7 +69,19 @@ Mainnet keys additionally require an active Developer Mode account and current e
 2. Account readiness.
 3. `EnsureAdminUser`.
 
-Administrator access is separate from Developer Mode and Developer API keys. Provider activation/default routing, compliance review, KYC review, risk decisions, activity-log access, user administration, and IP-block management are administrator operations.
+Administrator access is separate from Developer Mode and Developer API keys. Provider activation/default routing, compliance review, KYC review, payout risk decisions, canonical payout inspection, exceptional payout reconciliation actions, activity-log access, user administration, and IP-block management are administrator operations.
+
+Canonical payout administration routes:
+
+| Route | Purpose | Additional safety |
+|---|---|---|
+| `GET /api/admin/payout-transactions` | Filter and paginate canonical payout records | Read-only; raw provider payloads excluded |
+| `GET /api/admin/payout-transactions/{payout}` | Inspect canonical quote, recipient, funding, provider, ledger, reservation, and legacy projection | Read-only |
+| `POST /api/admin/payout-transactions/{payout}/provider-reference` | Link a manually verified provider reference | Explicit verification confirmation, immutable provider assignment, locked canonical/legacy records, no submission |
+| `POST /api/admin/payout-transactions/{payout}/release-unknown-reservation` | Release a stale unknown reservation after provider absence verification | Explicit confirmation, 15-minute minimum age, no provider reference, no posted BTC debit, audited reason |
+| `POST /api/admin/payout-transactions/{payout}/reconcile` | Request one provider status lookup | Existing reference required; calls status reconciliation only, never provider submission |
+
+These operator actions are individually throttled and activity-logged with the acting administrator. See `docs/PHASE_D_ADMIN_PAYOUT_OPERATIONS.md` for request bodies and invariants.
 
 ## Provider callbacks
 
@@ -83,3 +95,13 @@ The `LayerBoundaryTest` checks that every Developer API v1 route except `/api/v1
 
 | `GET /api/admin/system/health` | User API token + active account + administrator | Read-only operational status |
 | `POST /api/admin/system/diagnostics` | User API token + active account + administrator | Read-only local node diagnostics |
+
+
+## Runtime settings administration
+
+| Route | Purpose | Additional safety |
+|---|---|---|
+| `GET /api/admin/settings` | Read approved runtime business settings and deployment-control status | Secrets omitted; deployment controls are explicitly read-only |
+| `PATCH /api/admin/settings` | Update approved runtime business settings | Code allowlist, integer bounds, required reason, transaction, audit log, throttled |
+
+Runtime-editable settings cover Bitcoin deposit/payout policy, Lightning amount/fee/expiry limits, and the existing BTC-to-XAF payout quote, fee, amount, and funding-confirmation policy. Bitcoin node identity and credentials, Lightning node identity and credentials, payout execution/broadcast/hold switches, global fiat payout gate, provider credentials, adapter registration, and corridor activation are deployment-controlled and cannot be changed through this API. See `PHASE-E-SETTINGS-API.md`.

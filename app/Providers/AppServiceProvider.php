@@ -21,6 +21,7 @@ use App\Services\Bitcoin\BitcoinRpcClient;
 use App\Services\Bitcoin\BtcMobileMoneySettlementService;
 use App\Services\Bitcoin\PayoutSettlementService;
 use App\Services\Lightning\LndRestClient;
+use App\Services\Settings\RuntimeSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\ServiceProvider;
@@ -98,5 +99,9 @@ class AppServiceProvider extends ServiceProvider
         BtcMobileMoneyPayout::observe(BtcMobileMoneyPayoutObserver::class);
         BitcoinTransaction::observe(BitcoinNotificationObserver::class);
         BitcoinPayout::observe(BitcoinNotificationObserver::class);
+
+        // Apply allowlisted DB-backed business settings. RuntimeSettings safely
+        // skips this when the database is unavailable or migrations are pending.
+        $this->app->make(RuntimeSettings::class)->apply();
     }
 }
