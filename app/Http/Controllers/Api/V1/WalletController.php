@@ -16,7 +16,8 @@ class WalletController extends Controller
     public function show(Request $request): JsonResponse
     {
         $user = $request->user();
-        $network = $request->attributes->get('developer_api_key')->network;
+        $apiKey = $request->attributes->get('developer_api_key');
+        $network = $apiKey->network;
 
         $wallet = Wallet::query()
             ->where('user_id', $user->getKey())
@@ -34,7 +35,7 @@ class WalletController extends Controller
             ]);
         }
 
-        $address = $wallet->activeAddress()->latest('id')->first();
+        $address = $wallet->activeAddress()->where('developer_app_id', $apiKey->developer_app_id)->latest('id')->first();
 
         return response()->json([
             'success' => true,
@@ -71,7 +72,8 @@ class WalletController extends Controller
         $user = $request->user();
 
         try {
-            $address = $addressService->getOrCreateAddress($user);
+            $apiKey = $request->attributes->get('developer_api_key');
+            $address = $addressService->getOrCreateAddress($user, $apiKey?->developer_app_id);
 
             return response()->json([
                 'success' => true,

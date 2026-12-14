@@ -415,7 +415,7 @@ class LightningWalletService
                 $metadata['user_api'] = ['request_hash' => $requestHash];
             }
 
-            return LightningPayment::query()->create([
+            $payment = LightningPayment::query()->create([
                 'user_id' => $lockedUser->getKey(),
                 'wallet_id' => $wallet->getKey(),
                 'reference' => 'LN-OUT-'.Str::upper(Str::random(18)),
@@ -434,6 +434,9 @@ class LightningWalletService
                 'challenge_expires_at' => now()->addMinutes(5),
                 'metadata' => $metadata,
             ]);
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->reserve($lockedUser, 'lightning_send', $payment->reference, $amountSats + $feeLimit, 'SAT');
+            return $payment;
         }, 3);
 
         $this->activityLogger->log('lightning.wallet.payment_review_created', $user,
@@ -455,6 +458,11 @@ class LightningWalletService
             $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $record = LightningPayment::query()->where('user_id', $lockedUser->getKey())
                 ->whereKey($paymentId)->lockForUpdate()->firstOrFail();
+
+            if ($record->direction === LightningPayment::DIRECTION_OUTGOING) {
+                app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                    ->reserve($lockedUser, 'lightning_send', $record->reference, (int) $record->amount_sats + (int) $record->fee_limit_sats, 'SAT');
+            }
 
             if ($record->direction !== 'outgoing'
                 || $record->network !== (string) config('bitcoin.lightning.network')
@@ -1023,6 +1031,11 @@ class LightningWalletService
             }, 3);
 
             if ($didExpire) {
+                $expiredRecord = LightningPayment::query()->find($candidate->getKey());
+                if ($expiredRecord) {
+                    app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                        ->release('lightning_send', $expiredRecord->reference, 'Authorization or invoice expired before the Lightning payment was sent.');
+                }
                 $expired++;
             }
         }
@@ -1113,6 +1126,8 @@ class LightningWalletService
             // only the ledger step after checking LND again.
             $posted = $this->ledger->debitLightningWalletPayment($lockedPayment);
             if ($posted) {
+                app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                    ->consume('lightning_send', $lockedPayment->reference);
                 $this->activityLogger->log('lightning.wallet.payment_settled', $user,
                     'An outgoing Lightning payment settled and was posted to the BTC ledger.', [
                         'reference' => $lockedPayment->reference,
@@ -1123,6 +1138,8 @@ class LightningWalletService
                     ]);
             }
         } elseif ($lockedPayment->status === LightningPayment::STATUS_FAILED) {
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->release('lightning_send', $lockedPayment->reference, 'LND confirmed the outgoing payment failed.');
             $this->activityLogger->log('lightning.wallet.payment_failed', $user,
                 'An outgoing Lightning payment failed and its reservation was released.', [
                     'reference' => $lockedPayment->reference,

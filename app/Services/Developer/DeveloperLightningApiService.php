@@ -160,6 +160,7 @@ class DeveloperLightningApiService
                 ['source' => 'developer_api', 'developer_api' => [
                     'developer_account_id' => $claim->developer_account_id,
                     'api_key_id' => $apiKey->id,
+                'developer_app_id' => $apiKey->developer_app_id,
                     'request_id' => $claim->reference,
                     'operation' => 'receive_invoice',
                 ]],
@@ -187,6 +188,7 @@ class DeveloperLightningApiService
                     'amount_sats' => $payment->amount_sats,
                     'network' => $payment->network,
                     'api_key_id' => $apiKey->id,
+                'developer_app_id' => $apiKey->developer_app_id,
                     'idempotency_reference' => $claim->reference,
                 ],
                 $request
@@ -256,6 +258,7 @@ class DeveloperLightningApiService
                 ['developer_api' => [
                     'developer_account_id' => $claim->developer_account_id,
                     'api_key_id' => $apiKey->id,
+                'developer_app_id' => $apiKey->developer_app_id,
                     'request_id' => $claim->reference,
                     'operation' => 'send_payment',
                 ]]
@@ -277,6 +280,7 @@ class DeveloperLightningApiService
                     'fee_limit_sats' => $payment->fee_limit_sats,
                     'network' => $payment->network,
                     'api_key_id' => $apiKey->id,
+                'developer_app_id' => $apiKey->developer_app_id,
                 ],
                 $request
             );
@@ -314,7 +318,7 @@ class DeveloperLightningApiService
         string $code,
         Request $request
     ): LightningPayment {
-        $payment = $this->ownedPayment($user, $paymentId);
+        $payment = $this->ownedPayment($user, $apiKey, $paymentId);
         if ($payment->direction !== LightningPayment::DIRECTION_OUTGOING) {
             throw ValidationException::withMessages(['payment' => 'Only outgoing Lightning payments can be authorized.']);
         }
@@ -336,6 +340,7 @@ class DeveloperLightningApiService
                 'status' => $updated->status,
                 'payment_hash' => $updated->payment_hash,
                 'api_key_id' => $apiKey->id,
+                'developer_app_id' => $apiKey->developer_app_id,
             ],
             $request
         );
@@ -343,9 +348,9 @@ class DeveloperLightningApiService
         return $updated;
     }
 
-    public function payment(User $user, int $paymentId, bool $refresh = true): LightningPayment
+    public function payment(User $user, DeveloperApiKey $apiKey, int $paymentId, bool $refresh = true): LightningPayment
     {
-        $payment = $this->ownedPayment($user, $paymentId);
+        $payment = $this->ownedPayment($user, $apiKey, $paymentId);
 
         if (! $refresh) {
             return $payment;
@@ -375,9 +380,9 @@ class DeveloperLightningApiService
         return $payment;
     }
 
-    public function cancelInvoice(User $user, int $paymentId, Request $request): LightningPayment
+    public function cancelInvoice(User $user, DeveloperApiKey $apiKey, int $paymentId, Request $request): LightningPayment
     {
-        $payment = $this->ownedPayment($user, $paymentId);
+        $payment = $this->ownedPayment($user, $apiKey, $paymentId);
         if ($payment->direction !== LightningPayment::DIRECTION_INCOMING) {
             throw ValidationException::withMessages(['payment' => 'Only incoming Lightning invoices can be cancelled.']);
         }
@@ -385,11 +390,13 @@ class DeveloperLightningApiService
         return $this->lightning->cancelReceiveInvoice($user, $payment->id, $request);
     }
 
-    public function requestStatus(User $user, string $reference): DeveloperLightningApiRequest
+    public function requestStatus(User $user, DeveloperApiKey $apiKey, string $reference): DeveloperLightningApiRequest
     {
-        return DB::transaction(function () use ($user, $reference): DeveloperLightningApiRequest {
+        return DB::transaction(function () use ($user, $apiKey, $reference): DeveloperLightningApiRequest {
             $record = DeveloperLightningApiRequest::query()
                 ->where('user_id', $user->getKey())
+                ->where('developer_app_id', $apiKey->developer_app_id)
+                ->where('network', $apiKey->network)
                 ->where('reference', $reference)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -404,7 +411,7 @@ class DeveloperLightningApiService
                     ? LightningPayment::DIRECTION_INCOMING
                     : LightningPayment::DIRECTION_OUTGOING;
 
-                $payment = LightningPayment::query()
+                $payment = $this->scopePaymentsToApp(LightningPayment::query(), $apiKey)
                     ->where('user_id', $user->getKey())
                     ->where('direction', $direction)
                     ->where('metadata->developer_api->request_id', $record->reference)
@@ -425,9 +432,9 @@ class DeveloperLightningApiService
         }, 3);
     }
 
-    public function listPayments(User $user, array $filters, int $perPage = 20)
+    public function listPayments(User $user, DeveloperApiKey $apiKey, array $filters, int $perPage = 20)
     {
-        return LightningPayment::query()
+        return $this->scopePaymentsToApp(LightningPayment::query(), $apiKey)
             ->where('user_id', $user->getKey())
             ->where('network', (string) config('bitcoin.lightning.network'))
             ->when(isset($filters['direction']), fn ($query) => $query->where('direction', $filters['direction']))
@@ -454,6 +461,8 @@ class DeveloperLightningApiService
             $idempotencyHash = hash('sha256', $idempotencyKey);
             $existing = DeveloperLightningApiRequest::query()
                 ->where('developer_account_id', $account->id)
+                ->where('developer_app_id', $apiKey->developer_app_id)
+                ->where('network', $apiKey->network)
                 ->where('operation', $operation)
                 ->where('idempotency_hash', $idempotencyHash)
                 ->lockForUpdate()
@@ -481,6 +490,8 @@ class DeveloperLightningApiService
 
             $claim = DeveloperLightningApiRequest::query()->create([
                 'developer_account_id' => $account->id,
+                'developer_app_id' => $apiKey->developer_app_id,
+                'network' => $apiKey->network,
                 'user_id' => $user->getKey(),
                 'api_key_id' => $apiKey->id,
                 'operation' => $operation,
@@ -494,12 +505,27 @@ class DeveloperLightningApiService
         }, 3);
     }
 
-    private function ownedPayment(User $user, int $paymentId): LightningPayment
+
+
+    private function scopePaymentsToApp($query, DeveloperApiKey $apiKey)
     {
-        return LightningPayment::query()
+        if ($apiKey->developer_app_id !== null) {
+            return $query->where('metadata->developer_api->developer_app_id', $apiKey->developer_app_id);
+        }
+
+        // Legacy keys are scoped to the owning developer account and network.
+        // App-level metadata filtering applies only to app-scoped credentials.
+        return $query;
+    }
+
+    private function ownedPayment(User $user, DeveloperApiKey $apiKey, int $paymentId): LightningPayment
+    {
+        return $this->scopePaymentsToApp(LightningPayment::query(), $apiKey)
             ->where('user_id', $user->getKey())
             ->where('network', (string) config('bitcoin.lightning.network'))
             ->whereKey($paymentId)
             ->firstOrFail();
     }
+
+
 }

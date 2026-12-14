@@ -81,7 +81,7 @@ class DeveloperPayoutService
         // key by developer account and network without exposing it.
         $storedIdempotencyKey = hash(
             'sha256',
-            $account->id . '|' . $network . '|' . $clientIdempotencyKey
+            $account->id . '|' . ($apiKey->developer_app_id ?? 'legacy') . '|' . $network . '|' . $clientIdempotencyKey
         );
 
         $requestHash = hash('sha256', json_encode([
@@ -93,6 +93,7 @@ class DeveloperPayoutService
         $existing = DB::transaction(function () use (
             $account,
             $network,
+            $apiKey,
             $storedIdempotencyKey,
             $requestHash
         ) {
@@ -112,6 +113,7 @@ class DeveloperPayoutService
             if (
                 $payout->user_id !== $account->user_id
                 || $payout->network !== $network
+                || data_get($payout->metadata, 'developer_api.developer_app_id') !== $apiKey->developer_app_id
                 || ! hash_equals(
                     (string) data_get(
                         $payout->metadata,
@@ -305,11 +307,15 @@ class DeveloperPayoutService
                     'developer_api' => [
                         'developer_account_id' => $account->id,
                         'api_key_id' => $apiKey->id,
+                        'developer_app_id' => $apiKey->developer_app_id,
                         'request_hash' => $requestHash,
                         // 'client_reference' => $request->input('reference'),
                     ],
                 ],
             ]);
+
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->reserve($user, 'btc_layer1_send', $payout->reference, $totalDebitSats, 'SAT');
 
             $this->activityLogger->log(
                 'bitcoin.payout_created',

@@ -973,6 +973,11 @@ class BitcoinPayoutExecutionService
                 'ledger_posted_at' => $ledgerTransaction->posted_at,
             ]);
         }, 3);
+        $settled = BitcoinPayout::query()->find($payout->id);
+        if ($settled?->ledger_posted_at !== null) {
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->consume('btc_layer1_send', $settled->reference);
+        }
     }
 
     
@@ -1249,6 +1254,9 @@ class BitcoinPayoutExecutionService
         if (! $failed) {
             return;
         }
+
+        app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+            ->release('btc_layer1_send', $payout->reference, 'Bitcoin Core confirmed failure before broadcast.');
 
         $this->activityLogger->log(
             'bitcoin.payout_failed',

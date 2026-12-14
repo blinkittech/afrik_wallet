@@ -121,6 +121,8 @@ class BtcMobileMoneySettlementService
                 'failure_reason' => null,
             ])->save();
             app(PayoutLimitReservationService::class)->consume($payout);
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->consume('btc_fiat_payout', $payout->reference);
 
             $this->recordPayoutNotification($payout, 'mobile_money_payout_settled', [
                 'reference' => $payout->reference,
@@ -183,6 +185,8 @@ class BtcMobileMoneySettlementService
                 'failure_reason' => 'The execution system confirmed that the Mobile Money payout failed. The BTC debit was refunded to the user ledger.',
             ])->save();
             app(PayoutLimitReservationService::class)->release($payout, 'Confirmed payout failure and BTC refund were posted.');
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->release('btc_fiat_payout', $payout->reference, 'Provider confirmed failure and BTC refund was posted.');
 
             $this->recordPayoutNotification($payout, 'mobile_money_payout_failed', [
                 'reference' => $payout->reference,

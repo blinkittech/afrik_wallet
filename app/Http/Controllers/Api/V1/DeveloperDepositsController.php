@@ -49,6 +49,24 @@ class DeveloperDepositsController extends Controller
             ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network);
 
+        if ($apiKey->developer_app_id !== null) {
+            // App-scoped credentials can only see deposits received at an
+            // address assigned to that exact application.
+            $query->whereHas('walletAddress', function ($address) use ($apiKey): void {
+                $address->where('developer_app_id', $apiKey->developer_app_id);
+            });
+        } else {
+            // Legacy developer keys predate app-owned receiving addresses.
+            // Preserve visibility of legacy deposits without a wallet address,
+            // while keeping any linked address restricted to the legacy pool.
+            $query->where(function ($scope): void {
+                $scope->whereNull('wallet_address_id')
+                    ->orWhereHas('walletAddress', function ($address): void {
+                        $address->whereNull('developer_app_id');
+                    });
+            });
+        }
+
         if (!empty($validated['status'])) {
             $query->where('status', $validated['status']);
         }
@@ -88,11 +106,25 @@ class DeveloperDepositsController extends Controller
     ): JsonResponse {
         $apiKey = $request->attributes->get('developer_api_key');
 
-        $record = BitcoinTransaction::query()
+        $query = BitcoinTransaction::query()
             ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
-            ->whereKey($deposit)
-            ->first();
+            ->whereKey($deposit);
+
+        if ($apiKey->developer_app_id !== null) {
+            $query->whereHas('walletAddress', function ($address) use ($apiKey): void {
+                $address->where('developer_app_id', $apiKey->developer_app_id);
+            });
+        } else {
+            $query->where(function ($scope): void {
+                $scope->whereNull('wallet_address_id')
+                    ->orWhereHas('walletAddress', function ($address): void {
+                        $address->whereNull('developer_app_id');
+                    });
+            });
+        }
+
+        $record = $query->first();
 
         if (!$record) {
             return response()->json([

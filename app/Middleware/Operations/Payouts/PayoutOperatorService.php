@@ -176,6 +176,8 @@ final class PayoutOperatorService
             ])->save();
 
             app(PayoutLimitReservationService::class)->release($canonical, $failure);
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->release('btc_fiat_payout', $canonical->reference, 'Provider absence was verified by an authorized operator.');
 
             $this->activityLogger->log(
                 'bitcoin.payout.unknown_reservation_released',

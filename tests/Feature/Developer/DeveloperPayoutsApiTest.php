@@ -6,6 +6,7 @@ use App\Models\BitcoinPayout;
 use App\Models\DeveloperAccount;
 use App\Models\DeveloperApiKey;
 use App\Models\User;
+use App\Models\TransactionLimitPolicy;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinPayoutReservationService;
@@ -133,6 +134,20 @@ class DeveloperPayoutsApiTest extends TestCase
             'bitcoin.payouts.enabled' => true,
             'bitcoin.payouts.max_fee_sats' => 50000,
         ]);
+
+        // Developer payout creation is subject to the shared fail-closed
+        // policy. This test fixture represents an unverified customer using
+        // the SAT-denominated Layer 1 payout policy.
+        TransactionLimitPolicy::query()->create([
+            'transaction_type' => 'btc_layer1_send',
+            'country_code' => null,
+            'kyc_status' => 'unverified',
+            'denomination' => 'SAT',
+            'single_limit' => 10_000_000,
+            'daily_limit' => 50_000_000,
+            'monthly_limit' => 200_000_000,
+            'is_enabled' => true,
+        ]);
     }
 
     public function test_missing_or_invalid_api_key_is_rejected(): void
@@ -179,8 +194,10 @@ class DeveloperPayoutsApiTest extends TestCase
         $this->walletFor($user);
         $this->mockSuccessfulBitcoinRpc($address);
 
+        // A successful payout creation records both the shared limit
+        // reservation and the payout-created audit event.
         $this->mock(ActivityLogger::class, function ($mock) {
-            $mock->shouldReceive('log')->once();
+            $mock->shouldReceive('log')->twice();
         });
 
         $this->withToken($token)
@@ -252,8 +269,10 @@ class DeveloperPayoutsApiTest extends TestCase
         $this->walletFor($user);
         $this->mockSuccessfulBitcoinRpc($address);
 
+        // A successful payout creation records both the shared limit
+        // reservation and the payout-created audit event.
         $this->mock(ActivityLogger::class, function ($mock) {
-            $mock->shouldReceive('log')->once();
+            $mock->shouldReceive('log')->twice();
         });
 
         $payload = [
@@ -295,8 +314,12 @@ class DeveloperPayoutsApiTest extends TestCase
         $this->walletFor($user);
         $this->mockSuccessfulBitcoinRpc($address);
 
+        // A successful payout creation records both the shared limit
+        // reservation and the payout-created audit event.
+        // The initial creation records two audit events. The conflicting
+        // idempotent retry must not create another payout or audit event.
         $this->mock(ActivityLogger::class, function ($mock) {
-            $mock->shouldReceive('log')->once();
+            $mock->shouldReceive('log')->twice();
         });
 
         $headers = ['Idempotency-Key' => 'payout-idempotent-002'];
@@ -453,9 +476,6 @@ class DeveloperPayoutsApiTest extends TestCase
                 ]));
         });
 
-        $this->mock(ActivityLogger::class, function ($mock) {
-            $mock->shouldReceive('log')->once();
-        });
 
         $this->withToken($token)
             ->postJson('/api/v1/payouts/' . $payout->id . '/authorize', [

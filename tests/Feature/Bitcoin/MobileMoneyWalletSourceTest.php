@@ -7,6 +7,7 @@ use App\Models\CustomerKycProfile;
 use App\Models\LedgerAccount;
 use App\Models\LedgerTransaction;
 use App\Models\User;
+use App\Models\TransactionLimitPolicy;
 use App\Models\Wallet;
 use App\Services\Bitcoin\BitcoinMarketPriceService;
 use App\Services\Activity\ActivityLogger;
@@ -43,6 +44,20 @@ class MobileMoneyWalletSourceTest extends TestCase
             'services.btc_mobile_money.provider_fee_bps' => 100,
             'services.btc_mobile_money.platform_fee_bps' => 0,
             'services.btc_mobile_money.min_payout_xaf' => 500,
+        ]);
+
+        // The shared limit service intentionally fails closed when a policy
+        // is absent. Provide the Cameroon verified-customer policy required
+        // by these integration tests instead of weakening production checks.
+        TransactionLimitPolicy::query()->create([
+            'transaction_type' => 'btc_fiat_payout',
+            'country_code' => 'CM',
+            'kyc_status' => 'verified',
+            'denomination' => 'XAF',
+            'single_limit' => 5_000_000,
+            'daily_limit' => 20_000_000,
+            'monthly_limit' => 100_000_000,
+            'is_enabled' => true,
         ]);
     }
 

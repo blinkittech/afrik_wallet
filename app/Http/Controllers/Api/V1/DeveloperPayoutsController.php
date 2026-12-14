@@ -162,7 +162,7 @@ class DeveloperPayoutsController extends Controller
             ],
         ]);
 
-        $query = BitcoinPayout::query()
+        $query = $this->scopePayoutsToApp(BitcoinPayout::query(), $apiKey)
             ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
             ->orderByDesc('created_at')
@@ -207,7 +207,7 @@ class DeveloperPayoutsController extends Controller
             );
         }
 
-        $payout = BitcoinPayout::query()
+        $payout = $this->scopePayoutsToApp(BitcoinPayout::query(), $apiKey)
             ->whereKey($payout->id)
             ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
@@ -248,7 +248,7 @@ class DeveloperPayoutsController extends Controller
             );
         }
 
-        $payout = BitcoinPayout::query()
+        $payout = $this->scopePayoutsToApp(BitcoinPayout::query(), $apiKey)
             ->whereKey($payout->id)
             ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
@@ -593,6 +593,17 @@ class DeveloperPayoutsController extends Controller
             'The requested payout could not be found.',
             404
         );
+    }
+
+    private function scopePayoutsToApp($query, DeveloperApiKey $apiKey)
+    {
+        if ($apiKey->developer_app_id !== null) {
+            return $query->where('metadata->developer_api->developer_app_id', $apiKey->developer_app_id);
+        }
+
+        // Legacy keys are account-scoped, not application-scoped. The
+        // authenticated user and API-key network are applied by each caller.
+        return $query;
     }
 
     private function error(

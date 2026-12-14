@@ -21,6 +21,7 @@ class DeveloperPaymentRequest extends Model
     protected $fillable = [
         'uuid',
         'developer_account_id',
+        'developer_app_id',
         'user_id',
         'wallet_id',
         'wallet_address_id',
@@ -53,6 +54,11 @@ class DeveloperPaymentRequest extends Model
     public function getRouteKeyName(): string
     {
         return 'uuid';
+    }
+
+    public function developerApp(): BelongsTo
+    {
+        return $this->belongsTo(DeveloperApp::class, 'developer_app_id');
     }
 
     public function developerAccount(): BelongsTo
@@ -118,6 +124,7 @@ class DeveloperPaymentRequest extends Model
     ): Builder {
         return $query->where(
             'developer_account_id',
+        'developer_app_id',
             $developerAccountId
         );
     }

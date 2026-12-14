@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class DeveloperMobileMoneyApiRequest extends Model
 {
     protected $fillable = [
-        'developer_account_id', 'user_id', 'api_key_id', 'operation',
+        'developer_account_id', 'developer_app_id', 'network', 'user_id', 'api_key_id', 'operation',
         'idempotency_hash', 'request_hash', 'reference', 'status',
         'btc_mobile_money_payout_id', 'failure_code', 'metadata',
     ];

@@ -93,6 +93,7 @@ class DeveloperPaymentRequestService
             // An idempotency key can only represent one request payload.
             $existing = DeveloperPaymentRequest::query()
                 ->where('developer_account_id', $account->id)
+                ->where('developer_app_id', $apiKey->developer_app_id)
                 ->where('network', $network)
                 ->where('idempotency_key', $idempotencyKey)
                 ->first();
@@ -118,6 +119,7 @@ class DeveloperPaymentRequestService
             if ($requestData['reference'] !== null) {
                 $referenceExists = DeveloperPaymentRequest::query()
                     ->where('developer_account_id', $account->id)
+                    ->where('developer_app_id', $apiKey->developer_app_id)
                     ->where('network', $network)
                     ->where('reference', $requestData['reference'])
                     ->exists();
@@ -135,12 +137,14 @@ class DeveloperPaymentRequestService
             $walletAddress = $this->addressService->createFor(
                 $user,
                 $network,
-                $uuid
+                $uuid,
+                $apiKey->developer_app_id
             );
 
             $paymentRequest = DeveloperPaymentRequest::query()->create([
                 'uuid' => $uuid,
                 'developer_account_id' => $account->id,
+                'developer_app_id' => $apiKey->developer_app_id,
                 'user_id' => $user->getKey(),
                 'wallet_id' => $walletAddress->wallet_id,
                 'wallet_address_id' => $walletAddress->id,

@@ -9,6 +9,7 @@ class WalletAddress extends Model
 {
     protected $fillable = [
         'wallet_id',
+        'developer_app_id',
         'address',
         'network',
         'address_type',
@@ -27,6 +28,11 @@ class WalletAddress extends Model
             'first_seen_at' => 'datetime',
             'last_seen_at' => 'datetime',
         ];
+    }
+
+    public function developerApp(): BelongsTo
+    {
+        return $this->belongsTo(DeveloperApp::class, 'developer_app_id');
     }
 
     public function wallet(): BelongsTo

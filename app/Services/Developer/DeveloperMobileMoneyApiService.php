@@ -93,6 +93,7 @@ class DeveloperMobileMoneyApiService
                     'request_reference' => $claim->reference,
                     'developer_account_id' => (int) $claim->developer_account_id,
                     'api_key_id' => (int) $claim->api_key_id,
+                    'developer_app_id' => $key->developer_app_id,
                     'request_hash' => (string) $claim->request_hash,
                 ]]
             );
@@ -124,10 +125,12 @@ class DeveloperMobileMoneyApiService
         return $this->visiblePayouts($user, $key)->findOrFail($id);
     }
 
-    public function requestStatus(User $user, string $reference): DeveloperMobileMoneyApiRequest
+    public function requestStatus(User $user, DeveloperApiKey $key, string $reference): DeveloperMobileMoneyApiRequest
     {
-        return DB::transaction(function () use ($user, $reference): DeveloperMobileMoneyApiRequest {
+        return DB::transaction(function () use ($user, $key, $reference): DeveloperMobileMoneyApiRequest {
             $claim = DeveloperMobileMoneyApiRequest::query()->where('user_id', $user->getKey())
+                ->where('developer_app_id', $key->developer_app_id)
+                ->where('network', $key->network)
                 ->where('reference', $reference)->lockForUpdate()->firstOrFail();
             if (! $claim->btc_mobile_money_payout_id) {
                 $payout = BtcMobileMoneyPayout::query()->where('user_id', $user->getKey())
@@ -152,8 +155,13 @@ class DeveloperMobileMoneyApiService
         $lightningNetwork = (string) ($key->lightning_network ?: $this->legacyLightningNetwork((string) $key->network));
         $account = DeveloperAccount::query()->where('user_id', $user->getKey())->first();
         $canReadLightningNetwork = $lightningNetwork !== 'mainnet' || (bool) $account?->canUseLiveApi();
-        return BtcMobileMoneyPayout::query()->where('user_id', $user->getKey())
-            ->where(function ($query) use ($key, $lightningNetwork, $canReadLightningNetwork): void {
+        $query = BtcMobileMoneyPayout::query()->where('user_id', $user->getKey());
+        if ($key->developer_app_id !== null) {
+            $query->where('metadata->developer_api->developer_app_id', $key->developer_app_id);
+        } else {
+            $query->where('metadata->developer_api->api_key_id', $key->id);
+        }
+        return $query->where(function ($query) use ($key, $lightningNetwork, $canReadLightningNetwork): void {
                 $query->where(function ($onchain) use ($key): void {
                     $onchain->where('wallet_source', 'onchain')->where('network', $key->network);
                 });
@@ -188,6 +196,8 @@ class DeveloperMobileMoneyApiService
                 ->where('status', DeveloperAccount::STATUS_ACTIVE)->lockForUpdate()->firstOrFail();
             $hash = hash('sha256', $idempotencyKey);
             $claim = DeveloperMobileMoneyApiRequest::query()->where('developer_account_id', $account->id)
+                ->where('developer_app_id', $key->developer_app_id)
+                ->where('network', $key->network)
                 ->where('operation', $operation)->where('idempotency_hash', $hash)->lockForUpdate()->first();
             if ($claim) {
                 if (! hash_equals($claim->request_hash, $requestHash)) {
@@ -200,7 +210,7 @@ class DeveloperMobileMoneyApiService
                 throw new ConflictHttpException('This Mobile Money request is still being processed or has an unknown outcome. Check its request reference and do not retry with a new key.');
             }
             $claim = DeveloperMobileMoneyApiRequest::query()->create([
-                'developer_account_id' => $account->id, 'user_id' => $user->getKey(),
+                'developer_account_id' => $account->id, 'developer_app_id' => $key->developer_app_id, 'network' => $key->network, 'user_id' => $user->getKey(),
                 'api_key_id' => $key->id, 'operation' => $operation,
                 'idempotency_hash' => $hash, 'request_hash' => $requestHash,
                 'reference' => (string) Str::uuid(), 'status' => 'initiating',

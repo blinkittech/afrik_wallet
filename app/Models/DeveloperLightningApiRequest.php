@@ -13,7 +13,7 @@ class DeveloperLightningApiRequest extends Model
     public const STATUS_FAILED = 'failed';
 
     protected $fillable = [
-        'developer_account_id', 'user_id', 'api_key_id', 'operation',
+        'developer_account_id', 'developer_app_id', 'network', 'user_id', 'api_key_id', 'operation',
         'idempotency_hash', 'request_hash', 'reference', 'status',
         'lightning_payment_id', 'failure_code', 'metadata',
     ];

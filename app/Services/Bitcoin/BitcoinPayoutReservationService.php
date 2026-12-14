@@ -57,6 +57,9 @@ class BitcoinPayoutReservationService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->reserve($lockedUser, 'btc_layer1_send', $payout->reference, (int) $payout->total_debit_sats, 'SAT');
+
             if ($payout->status !== BitcoinPayout::STATUS_PENDING_2FA) {
                 throw ValidationException::withMessages([
                     'code' => 'This payout is no longer awaiting authorization.',

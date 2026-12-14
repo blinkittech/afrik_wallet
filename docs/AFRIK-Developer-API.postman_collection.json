@@ -1,0 +1,46 @@
+{
+  "info": {
+    "name": "AFRIK Developer API, Phase 6 Apps",
+    "description": "App management, app-scoped credentials and webhook management. Set variables before sending requests. Live credentials remain compliance-gated.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8000" },
+    { "key": "user_token", "value": "REPLACE_WITH_CUSTOMER_SESSION_TOKEN" },
+    { "key": "app_id", "value": "REPLACE_WITH_APP_ID" },
+    { "key": "key_id", "value": "REPLACE_WITH_KEY_ID" },
+    { "key": "webhook_id", "value": "REPLACE_WITH_WEBHOOK_ID" },
+    { "key": "delivery_id", "value": "REPLACE_WITH_DELIVERY_ID" }
+  ],
+  "item": [
+    {
+      "name": "Applications",
+      "item": [
+        { "name": "List apps", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps" } },
+        { "name": "Create app", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"My integration\",\n  \"description\": \"Integration description\",\n  \"website_url\": \"https://merchant.example.com\",\n  \"callback_url\": \"https://merchant.example.com/callback\"\n}" }, "url": "{{base_url}}/api/developer/apps" } },
+        { "name": "View app", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}" } },
+        { "name": "App usage", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/usage" } }
+      ]
+    },
+    {
+      "name": "App API keys",
+      "item": [
+        { "name": "Create test key", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Backend test key\",\n  \"network\": \"test\",\n  \"scopes\": [\"wallet:read\", \"deposits:read\", \"transactions:read\"]\n}" }, "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys" } },
+        { "name": "List app keys", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys" } },
+        { "name": "Update key scopes and expiry", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"scopes\": [\"wallet:read\", \"transactions:read\"],\n  \"expires_at\": \"2027-06-30T23:59:59Z\"\n}" }, "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}" } },
+        { "name": "Rotate key", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}/rotate" } },
+        { "name": "Revoke key", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}/revoke" } }
+      ]
+    },
+    {
+      "name": "App webhooks",
+      "item": [
+        { "name": "Create test webhook", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Payments webhook\",\n  \"url\": \"https://merchant.example.com/webhooks/afrik\",\n  \"network\": \"test\",\n  \"events\": [\"payment.received\", \"payout.confirmed\", \"lightning.payment.succeeded\"]\n}" }, "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks" } },
+        { "name": "List app webhooks", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks" } },
+        { "name": "Webhook delivery history", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/deliveries" } },
+        { "name": "Retry failed delivery", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/deliveries/{{delivery_id}}/retry" } },
+        { "name": "Rotate webhook secret", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/rotate-secret" } }
+      ]
+    }
+  ]
+}

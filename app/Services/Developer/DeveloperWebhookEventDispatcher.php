@@ -6,6 +6,7 @@ use App\Jobs\DeliverDeveloperWebhookJob;
 use App\Models\BitcoinPayout;
 use App\Models\BitcoinTransaction;
 use App\Models\DeveloperAccount;
+use App\Models\DeveloperApiKey;
 use App\Models\DeveloperPaymentRequest;
 use App\Models\DeveloperMobileMoneyApiRequest;
 use App\Models\DeveloperWebhookDelivery;
@@ -42,7 +43,10 @@ class DeveloperWebhookEventDispatcher
             return 0;
         }
 
+        $appId = $deposit->walletAddress?->developer_app_id;
         $webhooks = $account->webhooks()
+            ->where('developer_app_id', $appId)
+            ->when($appId !== null, fn ($q) => $q->whereHas('app', fn ($app) => $app->where('status', 'active')))
             ->where('is_active', true)
             ->where('network', $environment)
             ->whereJsonContains('events', 'wallet.deposit.confirmed')
@@ -72,22 +76,26 @@ class DeveloperWebhookEventDispatcher
                 ],
             ];
 
-            $delivery = DeveloperWebhookDelivery::create([
+            $sourceEventKey = sprintf('bitcoin-deposit:%s:%s:wallet.deposit.confirmed', $deposit->txid, $deposit->vout);
+            $inserted = DB::table('developer_webhook_deliveries')->insertOrIgnore([
                 'webhook_id' => $webhook->id,
                 'event_id' => $eventId,
                 'event_type' => 'wallet.deposit.confirmed',
                 'network' => $environment,
                 'webhook_url' => $webhook->url,
-                'payload' => $payload,
+                'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+                'source_event_key' => $sourceEventKey,
                 'status' => DeveloperWebhookDelivery::STATUS_PENDING,
                 'attempts' => 0,
                 'max_attempts' => 5,
                 'queued_at' => $createdAt,
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
             ]);
-
-            DeliverDeveloperWebhookJob::dispatch($delivery->id)
-                ->afterCommit();
-
+            if ($inserted !== 1) continue;
+            $delivery = DeveloperWebhookDelivery::query()->where('webhook_id', $webhook->id)->where('source_event_key', $sourceEventKey)->first();
+            if (! $delivery) continue;
+            DeliverDeveloperWebhookJob::dispatch($delivery->id)->afterCommit();
             $dispatched++;
         }
 
@@ -124,6 +132,8 @@ class DeveloperWebhookEventDispatcher
         }
 
         $webhooks = $account->webhooks()
+            ->where('developer_app_id', $paymentRequest->developer_app_id)
+            ->when($paymentRequest->developer_app_id !== null, fn ($q) => $q->whereHas('app', fn ($app) => $app->where('status', 'active')))
             ->where('is_active', true)
             ->where('network', $environment)
             ->whereJsonContains('events', 'payment.received')
@@ -164,22 +174,26 @@ class DeveloperWebhookEventDispatcher
                 ],
             ];
 
-            $delivery = DeveloperWebhookDelivery::create([
+            $sourceEventKey = sprintf('payment-request:%s:payment.received', $paymentRequest->uuid);
+            $inserted = DB::table('developer_webhook_deliveries')->insertOrIgnore([
                 'webhook_id' => $webhook->id,
                 'event_id' => $eventId,
                 'event_type' => 'payment.received',
                 'network' => $environment,
                 'webhook_url' => $webhook->url,
-                'payload' => $payload,
+                'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+                'source_event_key' => $sourceEventKey,
                 'status' => DeveloperWebhookDelivery::STATUS_PENDING,
                 'attempts' => 0,
                 'max_attempts' => 5,
                 'queued_at' => $createdAt,
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
             ]);
-
-            DeliverDeveloperWebhookJob::dispatch($delivery->id)
-                ->afterCommit();
-
+            if ($inserted !== 1) continue;
+            $delivery = DeveloperWebhookDelivery::query()->where('webhook_id', $webhook->id)->where('source_event_key', $sourceEventKey)->first();
+            if (! $delivery) continue;
+            DeliverDeveloperWebhookJob::dispatch($delivery->id)->afterCommit();
             $dispatched++;
         }
 
@@ -323,11 +337,12 @@ class DeveloperWebhookEventDispatcher
             return 0;
         }
 
-        $webhooks = $account->webhooks()
+        $webhooksQuery = $account->webhooks()
             ->where('is_active', true)
             ->where('network', $environment)
-            ->whereJsonContains('events', $eventType)
-            ->get();
+            ->whereJsonContains('events', $eventType);
+        $this->scopeWebhooksToApiKey($webhooksQuery, (int) $apiKeyId);
+        $webhooks = $webhooksQuery->get();
 
         if ($webhooks->isEmpty()) {
             return 0;
@@ -529,11 +544,12 @@ class DeveloperWebhookEventDispatcher
         }
 
         $dispatched = 0;
-        $webhooks = $account->webhooks()
+        $webhooksQuery = $account->webhooks()
             ->where('is_active', true)
             ->where('network', $environment)
-            ->whereJsonContains('events', $eventType)
-            ->get();
+            ->whereJsonContains('events', $eventType);
+        $this->scopeWebhooksToApiKey($webhooksQuery, (int) $apiKeyId);
+        $webhooks = $webhooksQuery->get();
 
         foreach ($webhooks as $webhook) {
             $createdAt = now();
@@ -685,11 +701,12 @@ class DeveloperWebhookEventDispatcher
         }
 
         $dispatched = 0;
-        $webhooks = $account->webhooks()
+        $webhooksQuery = $account->webhooks()
             ->where('is_active', true)
             ->where('network', $environment)
-            ->whereJsonContains('events', $eventType)
-            ->get();
+            ->whereJsonContains('events', $eventType);
+        $this->scopeWebhooksToApiKey($webhooksQuery, (int) $apiKeyId);
+        $webhooks = $webhooksQuery->get();
 
         foreach ($webhooks as $webhook) {
             $createdAt = now();
@@ -801,11 +818,12 @@ class DeveloperWebhookEventDispatcher
             return 0;
         }
 
-        $webhooks = $account->webhooks()
+        $webhooksQuery = $account->webhooks()
             ->where('is_active', true)
             ->where('network', $environment)
-            ->whereJsonContains('events', $eventType)
-            ->get();
+            ->whereJsonContains('events', $eventType);
+        $this->scopeWebhooksToApiKey($webhooksQuery, (int) $apiKeyId);
+        $webhooks = $webhooksQuery->get();
 
         $object = [
             'id' => (string) $payment->id,
@@ -887,6 +905,25 @@ class DeveloperWebhookEventDispatcher
     /**
      * Convert Bitcoin network names to webhook environments.
      */
+    /**
+     * App-bound API operations may only dispatch to that app's endpoints.
+     * Legacy account-level API keys continue to target legacy unassigned hooks.
+     */
+    private function scopeWebhooksToApiKey($query, int $apiKeyId): void
+    {
+        $key = DeveloperApiKey::query()->find($apiKeyId);
+        if (! $key) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+        if ($key->developer_app_id !== null) {
+            $query->where('developer_app_id', $key->developer_app_id)
+                ->whereHas('app', fn ($app) => $app->where('status', 'active'));
+        } else {
+            $query->whereNull('developer_app_id');
+        }
+    }
+
     private function environmentForNetwork(string $network): ?string
     {
         return match ($network) {

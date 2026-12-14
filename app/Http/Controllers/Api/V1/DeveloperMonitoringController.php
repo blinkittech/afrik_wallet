@@ -36,7 +36,8 @@ class DeveloperMonitoringController extends Controller
         }
 
         $query = DeveloperApiRequest::query()
-            ->where('user_id', $apiKey->user_id);
+            ->where('user_id', $apiKey->user_id)
+            ->where('api_key_id', $apiKey->id);
 
         if (!empty($validated['from'])) {
             $query->where(
@@ -151,6 +152,7 @@ class DeveloperMonitoringController extends Controller
 
         $query = DeveloperApiRequest::query()
             ->where('user_id', $apiKey->user_id)
+            ->where('api_key_id', $apiKey->id)
             ->whereBetween('created_at', [$from, $to]);
 
         $summary = (clone $query)

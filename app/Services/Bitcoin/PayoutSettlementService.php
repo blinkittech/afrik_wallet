@@ -91,6 +91,8 @@ final class PayoutSettlementService
             ])->saveQuietly();
 
             app(PayoutLimitReservationService::class)->consume($canonical);
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->consume('btc_fiat_payout', $canonical->reference);
             $this->recordNotification($canonical, 'mobile_money_payout_settled', [
                 'reference' => $canonical->reference,
                 'amount_sats' => (int) $canonical->amount_sats,
@@ -152,6 +154,8 @@ final class PayoutSettlementService
             ])->saveQuietly();
 
             app(PayoutLimitReservationService::class)->release($canonical, 'Confirmed payout failure and BTC refund were posted.');
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->release('btc_fiat_payout', $canonical->reference, 'Provider confirmed failure and BTC refund was posted.');
             $this->recordNotification($canonical, 'mobile_money_payout_failed', [
                 'reference' => $canonical->reference,
                 'amount_sats' => (int) $canonical->amount_sats,

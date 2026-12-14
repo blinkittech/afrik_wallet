@@ -51,6 +51,17 @@ class EnsureDeveloperApiKey
          */
         $developerAccount = $user->developerAccount;
 
+        if ($apiKey->developer_app_id !== null) {
+            $app = $apiKey->app;
+            if (!$app || !$app->isUsable()
+                || (int) $app->developer_account_id !== (int) $developerAccount?->getKey()) {
+                return response()->json([
+                    'success' => false,
+                    'error' => ['code' => 'developer_app_inactive', 'message' => 'The application associated with this API key is inactive.'],
+                ], 403);
+            }
+        }
+
         if (!$developerAccount || !$developerAccount->isActive()) {
             return response()->json([
                 'success' => false,

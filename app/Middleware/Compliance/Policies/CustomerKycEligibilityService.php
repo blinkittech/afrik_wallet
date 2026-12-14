@@ -51,6 +51,19 @@ class CustomerKycEligibilityService
             ]);
         }
 
+        $currencyMap = (array) config('middleware.market.currency_by_country', []);
+        $currency = strtoupper((string) ($policy?->currency_code ?: ($currencyMap[$country] ?? '')));
+        $genericAmount = $payout->getAttribute('amount_minor');
+        $amount = is_numeric($genericAmount)
+            ? (int) $genericAmount
+            : (($country === 'CM' && $currency === 'XAF') ? (int) $payout->payout_xaf : null);
+
+        if ($currency === '' || $amount === null || $amount < 1) {
+            throw ValidationException::withMessages([
+                'compliance' => 'This payout does not provide a supported country, currency and amount context for transaction limits.',
+            ]);
+        }
+
         if (! $verified) {
             $single = $policy?->unverified_single_limit_minor;
             $daily = $policy?->unverified_daily_limit_minor;
@@ -59,19 +72,6 @@ class CustomerKycEligibilityService
                 || $single < 1 || $daily < 1 || $monthly < 1) {
                 throw ValidationException::withMessages([
                     'compliance' => 'Payouts without KYC are not enabled for this country until all unverified limits are configured.',
-                ]);
-            }
-
-            $currencyMap = (array) config('middleware.market.currency_by_country', []);
-            $currency = strtoupper((string) ($policy?->currency_code ?: ($currencyMap[$country] ?? '')));
-            $genericAmount = $payout->getAttribute('amount_minor');
-            $amount = is_numeric($genericAmount)
-                ? (int) $genericAmount
-                : (($country === 'CM' && $currency === 'XAF') ? (int) $payout->payout_xaf : null);
-
-            if ($currency === '' || $amount === null || $amount < 1) {
-                throw ValidationException::withMessages([
-                    'compliance' => 'This payout does not provide a supported country, currency and amount context for unverified limits.',
                 ]);
             }
         }
@@ -86,6 +86,12 @@ class CustomerKycEligibilityService
                 'kyc_verified' => $verified, 'kyc_status' => $profile?->status ?? 'not_started',
                 'unverified' => ! $verified, 'risk_status' => 'pending_review'];
         }
+
+        // Shared policy engine applies to both verified and unverified customers.
+        // Keep the legacy country-specific reservation during the compatibility
+        // period for unverified payouts, so existing reconciliation remains intact.
+        app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+            ->reserve($user, 'btc_fiat_payout', (string) $payout->reference, $amount, $currency, $country);
 
         if (! $verified) {
             app(\App\Middleware\Compliance\Limits\PayoutLimitReservationService::class)

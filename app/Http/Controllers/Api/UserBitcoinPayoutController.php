@@ -134,7 +134,8 @@ class UserBitcoinPayoutController extends Controller
         }
 
         try {
-            $payout = BitcoinPayout::query()->create([
+            $payout = DB::transaction(function () use ($user, $wallet, $idempotencyKey, $network, $address, $amountSats, $feeSats, $feeRateSatVbyte, $estimatedVbytes, $maximumFeeSats): BitcoinPayout {
+                $payout = BitcoinPayout::query()->create([
                 'user_id' => $user->getKey(),
                 'wallet_id' => $wallet->getKey(),
                 'reference' => 'BTC-OUT-'.Str::upper(Str::random(16)),
@@ -154,7 +155,11 @@ class UserBitcoinPayoutController extends Controller
                     'fee_estimate_only' => true,
                     'maximum_fee_sats' => $maximumFeeSats,
                 ],
-            ]);
+                ]);
+                app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                    ->reserve($user, 'btc_layer1_send', $payout->reference, $amountSats + $feeSats, 'SAT');
+                return $payout;
+            }, 3);
         } catch (QueryException $exception) {
             $duplicate = BitcoinPayout::query()->where('idempotency_key', $idempotencyKey)->first();
             if ($duplicate && (string) $duplicate->user_id !== (string) $user->getKey()) {
@@ -263,6 +268,11 @@ class UserBitcoinPayoutController extends Controller
 
             return [true, $record->fresh()];
         }, 3);
+
+        if ($cancelled) {
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->release('btc_layer1_send', $record->reference, 'Customer cancelled before authorization and execution.');
+        }
 
         if (! $cancelled) {
             return response()->json([

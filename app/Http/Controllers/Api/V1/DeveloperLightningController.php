@@ -145,7 +145,7 @@ class DeveloperLightningController extends Controller
             ]);
 
             $paginator = $service->listPayments(
-                $request->user(), $validated,
+                $request->user(), $this->apiKey($request), $validated,
                 (int) ($validated['per_page'] ?? 20)
             );
 
@@ -173,7 +173,7 @@ class DeveloperLightningController extends Controller
     {
         try {
             $service->assertAccess($request->user(), $this->apiKey($request));
-            $record = $service->payment($request->user(), $payment, true);
+            $record = $service->payment($request->user(), $this->apiKey($request), $payment, true);
             return response()->json(['success' => true, 'data' => $this->formatPayment($record)]);
         } catch (ModelNotFoundException) {
             return $this->error('lightning_payment_not_found', 'The Lightning payment could not be found.', 404);
@@ -189,7 +189,7 @@ class DeveloperLightningController extends Controller
     {
         try {
             $service->assertAccess($request->user(), $this->apiKey($request));
-            $record = $service->requestStatus($request->user(), $reference);
+            $record = $service->requestStatus($request->user(), $this->apiKey($request), $reference);
             $payment = $record->lightning_payment_id
                 ? LightningPayment::query()->where('user_id', $request->user()->getKey())->find($record->lightning_payment_id)
                 : null;
@@ -220,7 +220,7 @@ class DeveloperLightningController extends Controller
     {
         try {
             $service->assertAccess($request->user(), $this->apiKey($request));
-            $record = $service->cancelInvoice($request->user(), $payment, $request);
+            $record = $service->cancelInvoice($request->user(), $this->apiKey($request), $payment, $request);
             return response()->json(['success' => true, 'data' => $this->formatPayment($record)]);
         } catch (ValidationException $exception) {
             return $this->validationError($exception);

@@ -9,6 +9,7 @@ class BitcoinAddressGenerationAttempt extends Model
 {
     protected $fillable = [
         'wallet_id',
+        'developer_app_id',
         'user_id',
         'network',
         'label',

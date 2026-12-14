@@ -12,6 +12,7 @@ class DeveloperController extends Controller
     {
         $user = $request->user();
         $apiKey = $request->attributes->get('developer_api_key');
+        $app = $apiKey?->app;
 
         return response()->json([
             'success' => true,
@@ -21,6 +22,7 @@ class DeveloperController extends Controller
                 'email' => $user->email,
                 'network' => $apiKey->network,
                 'api_key_prefix' => $apiKey->key_prefix,
+                'app' => $app ? ['id' => $app->id, 'name' => $app->name, 'status' => $app->status] : null,
                 'scopes' => $apiKey->scopes ?? [],
             ],
         ]);

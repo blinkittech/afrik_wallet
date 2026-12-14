@@ -75,7 +75,7 @@ class DeveloperWebhookDeliveryService
             return;
         }
 
-        $delivery = $claimedDelivery->fresh()->load('webhook.developerAccount');
+        $delivery = $claimedDelivery->fresh()->load(['webhook.developerAccount', 'webhook.app']);
 
         $webhook = $delivery->webhook;
 
@@ -92,6 +92,11 @@ class DeveloperWebhookDeliveryService
 
         if (! $webhook->isActive()) {
             $this->failPermanently($delivery, 'The webhook endpoint is disabled.');
+            return;
+        }
+
+        if ($webhook->developer_app_id !== null && (! $webhook->app || ! $webhook->app->isUsable())) {
+            $this->failPermanently($delivery, 'The application associated with this webhook is inactive.');
             return;
         }
 

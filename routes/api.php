@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Admin\CustomerKycController as AdminCustomerKycCont
 use App\Http\Controllers\Api\Admin\PayoutRiskAssessmentController;
 use App\Http\Controllers\Api\Admin\PayoutProviderConfigurationController;
 use App\Http\Controllers\Api\Admin\CountryPayoutCompliancePolicyController;
+use App\Http\Controllers\Api\DeveloperAppController;
 use App\Http\Controllers\Api\DeveloperAccountController;
 use App\Http\Controllers\Api\DeveloperComplianceController;
 use App\Http\Controllers\Api\DeveloperWebhookController;
@@ -70,6 +71,7 @@ Route::prefix('auth')->name('api.auth.')->group(function (): void {
         Route::post('/two-factor/confirm', [UserAuthController::class, 'confirmTwoFactor'])->name('two-factor.confirm');
         Route::post('/two-factor/recovery-codes', [UserAuthController::class, 'regenerateRecoveryCodes'])->middleware('throttle:5,1')->name('two-factor.recovery-codes');
         Route::post('/two-factor/disable', [UserAuthController::class, 'disableTwoFactor'])->middleware('throttle:5,1')->name('two-factor.disable');
+
     });
 });
 
@@ -122,6 +124,26 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     ->group(function (): void {
         Route::get('/', [DeveloperAccountController::class, 'show'])->name('show');
         Route::post('/activate', [DeveloperAccountController::class, 'activate'])->name('activate');
+        Route::get('/apps', [DeveloperAppController::class, 'index'])->name('apps.index');
+        Route::post('/apps', [DeveloperAppController::class, 'store'])->name('apps.store');
+        Route::get('/apps/{app}', [DeveloperAppController::class, 'show'])->whereNumber('app')->name('apps.show');
+        Route::patch('/apps/{app}', [DeveloperAppController::class, 'update'])->whereNumber('app')->name('apps.update');
+        Route::patch('/apps/{app}/status', [DeveloperAppController::class, 'status'])->whereNumber('app')->name('apps.status');
+        Route::get('/apps/{app}/usage', [DeveloperAppController::class, 'usage'])->whereNumber('app')->name('apps.usage');
+        Route::get('/apps/{app}/keys', [DeveloperAppController::class, 'keys'])->whereNumber('app')->name('apps.keys.index');
+        Route::get('/apps/{app}/webhooks', function (\Illuminate\Http\Request $request, int $app) { $request->merge(['app_id' => $app]); return app(DeveloperWebhookController::class)->index($request); })->whereNumber('app')->name('apps.webhooks.index');
+        Route::post('/apps/{app}/webhooks', function (\Illuminate\Http\Request $request, int $app) { $request->merge(['app_id' => $app]); return app(DeveloperWebhookController::class)->store($request, app(\App\Services\Activity\ActivityLogger::class)); })->whereNumber('app')->name('apps.webhooks.store');
+        Route::patch('/apps/{app}/webhooks/{webhook}', function (\Illuminate\Http\Request $request, int $app, int $webhook) { $request->merge(['app_id' => $app]); return app(DeveloperWebhookController::class)->update($request, $webhook, app(\App\Services\Activity\ActivityLogger::class)); })->whereNumber('app')->whereNumber('webhook')->name('apps.webhooks.update');
+        Route::post('/apps/{app}/webhooks/{webhook}/toggle', function (\Illuminate\Http\Request $request, int $app, int $webhook) { $request->merge(['app_id' => $app]); return app(DeveloperWebhookController::class)->toggle($request, $webhook, app(\App\Services\Activity\ActivityLogger::class)); })->whereNumber('app')->whereNumber('webhook')->name('apps.webhooks.toggle');
+        Route::post('/apps/{app}/webhooks/{webhook}/rotate-secret', function (\Illuminate\Http\Request $request, int $app, int $webhook) { $request->merge(['app_id' => $app]); return app(DeveloperWebhookController::class)->rotateSecret($request, $webhook, app(\App\Services\Activity\ActivityLogger::class)); })->whereNumber('app')->whereNumber('webhook')->name('apps.webhooks.rotate-secret');
+        Route::get('/apps/{app}/webhooks/{webhook}/deliveries', function (\Illuminate\Http\Request $request, int $app, int $webhook) { $request->merge(['app_id' => $app]); return app(DeveloperWebhookController::class)->deliveries($request, $webhook); })->whereNumber('app')->whereNumber('webhook')->name('apps.webhooks.deliveries');
+        Route::post('/apps/{app}/webhooks/{webhook}/deliveries/{delivery}/retry', function (\Illuminate\Http\Request $request, int $app, int $webhook, int $delivery) { $request->merge(['app_id' => $app]); return app(DeveloperWebhookController::class)->retryDelivery($request, $webhook, $delivery, app(\App\Services\Activity\ActivityLogger::class)); })->whereNumber('app')->whereNumber('webhook')->whereNumber('delivery')->name('apps.webhooks.deliveries.retry');
+        Route::delete('/apps/{app}/webhooks/{webhook}', function (\Illuminate\Http\Request $request, int $app, int $webhook) { $request->merge(['app_id' => $app]); return app(DeveloperWebhookController::class)->destroy($request, $webhook, app(\App\Services\Activity\ActivityLogger::class)); })->whereNumber('app')->whereNumber('webhook')->name('apps.webhooks.destroy');
+        Route::post('/apps/{app}/keys', [DeveloperAppController::class, 'createKey'])->whereNumber('app')->name('apps.keys.store');
+        Route::patch('/apps/{app}/keys/{key}', [DeveloperAppController::class, 'updateKey'])->whereNumber('app')->whereNumber('key')->name('apps.keys.update');
+        Route::post('/apps/{app}/keys/{key}/rotate', [DeveloperAppController::class, 'rotateKey'])->whereNumber('app')->whereNumber('key')->name('apps.keys.rotate');
+        Route::post('/apps/{app}/keys/{key}/revoke', [DeveloperAppController::class, 'revokeKey'])->whereNumber('app')->whereNumber('key')->name('apps.keys.revoke');
+
         Route::get('/api-keys', [DeveloperAccountController::class, 'keys'])->name('api-keys.index');
         Route::post('/api-keys', [DeveloperAccountController::class, 'createKey'])->name('api-keys.store');
         Route::post('/api-keys/{apiKey}/rotate', [DeveloperAccountController::class, 'rotateKey'])->whereNumber('apiKey')->name('api-keys.rotate');
@@ -187,6 +209,10 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
 
         Route::get('/system/health', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'show'])->middleware('admin.permission:system.health.read')->name('system.health');
         Route::post('/system/diagnostics', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'diagnose'])->middleware(['admin.permission:system.diagnostics.run', 'throttle:5,1'])->name('system.diagnostics');
+
+        Route::get('/compliance/transaction-limits', [\App\Http\Controllers\Api\Admin\TransactionLimitPolicyController::class, 'index'])->middleware('admin.permission:payout_policy.read')->name('compliance.transaction-limits.index');
+        Route::post('/compliance/transaction-limits', [\App\Http\Controllers\Api\Admin\TransactionLimitPolicyController::class, 'store'])->middleware('admin.permission:payout_policy.manage')->name('compliance.transaction-limits.store');
+        Route::patch('/compliance/transaction-limits/{policy}', [\App\Http\Controllers\Api\Admin\TransactionLimitPolicyController::class, 'update'])->whereNumber('policy')->middleware('admin.permission:payout_policy.manage')->name('compliance.transaction-limits.update');
 
         Route::get('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'show'])->where('country', '[A-Za-z]{2}')->middleware('admin.permission:payout_policy.read')->name('compliance.country-payout-policy.show');
         Route::put('/compliance/countries/{country}/payout-policy', [CountryPayoutCompliancePolicyController::class, 'update'])->where('country', '[A-Za-z]{2}')->middleware('admin.permission:payout_policy.manage')->name('compliance.country-payout-policy.update');

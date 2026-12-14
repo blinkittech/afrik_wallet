@@ -107,6 +107,11 @@ class DeveloperAccount extends Model
     }
 
 
+    public function apps(): HasMany
+    {
+        return $this->hasMany(DeveloperApp::class, 'developer_account_id');
+    }
+
     public function webhooks(): HasMany
     {
         return $this->hasMany(DeveloperWebhook::class);

@@ -10,6 +10,7 @@ class DeveloperApiKey extends Model
 {
     protected $fillable = [
         'user_id',
+        'developer_app_id',
         'name',
         'key_prefix',
         'publishable_key',
@@ -42,6 +43,11 @@ class DeveloperApiKey extends Model
             && in_array($scope, $this->scopes, true);
     }
 
+    public function app(): BelongsTo
+    {
+        return $this->belongsTo(DeveloperApp::class, 'developer_app_id');
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id', 'uuid');
@@ -56,6 +62,7 @@ class DeveloperApiKey extends Model
     public function isUsable(): bool
     {
         return $this->revoked_at === null
+            && ($this->developer_app_id === null || ($this->app && $this->app->isUsable()))
             && ($this->expires_at === null || $this->expires_at->isFuture())
             && $this->network === config('bitcoin.network');
     }

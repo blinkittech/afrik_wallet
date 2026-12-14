@@ -21,7 +21,8 @@ class DeveloperPaymentRequestAddressService
     public function createFor(
         User $user,
         string $network,
-        string $requestReference
+        string $requestReference,
+        ?int $developerAppId = null
     ): WalletAddress {
         if (! in_array($network, ['testnet4', 'main'], true)) {
             throw new RuntimeException(
@@ -38,7 +39,8 @@ class DeveloperPaymentRequestAddressService
         return DB::transaction(function () use (
             $user,
             $network,
-            $requestReference
+            $requestReference,
+            $developerAppId
         ) {
             $lockedUser = User::query()
                 ->whereKey($user->getKey())
@@ -119,6 +121,7 @@ class DeveloperPaymentRequestAddressService
 
             $walletAddress = $wallet->addresses()->create([
                 'address' => $address,
+                'developer_app_id' => $developerAppId,
                 'network' => $network,
                 'address_type' => 'bech32',
                 'label' => $label,

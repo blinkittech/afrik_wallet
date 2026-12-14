@@ -43,6 +43,10 @@ Schedule::command('bitcoin:payouts:reconcile')
     ->everyMinute()
     ->withoutOverlapping(5);
 
+Schedule::command('bitcoin:payouts:expire-authorizations --limit=100')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
 
 /*
 |--------------------------------------------------------------------------

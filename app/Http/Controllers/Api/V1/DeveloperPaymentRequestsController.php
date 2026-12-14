@@ -211,6 +211,7 @@ class DeveloperPaymentRequestsController extends Controller
             ->where('developer_account_id', $account->id)
             ->where('user_id', $request->user()->getKey())
             ->where('network', $apiKey->network)
+            ->when($apiKey->developer_app_id !== null, fn ($q) => $q->where('developer_app_id', $apiKey->developer_app_id), fn ($q) => $q->whereNull('developer_app_id'))
             ->with('walletAddress')
             ->withSum('creditedDeposits', 'amount_sats')
             ->withSum('pendingDeposits', 'amount_sats')
@@ -271,6 +272,7 @@ public function show(
         ->where('developer_account_id', $account->id)
         ->where('user_id', $request->user()->getKey())
         ->where('network', $apiKey->network)
+        ->when($apiKey->developer_app_id !== null, fn ($q) => $q->where('developer_app_id', $apiKey->developer_app_id), fn ($q) => $q->whereNull('developer_app_id'))
         ->with([
             'walletAddress',
             'deposits' => function ($query) {

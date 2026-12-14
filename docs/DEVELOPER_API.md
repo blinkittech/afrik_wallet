@@ -701,3 +701,17 @@ The quote idempotency claim is stored independently from payment records. Reusin
 ### Corridor availability
 
 Cameroon XAF, MTN and Orange are the only local Mobile Money corridor currently exposed. NGN (Nigeria), KES (Kenya) and GHS (Ghana) are coming soon and are not enabled for payouts.
+
+---
+
+## Multiple applications and app-scoped credentials
+
+A DeveloperAccount can own multiple independent DeveloperApps. Create and manage them through `/api/developer/apps`. Each app owns its API keys, webhook endpoints, usage view, payment requests, and dedicated receiving addresses.
+
+Use the nested app routes for key and webhook management. Keys are issued per app and per environment. Test keys cannot call live operations. Live keys require an approved DeveloperAccount compliance application. A secret is displayed only once when created or rotated. The database stores the SHA-256 secret hash, not the plaintext secret.
+
+App webhook endpoints are managed under `/api/developer/apps/{app}/webhooks`. Their signing secret is unique to the endpoint and encrypted at rest. Delivery retries reuse the original event ID. The receiver should deduplicate on `AFRIK-Webhook-ID`.
+
+To verify a webhook, calculate HMAC-SHA256 over `AFRIK-Webhook-Timestamp + "." + raw_request_body` using the endpoint signing secret. Compare the result to the `v1=` value in `AFRIK-Webhook-Signature` using a constant-time comparison. The complete endpoint list, request fields, and example signature calculation are in `PHASE_5_6_IMPLEMENTATION.md`.
+
+Legacy account-level keys and webhooks are retained for backwards compatibility. Newly created apps do not inherit legacy credentials or webhook endpoints.

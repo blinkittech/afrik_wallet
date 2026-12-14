@@ -3,6 +3,7 @@
 namespace App\Services\Bitcoin;
 
 use App\Models\User;
+use App\Models\DeveloperApiKey;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -16,12 +17,20 @@ class BitcoinTransactionHistoryService
      * This does not create duplicate financial records. It only combines
      * the existing Bitcoin ledger and payout records for display.
      */
-    private function query(User $user, ?string $network = null): Builder
+    private function query(User $user, ?string $network = null, ?DeveloperApiKey $apiKey = null): Builder
     {
         $deposits = DB::table('bitcoin_transactions')
             ->where('user_id', $user->getKey())
             ->when($network !== null, function ($query) use ($network) {
                 $query->where('network', $network);
+            })
+            ->when($apiKey !== null, function ($query) use ($apiKey) {
+                $query->whereExists(function ($sub) use ($apiKey) {
+                    $sub->selectRaw('1')->from('wallet_addresses')
+                        ->whereColumn('wallet_addresses.id', 'bitcoin_transactions.wallet_address_id');
+                    if ($apiKey->developer_app_id !== null) $sub->where('wallet_addresses.developer_app_id', $apiKey->developer_app_id);
+                    else $sub->whereNull('wallet_addresses.developer_app_id');
+                });
             })
             ->select([
                 'id',
@@ -50,6 +59,10 @@ class BitcoinTransactionHistoryService
             ->when($network !== null, function ($query) use ($network) {
                 $query->where('network', $network);
             })
+            ->when($apiKey !== null, function ($query) use ($apiKey) {
+                if ($apiKey->developer_app_id !== null) $query->where('metadata->developer_api->developer_app_id', $apiKey->developer_app_id);
+                else $query->where('metadata->developer_api->api_key_id', $apiKey->id);
+            })
             ->select([
                 'id',
                 DB::raw("'withdrawal' as type"),
@@ -71,6 +84,10 @@ class BitcoinTransactionHistoryService
             ->where('user_id', $user->getKey())
             ->when($network !== null, function ($query) use ($network) {
                 $query->where('network', $network);
+            })
+            ->when($apiKey !== null, function ($query) use ($apiKey) {
+                if ($apiKey->developer_app_id !== null) $query->where('metadata->developer_api->developer_app_id', $apiKey->developer_app_id);
+                else $query->where('metadata->developer_api->api_key_id', $apiKey->id);
             })
             ->select([
                 'id',
@@ -110,6 +127,10 @@ class BitcoinTransactionHistoryService
         $lightningReceives = DB::table('lightning_payments')
             ->where('user_id', $user->getKey())->where('direction', 'incoming')
             ->when($network !== null, fn ($query) => $query->where('network', $network))
+            ->when($apiKey !== null, function ($query) use ($apiKey) {
+                if ($apiKey->developer_app_id !== null) $query->where('metadata->developer_api->developer_app_id', $apiKey->developer_app_id);
+                else $query->where('metadata->developer_api->api_key_id', $apiKey->id);
+            })
             ->select([
                 'id', DB::raw("'lightning_receive' as type"), 'reference', 'network',
                 'amount_sats', DB::raw('0::bigint as fee_sats'), 'status',
@@ -123,6 +144,10 @@ class BitcoinTransactionHistoryService
         $lightningSends = DB::table('lightning_payments')
             ->where('user_id', $user->getKey())->where('direction', 'outgoing')
             ->when($network !== null, fn ($query) => $query->where('network', $network))
+            ->when($apiKey !== null, function ($query) use ($apiKey) {
+                if ($apiKey->developer_app_id !== null) $query->where('metadata->developer_api->developer_app_id', $apiKey->developer_app_id);
+                else $query->where('metadata->developer_api->api_key_id', $apiKey->id);
+            })
             ->select([
                 'id', DB::raw("'lightning_send' as type"), 'reference', 'network',
                 'amount_sats', 'fee_sats', 'status', DB::raw('NULL::varchar as txid'),
@@ -146,11 +171,12 @@ class BitcoinTransactionHistoryService
         User $user,
         ?string $network = null,
         array $filters = [],
-        int $perPage = 15
+        int $perPage = 15,
+        ?DeveloperApiKey $apiKey = null
     ): LengthAwarePaginator {
         $perPage = max(1, min($perPage, 100));
 
-        return $this->query($user, $network)
+        return $this->query($user, $network, $apiKey)
             ->when(
                 in_array($filters['type'] ?? null, ['deposit', 'withdrawal', 'mobile_money', 'lightning_receive', 'lightning_send'], true),
                 fn (Builder $query) => $query->where('type', $filters['type'])

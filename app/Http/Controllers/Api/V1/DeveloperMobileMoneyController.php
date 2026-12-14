@@ -105,7 +105,7 @@ class DeveloperMobileMoneyController extends Controller
         try {
             $key = $this->apiKey($request);
             $service->assertAccess($request->user(), $key);
-            $record = $service->requestStatus($request->user(), $reference);
+            $record = $service->requestStatus($request->user(), $key, $reference);
             $payout = $record->btc_mobile_money_payout_id
                 ? $service->show($request->user(), $key, (int) $record->btc_mobile_money_payout_id)
                 : null;

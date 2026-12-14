@@ -20,23 +20,23 @@ class BitcoinDepositAddressService
         private readonly ActivityLogger $activityLogger
     ) {}
 
-    public function getOrCreateAddress(User $user): WalletAddress
+    public function getOrCreateAddress(User $user, ?int $developerAppId = null): WalletAddress
     {
-        return $this->resolveAddress($user, false);
+        return $this->resolveAddress($user, false, $developerAppId);
     }
 
-    public function regenerateAddress(User $user): WalletAddress
+    public function regenerateAddress(User $user, ?int $developerAppId = null): WalletAddress
     {
-        return $this->resolveAddress($user, true);
+        return $this->resolveAddress($user, true, $developerAppId);
     }
 
-    private function resolveAddress(User $user, bool $forceNew): WalletAddress
+    private function resolveAddress(User $user, bool $forceNew, ?int $developerAppId = null): WalletAddress
     {
         $network = $this->configuredNetwork();
         $this->assertUserCanReceive($user);
         $this->assertNodeNetwork($network);
 
-        $prepared = DB::transaction(function () use ($user, $network, $forceNew) {
+        $prepared = DB::transaction(function () use ($user, $network, $forceNew, $developerAppId) {
             $lockedUser = User::query()
                 ->whereKey($user->getKey())
                 ->lockForUpdate()
@@ -67,6 +67,7 @@ class BitcoinDepositAddressService
 
             if (!$forceNew) {
                 $availableAddress = $wallet->generalDepositAddresses()
+                    ->where('developer_app_id', $developerAppId)
                     ->where('status', 'active')
                     ->where('is_used', false)
                     ->latest('id')
@@ -86,6 +87,7 @@ class BitcoinDepositAddressService
             // Resume an interrupted request instead of generating another node address.
             $attempt = BitcoinAddressGenerationAttempt::query()
                 ->where('wallet_id', $wallet->getKey())
+                ->where('developer_app_id', $developerAppId)
                 ->where('status', 'pending')
                 ->oldest('id')
                 ->lockForUpdate()
@@ -94,13 +96,15 @@ class BitcoinDepositAddressService
             if (!$attempt) {
                 $attemptId = (string) Str::uuid();
                 $label = sprintf(
-                    'afrik-user-%s-receive-%s',
+                    'afrik-user-%s-app-%s-receive-%s',
                     $lockedUser->getKey(),
+                    $developerAppId ?? 'customer',
                     $attemptId
                 );
 
                 $attempt = BitcoinAddressGenerationAttempt::query()->create([
                     'wallet_id' => $wallet->getKey(),
+                    'developer_app_id' => $developerAppId,
                     'user_id' => $lockedUser->getKey(),
                     'network' => $network,
                     'label' => $label,
@@ -238,6 +242,7 @@ class BitcoinDepositAddressService
                     ['address' => $address],
                     [
                         'wallet_id' => $wallet->getKey(),
+                        'developer_app_id' => $attempt->developer_app_id,
                         'network' => $attempt->network,
                         'address_type' => 'bech32',
                         'label' => $attempt->label,
@@ -250,6 +255,7 @@ class BitcoinDepositAddressService
                 if (
                     (int) $walletAddress->wallet_id !== (int) $wallet->getKey()
                     || $walletAddress->network !== $attempt->network
+                    || (string) ($walletAddress->developer_app_id ?? '') !== (string) ($attempt->developer_app_id ?? '')
                 ) {
                     throw new RuntimeException(
                         'Bitcoin Core returned an address already assigned to another wallet.'
@@ -258,6 +264,7 @@ class BitcoinDepositAddressService
 
                 // Keep the new address active before retiring older display addresses.
                 $wallet->generalDepositAddresses()
+                    ->where('developer_app_id', $attempt->developer_app_id)
                     ->where('id', '<>', $walletAddress->getKey())
                     ->where('status', 'active')
                     ->update(['status' => 'inactive']);

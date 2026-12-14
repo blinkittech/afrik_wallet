@@ -13,6 +13,7 @@ class DeveloperWebhook extends Model
 
     protected $fillable = [
         'developer_account_id',
+        'developer_app_id',
         'name',
         'url',
         'network',
@@ -32,6 +33,11 @@ class DeveloperWebhook extends Model
             'signing_secret_rotated_at' => 'datetime',
             'last_delivered_at' => 'datetime',
         ];
+    }
+
+    public function app(): BelongsTo
+    {
+        return $this->belongsTo(DeveloperApp::class, 'developer_app_id');
     }
 
     public function developerAccount(): BelongsTo
