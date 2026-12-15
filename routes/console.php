@@ -60,7 +60,7 @@ Schedule::command('bitcoin:notifications:send --limit=50')
 
 /*
 |--------------------------------------------------------------------------
-| BTC to Cameroon Mobile Money reconciliation
+| Canonical BTC-to-fiat payout reconciliation
 |--------------------------------------------------------------------------
 */
 Schedule::command('bitcoin:mobile-money:reconcile --limit=50')

@@ -18,19 +18,21 @@ class PayoutRiskAssessmentController extends Controller
             'status' => ['nullable', Rule::in([PayoutRiskAssessment::STATUS_PENDING, PayoutRiskAssessment::STATUS_CLEARED, PayoutRiskAssessment::STATUS_BLOCKED])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
-        $query = PayoutRiskAssessment::query()->with(['user:uuid,name,email', 'payout:id,reference,status,payout_xaf,country_code'])->latest('id');
+        $query = PayoutRiskAssessment::query()->with(['user:uuid,name,email', 'payout:id,reference,status,payout_xaf,country_code', 'payoutTransaction:id,reference,status,recipient_amount_minor,currency_code,country_code'])->latest('id');
         if (! empty($data['status'])) $query->where('status', $data['status']);
         return response()->json(['success' => true, 'data' => $query->paginate($data['per_page'] ?? 25)]);
     }
 
     public function show(int $assessment): JsonResponse
     {
-        $record = PayoutRiskAssessment::query()->with(['user:uuid,name,email', 'payout', 'reviewer:uuid,name,email'])->findOrFail($assessment);
+        $record = PayoutRiskAssessment::query()->with(['user:uuid,name,email', 'payout', 'payoutTransaction', 'reviewer:uuid,name,email'])->findOrFail($assessment);
         $payout = $record->payout;
+        $canonical = $record->payoutTransaction;
 
         return response()->json(['success' => true, 'data' => [
             'id' => $record->id,
             'payout_id' => $record->payout_id,
+            'payout_transaction_id' => $record->payout_transaction_id,
             'user' => $record->user ? [
                 'uuid' => $record->user->uuid,
                 'name' => $record->user->name,
@@ -50,6 +52,15 @@ class PayoutRiskAssessmentController extends Controller
                 'uuid' => $record->reviewer->uuid,
                 'name' => $record->reviewer->name,
                 'email' => $record->reviewer->email,
+            ] : null,
+            'payout_transaction' => $canonical ? [
+                'id' => $canonical->id, 'reference' => $canonical->reference,
+                'status' => $canonical->status, 'country_code' => $canonical->country_code,
+                'currency_code' => $canonical->currency_code, 'payout_rail' => $canonical->payout_rail,
+                'operator' => $canonical->operator,
+                'recipient_amount_minor' => (int) $canonical->recipient_amount_minor,
+                'provider' => $canonical->provider, 'provider_reference' => $canonical->provider_reference,
+                'provider_status' => $canonical->provider_status,
             ] : null,
             'payout' => $payout ? [
                 'id' => $payout->id,
@@ -85,6 +96,15 @@ class PayoutRiskAssessmentController extends Controller
                 'reviewed_at' => now(),
                 'review_reason' => $data['reason'],
             ])->save();
+            if ($data['decision'] === 'clear' && $record->payoutTransaction) {
+                $canonical = $record->payoutTransaction()->lockForUpdate()->first();
+                if ($canonical && $canonical->status === \App\Models\PayoutTransaction::STATUS_COMPLIANCE_REVIEW) {
+                    $nextStatus = $canonical->quote_expires_at?->isFuture() && $canonical->challenge_expires_at?->isFuture()
+                        ? \App\Models\PayoutTransaction::STATUS_PENDING_2FA
+                        : \App\Models\PayoutTransaction::STATUS_EXPIRED;
+                    $canonical->forceFill(['status' => $nextStatus])->save();
+                }
+            }
             if ($data['decision'] === 'clear' && $record->payout) {
                 $payout = $record->payout()->lockForUpdate()->first();
                 if ($payout && $payout->status === \App\Models\BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW) {
@@ -96,9 +116,10 @@ class PayoutRiskAssessmentController extends Controller
             }
             $activity->log('payout_risk.reviewed', $request->user(), 'Payout risk assessment reviewed.', [
                 'assessment_id' => $record->getKey(), 'payout_id' => $record->payout_id,
+                'payout_transaction_id' => $record->payout_transaction_id,
                 'decision' => $data['decision'], 'reason' => $data['reason'],
             ], $request);
-            return $record->fresh(['user', 'payout', 'reviewer']);
+            return $record->fresh(['user', 'payout', 'payoutTransaction', 'reviewer']);
         }, 3);
 
         return response()->json(['success' => true, 'message' => 'Payout risk assessment updated.', 'data' => $record]);

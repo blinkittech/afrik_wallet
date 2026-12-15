@@ -12,6 +12,9 @@ interface PayoutSettlementGateway
     /** Debit remains on the legacy funding entry point until funding cutover. */
     public function debitForDispatch(BtcMobileMoneyPayout $payout): bool;
 
+    /** Verify the canonical debit journal before a provider submission claim. */
+    public function assertDebitPosted(PayoutTransaction $transaction): void;
+
     /** Finalization is always addressed by the canonical payout transaction. */
     public function settle(PayoutTransaction $transaction, PayoutExecutionOutcome $outcome): bool;
 

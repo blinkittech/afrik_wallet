@@ -22,7 +22,12 @@ final class PayoutExecutionOutcomeFactory
             default => throw new RuntimeException('Provider returned an unsupported payout status.'),
         };
 
-        $expectedCurrency = $this->currencyForCountry((string) $payout->country_code);
+        $expectedCurrency = $payout instanceof PayoutTransaction
+            ? strtoupper(trim((string) $payout->currency_code))
+            : $this->currencyForCountry((string) $payout->country_code);
+        if (! preg_match('/^[A-Z]{3}$/', $expectedCurrency)) {
+            throw new RuntimeException('Canonical payout currency is invalid.');
+        }
         if (strtoupper(trim((string) ($result['currency'] ?? ''))) !== $expectedCurrency) {
             throw new RuntimeException('Provider outcome currency does not match the authorized payout market.');
         }

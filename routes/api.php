@@ -104,6 +104,12 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     Route::post('/lightning/payments/{payment}/refresh', [UserLightningController::class, 'refresh'])->whereNumber('payment');
     Route::post('/lightning/invoices/{payment}/cancel', [UserLightningController::class, 'cancelInvoice'])->whereNumber('payment');
 
+    // Canonical provider-neutral fiat payout lifecycle. Only configured corridors are accepted.
+    Route::post('/payouts/quotes', [\App\Http\Controllers\Api\UserPayoutTransactionController::class, 'quote']);
+    Route::get('/payouts', [\App\Http\Controllers\Api\UserPayoutTransactionController::class, 'index']);
+    Route::get('/payouts/{payout}', [\App\Http\Controllers\Api\UserPayoutTransactionController::class, 'show'])->whereNumber('payout');
+    Route::post('/payouts/{payout}/authorize', [\App\Http\Controllers\Api\UserPayoutTransactionController::class, 'authorize'])->whereNumber('payout');
+
     // Cameroon BTC-to-XAF Mobile Money workflows.
     Route::get('/mobile-money/rates', [UserMobileMoneyController::class, 'rates']);
     Route::post('/mobile-money/quotes/preview', [UserMobileMoneyController::class, 'preview']);

@@ -187,6 +187,52 @@ class AdminPayoutTransactionOperationsApiTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_reconcile_canonical_only_payout_without_legacy_projection(): void
+    {
+        $admin = $this->admin();
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        $canonical = PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => null,
+            'user_id' => $user->getKey(), 'wallet_id' => $wallet->id,
+            'reference' => 'AFRIK-ADMIN-CANONICAL-RECON-' . strtoupper(Str::random(8)),
+            'idempotency_key' => (string) Str::uuid(),
+            'network' => 'main', 'country_code' => 'CM', 'currency_code' => 'XAF',
+            'payout_rail' => 'mobile_money', 'operator' => 'MTN',
+            'recipient_reference' => '237670000000', 'recipient_details' => ['phone' => '237670000000'],
+            'wallet_source' => 'onchain', 'funding_source' => 'internal', 'funding_status' => 'not_required',
+            'amount_sats' => 100000, 'gross_amount_minor' => 60000, 'recipient_amount_minor' => 59400,
+            'provider_fee_minor' => 600, 'platform_fee_minor' => 0, 'quote_snapshot' => ['test' => true],
+            'quote_expires_at' => now()->addMinutes(5), 'status' => PayoutTransaction::STATUS_PROVIDER_UNKNOWN,
+            'provider' => 'campay', 'provider_reference' => 'CAMPAY-CANONICAL-RECON-001',
+            'provider_submission_claimed_at' => now()->subMinutes(10),
+            'ledger_posted_at' => now()->subMinutes(10),
+        ]);
+
+        $execution = Mockery::mock(PayoutExecutionOrchestrator::class);
+        $execution->shouldReceive('reconcileCanonical')->once()->with(Mockery::on(
+            fn ($candidate): bool => $candidate instanceof PayoutTransaction
+                && $candidate->is($canonical)
+                && $candidate->legacy_btc_mobile_money_payout_id === null
+        ));
+        $execution->shouldNotReceive('reconcile');
+        $this->app->instance(PayoutExecutionOrchestrator::class, $execution);
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson('/api/admin/payout-transactions/' . $canonical->id . '/reconcile', [
+                'reason' => 'Verify the provider status for this canonical-only payout.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('message', 'Provider status reconciliation completed. No payout was submitted.');
+
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $admin->getKey(),
+            'event' => 'bitcoin.payout.reconciliation_requested',
+        ]);
+    }
+
     public function test_risk_assessment_detail_does_not_expose_raw_provider_response(): void
     {
         $admin = $this->admin();

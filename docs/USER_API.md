@@ -254,6 +254,12 @@ Authorize payload:
 
 Provider callbacks, settlement, and reconciliation determine final status. An accepted request or HTTP success response is not proof of settlement. If a provider result is unknown, do not submit a duplicate payout or release funds without reconciliation.
 
+## Canonical provider-neutral local-fiat payouts
+
+The canonical payout API stores the payout lifecycle in `PayoutTransaction` and does not require a legacy `BtcMobileMoneyPayout` projection. It currently accepts only the enabled Cameroon/XAF/Mobile Money corridor, with internal BTC wallet funding. External funding remains on the legacy `/api/mobile-money/*` flow until its funding evidence and recovery lifecycle are migrated.
+
+See [Canonical Fiat Payout API](PHASE_7_CANONICAL_API.md) for request schemas, idempotency rules, quote/authorization steps, and uncertain-provider handling. The customer endpoints are `POST /api/payouts/quotes`, `GET /api/payouts`, `GET /api/payouts/{id}`, and `POST /api/payouts/{id}/authorize`.
+
 ## Provider webhook
 
 `POST /api/webhooks/campay/btc-mobile-money`

@@ -3,6 +3,7 @@
 namespace App\Middleware\Compliance\Policies;
 
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\PayoutTransaction;
 use App\Models\CountryPayoutCompliancePolicy;
 use App\Models\CustomerKycProfile;
 use App\Models\User;
@@ -16,7 +17,7 @@ use Illuminate\Validation\ValidationException;
  */
 class CustomerKycEligibilityService
 {
-    public function assertEligible(User $user, BtcMobileMoneyPayout $payout): array
+    public function assertEligible(User $user, BtcMobileMoneyPayout|PayoutTransaction $payout): array
     {
         $country = strtoupper((string) ($payout->country_code ?: config('customer_kyc.country', 'CM')));
         $policy = CountryPayoutCompliancePolicy::query()->where('country_code', $country)->first();
@@ -52,11 +53,11 @@ class CustomerKycEligibilityService
         }
 
         $currencyMap = (array) config('middleware.market.currency_by_country', []);
-        $currency = strtoupper((string) ($policy?->currency_code ?: ($currencyMap[$country] ?? '')));
+        $currency = strtoupper((string) ($payout instanceof PayoutTransaction ? $payout->currency_code : ($policy?->currency_code ?: ($currencyMap[$country] ?? ''))));
         $genericAmount = $payout->getAttribute('amount_minor');
-        $amount = is_numeric($genericAmount)
-            ? (int) $genericAmount
-            : (($country === 'CM' && $currency === 'XAF') ? (int) $payout->payout_xaf : null);
+        $amount = $payout instanceof PayoutTransaction
+            ? (int) $payout->recipient_amount_minor
+            : (is_numeric($genericAmount) ? (int) $genericAmount : (($country === 'CM' && $currency === 'XAF') ? (int) $payout->payout_xaf : null));
 
         if ($currency === '' || $amount === null || $amount < 1) {
             throw ValidationException::withMessages([
@@ -79,8 +80,8 @@ class CustomerKycEligibilityService
         $risk = app(\App\Middleware\Compliance\Risk\PayoutRiskAssessmentService::class)
             ->assess($user, $payout);
         if (($risk['status'] ?? null) === 'pending_review') {
-            if ($payout->status !== BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW) {
-                $payout->forceFill(['status' => BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW])->save();
+            if ($payout->status !== ($payout instanceof PayoutTransaction ? PayoutTransaction::STATUS_COMPLIANCE_REVIEW : BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW)) {
+                $payout->forceFill(['status' => $payout instanceof PayoutTransaction ? PayoutTransaction::STATUS_COMPLIANCE_REVIEW : BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW])->save();
             }
             return ['country_code' => $country, 'kyc_required' => $kycRequired,
                 'kyc_verified' => $verified, 'kyc_status' => $profile?->status ?? 'not_started',

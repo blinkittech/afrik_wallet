@@ -5,6 +5,9 @@ namespace App\Middleware\Payments\Payouts;
 use App\Jobs\DispatchBtcMobileMoneyPayoutJob;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutTransaction;
+use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
+use App\Middleware\Contracts\Providers\PayoutProviderException;
 use App\Services\Activity\ActivityLogger;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Core\Contracts\Payments\PayoutSettlementGateway;
@@ -13,7 +16,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * The single provider submission boundary for every BTC-to-Mobile-Money route.
+ * The single provider submission boundary for every canonical BTC-to-local-fiat payout route.
  * A payout is claimed in PostgreSQL before the network request. The claim is
  * deliberately at-most-once: an uncertain HTTP result is reconciled, never
  * blindly submitted again.
@@ -48,6 +51,184 @@ class PayoutExecutionOrchestrator
         }
     }
 
+    /** Queue execution by canonical payout transaction ID. */
+    public function queueCanonical(PayoutTransaction $transaction): void
+    {
+        try {
+            DispatchBtcMobileMoneyPayoutJob::dispatch((int) $transaction->id, true)->afterCommit();
+        } catch (Throwable $exception) {
+            report($exception);
+            try {
+                $this->activityLogger->log(
+                    'bitcoin.payout.dispatch_queue_failed',
+                    $transaction->user,
+                    'The canonical payout debit is posted, but dispatch could not be queued. Recovery will retry queueing without repeating the debit.',
+                    ['transfer_reference' => $transaction->reference]
+                );
+            } catch (Throwable $loggingException) {
+                report($loggingException);
+            }
+        }
+    }
+
+    /**
+     * Provider submission path for canonical payouts. No legacy payout row is
+     * loaded, required, locked or updated by this method.
+     */
+    public function dispatchCanonical(int $transactionId): bool
+    {
+        $candidate = PayoutTransaction::query()->find($transactionId);
+        if (! $candidate) {
+            return false;
+        }
+
+        $provider = $this->corridors->resolve($candidate);
+        $providerId = strtolower(trim($provider->identifier()));
+
+        $transaction = DB::transaction(function () use ($candidate, $providerId): ?PayoutTransaction {
+            $locked = PayoutTransaction::query()->whereKey($candidate->id)->lockForUpdate()->first();
+            if (! $locked
+                || $locked->status !== PayoutTransaction::STATUS_PROCESSING
+                || $locked->ledger_posted_at === null
+                || $locked->reserved_at === null
+                || $locked->reservation_released_at !== null
+                || $locked->provider_submission_claimed_at !== null
+                || $locked->provider_reference !== null
+                || $locked->provider_checked_at !== null
+                || $locked->authorized_at === null
+                || (int) $locked->amount_sats <= 0
+                || (int) $locked->gross_amount_minor <= 0
+                || (int) $locked->recipient_amount_minor <= 0
+                || trim((string) $locked->recipient_reference) === '') {
+                return null;
+            }
+
+            if ($locked->provider !== null
+                && ! hash_equals(strtolower((string) $locked->provider), $providerId)) {
+                throw new RuntimeException('The canonical payout is already assigned to a different provider.');
+            }
+
+            // The double-entry BTC debit is the funding authority. A timestamp
+            // alone is insufficient, so verify the journal before claiming.
+            $this->settlement->assertDebitPosted($locked);
+
+            $locked->forceFill([
+                'provider' => $providerId,
+                'provider_submission_claimed_at' => now(),
+                'provider_status' => 'SUBMITTING',
+            ])->save();
+
+            return $locked->fresh();
+        }, 3);
+
+        if (! $transaction) {
+            return false;
+        }
+
+        try {
+            $recipientDetails = (array) $transaction->recipient_details;
+            $recipient = $transaction->recipient_reference ?: (string) ($recipientDetails['phone'] ?? '');
+            if (! is_string($recipient) || trim($recipient) === '') {
+                throw new RuntimeException('The canonical payout recipient is missing.');
+            }
+
+            $result = $provider->submit([
+                'amount' => (int) $transaction->recipient_amount_minor,
+                'currency' => strtoupper((string) $transaction->currency_code),
+                'recipient' => $recipient,
+                'operator' => $transaction->operator,
+                'description' => 'AFRIK payout ' . $transaction->reference,
+                'external_reference' => $transaction->reference,
+            ]);
+            $status = strtoupper(trim((string) ($result['status'] ?? '')));
+            if (! in_array($status, ['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED'], true)) {
+                throw new RuntimeException('Payment provider returned an unsupported payout status.');
+            }
+
+            $providerReference = $result['reference'] ?? null;
+            DB::transaction(function () use ($transaction, $result, $status, $providerReference): void {
+                $locked = PayoutTransaction::query()->whereKey($transaction->id)->lockForUpdate()->firstOrFail();
+                if ($providerReference !== null && (! is_string($providerReference) || trim($providerReference) === '')) {
+                    throw new RuntimeException('Payment provider returned an invalid provider reference.');
+                }
+                if ($providerReference !== null && $locked->provider_reference !== null
+                    && ! hash_equals((string) $locked->provider_reference, (string) $providerReference)) {
+                    throw new RuntimeException('Provider reference conflicts with the canonical payout record.');
+                }
+                if (! in_array($locked->status, [PayoutTransaction::STATUS_SETTLED, PayoutTransaction::STATUS_FAILED], true)) {
+                    $locked->forceFill([
+                        'provider_reference' => $providerReference ?: $locked->provider_reference,
+                        'provider_status' => $status,
+                        'provider_checked_at' => now(),
+                        'provider_response' => $this->safeResponse($result),
+                    ])->save();
+                }
+            }, 3);
+
+            $fresh = $transaction->fresh();
+            if (in_array($status, ['SUCCESSFUL', 'FAILED'], true)
+                && ! in_array($fresh->status, [PayoutTransaction::STATUS_SETTLED, PayoutTransaction::STATUS_FAILED], true)) {
+                $outcome = app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($fresh, $result);
+                if ($status === 'SUCCESSFUL') {
+                    $this->settlement->settle($fresh, $outcome);
+                } else {
+                    $this->settlement->fail($fresh, $outcome);
+                }
+            }
+
+            return true;
+        } catch (Throwable $exception) {
+            report($exception);
+            if ($exception instanceof PayoutProviderException && $exception->definitiveNoAcceptance) {
+                $fresh = DB::transaction(function () use ($transaction, $exception): ?PayoutTransaction {
+                    $locked = PayoutTransaction::query()->whereKey($transaction->id)->lockForUpdate()->first();
+                    if (! $locked || ! in_array($locked->status, [PayoutTransaction::STATUS_PROCESSING, PayoutTransaction::STATUS_PROVIDER_UNKNOWN], true)
+                        || $locked->reservation_released_at !== null) {
+                        return null;
+                    }
+                    $locked->forceFill([
+                        'provider_status' => 'FAILED',
+                        'provider_checked_at' => now(),
+                        'provider_response' => ['normalized_error' => $exception->error->value, 'definitive_no_acceptance' => true],
+                        'failure_reason' => 'Provider confirmed non-acceptance (' . $exception->error->value . '). The BTC debit will be refunded through the canonical ledger.',
+                    ])->save();
+                    return $locked->fresh();
+                }, 3);
+                if ($fresh) {
+                    $recipient = (string) ($fresh->recipient_reference ?? '');
+                    $outcome = new PayoutExecutionOutcome(
+                        (string) $fresh->reference,
+                        PayoutExecutionStatus::FAILED,
+                        strtoupper((string) $fresh->currency_code),
+                        null,
+                        $recipient !== '' ? $recipient : null,
+                        $fresh->operator !== null ? (string) $fresh->operator : null,
+                    );
+                    $this->settlement->fail($fresh, $outcome);
+                }
+                return false;
+            }
+
+            PayoutTransaction::query()->whereKey($transaction->id)
+                ->whereIn('status', [PayoutTransaction::STATUS_PROCESSING, PayoutTransaction::STATUS_PROVIDER_UNKNOWN])
+                ->update([
+                    'failure_reason' => 'Provider submission outcome is uncertain. The BTC debit remains posted and reserved. AFRIK will not submit this payout again.',
+                    'provider_response' => ['normalized_error' => $exception instanceof PayoutProviderException ? $exception->error->value : 'unknown'],
+                ]);
+            try {
+                $this->activityLogger->log(
+                    'bitcoin.payout.submission_response_uncertain',
+                    $transaction->user,
+                    'Provider submission outcome is uncertain. The canonical BTC debit remains posted and reserved, and duplicate submission is blocked.',
+                    ['transfer_reference' => $transaction->reference, 'normalized_error' => $exception instanceof PayoutProviderException ? $exception->error->value : 'unknown']
+                );
+            } catch (Throwable $loggingException) {
+                report($loggingException);
+            }
+            return false;
+        }
+    }
+
     public function assertReady(?BtcMobileMoneyPayout $payout = null): void
     {
         if (! (bool) config('services.fiat_payouts.enabled', false)) {
@@ -67,16 +248,11 @@ class PayoutExecutionOrchestrator
             return;
         }
 
-        $providerIdentifier = PayoutProviderRegistry::defaultIdentifier();
-        if ($providerIdentifier === '') {
-            throw new RuntimeException('No default payout adapter is configured.');
-        }
-        $provider = $this->providers->get($providerIdentifier);
-        $country = strtoupper(trim((string) config('middleware.market.base_country', '')));
-        $currency = $this->currencyForCountry($country);
-        if (! in_array($country, array_map('strtoupper', $provider->countries()), true)
-            || ! in_array($currency, array_map('strtoupper', $provider->currencies()), true)) {
-            throw new RuntimeException('The configured default payout adapter does not support the base market.');
+        // Readiness without a payout cannot select a corridor. The default provider
+        // is a tie-breaker only after an actual country/currency/rail is known.
+        // Keep this check limited to the global deployment kill switch.
+        if ($this->providers->capabilities() === []) {
+            throw new RuntimeException('No payout adapters are registered.');
         }
     }
 
@@ -154,12 +330,15 @@ class PayoutExecutionOrchestrator
             if (! is_string($recipient) || trim($recipient) === '') {
                 throw new RuntimeException('The canonical payout recipient is missing.');
             }
-            if (! is_int($transaction->gross_amount_minor) && ! is_numeric($transaction->gross_amount_minor)) {
-                throw new RuntimeException('The canonical payout amount is invalid.');
+            if ((! is_int($transaction->gross_amount_minor) && ! is_numeric($transaction->gross_amount_minor))
+                || (int) $transaction->gross_amount_minor <= 0
+                || (! is_int($transaction->recipient_amount_minor) && ! is_numeric($transaction->recipient_amount_minor))
+                || (int) $transaction->recipient_amount_minor <= 0) {
+                throw new RuntimeException('The canonical payout gross or recipient amount is invalid.');
             }
 
             $rawResult = $provider->submit([
-                'amount' => (int) $transaction->gross_amount_minor,
+                'amount' => (int) $transaction->recipient_amount_minor,
                 'currency' => strtoupper((string) $transaction->currency_code),
                 'recipient' => $recipient,
                 'description' => 'AFRIK BTC payout ' . $transaction->reference,
@@ -248,22 +427,20 @@ class PayoutExecutionOrchestrator
     /** Recover durable debit-posted payouts that have not claimed dispatch yet. */
     public function recoverUnclaimed(int $limit = 50): int
     {
-        $payouts = PayoutTransaction::query()
-            ->with('legacyMobileMoneyPayout')
-            ->where('status', BtcMobileMoneyPayout::STATUS_PROCESSING)
+        $transactions = PayoutTransaction::query()
+            ->where('status', PayoutTransaction::STATUS_PROCESSING)
             ->whereNotNull('ledger_posted_at')
+            ->whereNotNull('reserved_at')
             ->whereNull('reservation_released_at')
             ->whereNull('provider_submission_claimed_at')
             ->whereNull('provider_reference')
             ->whereNull('provider_checked_at')
-            ->orderBy('id')->limit(max(1, min(200, $limit)))->get()
-            ->map(fn (PayoutTransaction $transaction) => $transaction->legacyMobileMoneyPayout)
-            ->filter();
+            ->orderBy('id')->limit(max(1, min(200, $limit)))->get();
 
         $dispatched = 0;
-        foreach ($payouts as $payout) {
+        foreach ($transactions as $transaction) {
             try {
-                if ($this->dispatch((int) $payout->id)) {
+                if ($this->dispatchCanonical((int) $transaction->id)) {
                     $dispatched++;
                 }
             } catch (Throwable $exception) {
@@ -278,14 +455,14 @@ class PayoutExecutionOrchestrator
     {
         $limit = max(1, min(500, $limit));
         $ids = PayoutTransaction::query()
-            ->where('status', BtcMobileMoneyPayout::STATUS_PROCESSING)
+            ->where('status', PayoutTransaction::STATUS_PROCESSING)
             ->whereNotNull('ledger_posted_at')
             ->whereNotNull('provider_submission_claimed_at')
-            ->where(function ($query) {
-                $query->where(function ($internal) {
+            ->where(function ($query): void {
+                $query->where(function ($internal): void {
                     $internal->where('funding_source', 'internal')
                         ->where('provider_submission_claimed_at', '<=', now()->subMinutes(2));
-                })->orWhere(function ($external) {
+                })->orWhere(function ($external): void {
                     $external->where('funding_source', 'external')
                         ->where('provider_submission_claimed_at', '<=', now()->subMinutes(5));
                 });
@@ -296,25 +473,27 @@ class PayoutExecutionOrchestrator
         foreach ($ids as $id) {
             $changed = DB::transaction(function () use ($id): bool {
                 $canonical = PayoutTransaction::query()->whereKey($id)->lockForUpdate()->first();
-                if (! $canonical || $canonical->status !== BtcMobileMoneyPayout::STATUS_PROCESSING
-                    || $canonical->provider_submission_claimed_at === null) {
+                if (! $canonical || $canonical->status !== PayoutTransaction::STATUS_PROCESSING
+                    || $canonical->provider_submission_claimed_at === null
+                    || $canonical->reservation_released_at !== null) {
                     return false;
                 }
-                $legacy = BtcMobileMoneyPayout::query()
-                    ->whereKey($canonical->legacy_btc_mobile_money_payout_id)
-                    ->lockForUpdate()->first();
-                if (! $legacy || $legacy->status !== BtcMobileMoneyPayout::STATUS_PROCESSING
-                    || $legacy->reservation_released_at !== null) {
-                    return false;
-                }
-                $claimedAt = $canonical->provider_submission_claimed_at;
                 $window = $canonical->funding_source === 'internal' ? 2 : 5;
-                if ($claimedAt->gt(now()->subMinutes($window))) {
+                if ($canonical->provider_submission_claimed_at->gt(now()->subMinutes($window))) {
                     return false;
                 }
                 $reason = 'No provider feedback was received within the configured response window. The payout is awaiting reconciliation. The BTC debit remains posted and reserved. AFRIK will not submit it again.';
-                $canonical->forceFill(['status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN, 'failure_reason' => $reason])->save();
-                $legacy->forceFill(['status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN, 'failure_reason' => $reason])->save();
+                $canonical->forceFill([
+                    'status' => PayoutTransaction::STATUS_PROVIDER_UNKNOWN,
+                    'failure_reason' => $reason,
+                ])->save();
+
+                if ($canonical->legacy_btc_mobile_money_payout_id !== null) {
+                    BtcMobileMoneyPayout::query()
+                        ->whereKey($canonical->legacy_btc_mobile_money_payout_id)
+                        ->where('status', BtcMobileMoneyPayout::STATUS_PROCESSING)
+                        ->update(['status' => BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN, 'failure_reason' => $reason]);
+                }
                 return true;
             }, 3);
             if ($changed) {
@@ -327,26 +506,24 @@ class PayoutExecutionOrchestrator
     /** Poll only executions with a provider reference, using the adapter frozen at dispatch. */
     public function reconcilePending(int $limit = 50): int
     {
-        $payouts = PayoutTransaction::query()
-            ->with('legacyMobileMoneyPayout')
+        $transactions = PayoutTransaction::query()
             ->whereNotNull('provider_reference')
+            ->whereNotNull('provider')
             ->whereIn('status', [
-                BtcMobileMoneyPayout::STATUS_PROCESSING,
-                BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-                BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
+                PayoutTransaction::STATUS_PROCESSING,
+                PayoutTransaction::STATUS_PROVIDER_UNKNOWN,
+                PayoutTransaction::STATUS_AMOUNT_MISMATCH,
             ])
-            ->where(function ($query) {
+            ->where(function ($query): void {
                 $query->whereNull('provider_checked_at')
                     ->orWhere('provider_checked_at', '<=', now()->subMinute());
             })
-            ->orderBy('id')->limit(max(1, min(200, $limit)))->get()
-            ->map(fn (PayoutTransaction $transaction) => $transaction->legacyMobileMoneyPayout)
-            ->filter();
+            ->orderBy('id')->limit(max(1, min(200, $limit)))->get();
 
         $reconciled = 0;
-        foreach ($payouts as $payout) {
+        foreach ($transactions as $transaction) {
             try {
-                $this->reconcile($payout);
+                $this->reconcileCanonical($transaction);
                 $reconciled++;
             } catch (Throwable $exception) {
                 report($exception);
@@ -355,99 +532,87 @@ class PayoutExecutionOrchestrator
         return $reconciled;
     }
 
-    /** Reconcile an existing execution without ever submitting it again. */
+    /** Legacy compatibility entry point. */
     public function reconcile(BtcMobileMoneyPayout $payout): void
     {
-        if (! in_array($payout->status, [
-            BtcMobileMoneyPayout::STATUS_PROCESSING,
-            BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-            BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
-        ], true)) {
-            return;
-        }
-
         $canonical = PayoutTransaction::query()
             ->where('legacy_btc_mobile_money_payout_id', $payout->id)
             ->first();
+        if ($canonical) {
+            $this->reconcileCanonical($canonical);
+        }
+    }
+
+    /** Reconcile a canonical execution without loading a legacy projection. */
+    public function reconcileCanonical(PayoutTransaction $transaction): void
+    {
+        $canonical = PayoutTransaction::query()->find($transaction->id);
         if (! $canonical || ! $canonical->provider_reference
             || ! in_array($canonical->status, [
-                BtcMobileMoneyPayout::STATUS_PROCESSING,
-                BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN,
-                BtcMobileMoneyPayout::STATUS_AMOUNT_MISMATCH,
+                PayoutTransaction::STATUS_PROCESSING,
+                PayoutTransaction::STATUS_PROVIDER_UNKNOWN,
+                PayoutTransaction::STATUS_AMOUNT_MISMATCH,
             ], true)) {
             return;
         }
+
         $providerIdentifier = strtolower(trim((string) $canonical->provider));
         if ($providerIdentifier === '') {
             throw new RuntimeException('The canonical payout has no assigned execution adapter for reconciliation.');
         }
         $provider = $this->providers->get($providerIdentifier, false);
-        $rawResult = $provider->status((string) $canonical->provider_reference);
-        $result = $rawResult;
+        $result = $provider->status((string) $canonical->provider_reference);
         $status = strtoupper(trim((string) ($result['status'] ?? '')));
         if (! in_array($status, ['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED'], true)) {
             throw new RuntimeException('Provider reconciliation returned an unsupported payout status.');
         }
 
-        $fresh = DB::transaction(function () use ($payout, $canonical, $result, $status): ?BtcMobileMoneyPayout {
-            $canonicalLocked = PayoutTransaction::query()->whereKey($canonical->id)->lockForUpdate()->first();
-            $locked = BtcMobileMoneyPayout::query()->whereKey($payout->id)->lockForUpdate()->first();
-            if (! $canonicalLocked || ! $locked || in_array($canonicalLocked->status, [
-                PayoutTransaction::STATUS_SETTLED,
-                PayoutTransaction::STATUS_FAILED,
-            ], true) || $canonicalLocked->reservation_released_at !== null) {
+        $fresh = DB::transaction(function () use ($canonical, $result, $status): ?PayoutTransaction {
+            $locked = PayoutTransaction::query()->whereKey($canonical->id)->lockForUpdate()->first();
+            if (! $locked || in_array($locked->status, [PayoutTransaction::STATUS_SETTLED, PayoutTransaction::STATUS_FAILED], true)
+                || $locked->reservation_released_at !== null) {
                 return null;
             }
-            if ($canonicalLocked->provider_reference !== null
-                && isset($result['reference'])
-                && ! hash_equals((string) $canonicalLocked->provider_reference, (string) $result['reference'])) {
+            if (isset($result['reference']) && $locked->provider_reference !== null
+                && ! hash_equals((string) $locked->provider_reference, (string) $result['reference'])) {
                 throw new RuntimeException('Provider reconciliation reference changed during status lookup.');
             }
-            if ($canonicalLocked->provider_status === 'SUCCESSFUL' && $status !== 'SUCCESSFUL') {
+            if ($locked->provider_status === 'SUCCESSFUL' && $status !== 'SUCCESSFUL') {
                 return null;
             }
-            if ($locked->provider !== null && $canonicalLocked->provider !== null
-                && ! hash_equals(strtolower((string) $canonicalLocked->provider), strtolower((string) $locked->provider))) {
-                throw new RuntimeException('Legacy provider assignment conflicts with the canonical execution provider.');
-            }
-            if ($locked->provider_reference !== null && $canonicalLocked->provider_reference !== null
-                && ! hash_equals((string) $canonicalLocked->provider_reference, (string) $locked->provider_reference)) {
-                throw new RuntimeException('Legacy provider reference conflicts with the canonical execution reference.');
-            }
-
-            $locked->provider = $canonicalLocked->provider;
-            $locked->provider_reference = $canonicalLocked->provider_reference;
-
             $newStatus = in_array($status, ['PENDING', 'PROCESSING'], true)
-                && $canonicalLocked->status === BtcMobileMoneyPayout::STATUS_PROVIDER_UNKNOWN
-                    ? BtcMobileMoneyPayout::STATUS_PROCESSING
-                    : $canonicalLocked->status;
-            $canonicalLocked->forceFill([
-                'provider_status' => $status,
-                'provider_checked_at' => now(),
-                'provider_response' => $this->safeResponse($result),
-                'status' => $newStatus,
-            ])->save();
+                && $locked->status === PayoutTransaction::STATUS_PROVIDER_UNKNOWN
+                    ? PayoutTransaction::STATUS_PROCESSING
+                    : $locked->status;
             $locked->forceFill([
                 'provider_status' => $status,
                 'provider_checked_at' => now(),
                 'provider_response' => $this->safeResponse($result),
                 'status' => $newStatus,
             ])->save();
+
+            if ($locked->legacy_btc_mobile_money_payout_id !== null) {
+                BtcMobileMoneyPayout::query()
+                    ->whereKey($locked->legacy_btc_mobile_money_payout_id)
+                    ->whereNotIn('status', [BtcMobileMoneyPayout::STATUS_SETTLED, BtcMobileMoneyPayout::STATUS_FAILED])
+                    ->update([
+                        'provider_status' => $status,
+                        'provider_checked_at' => now(),
+                        'provider_response' => json_encode($this->safeResponse($result)),
+                        'status' => $newStatus,
+                    ]);
+            }
             return $locked->fresh();
         }, 3);
 
         if (! $fresh) {
             return;
         }
-        $canonical = PayoutTransaction::query()
-            ->where('legacy_btc_mobile_money_payout_id', $fresh->id)
-            ->firstOrFail();
-        $outcome = app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($canonical, $result);
+        $outcome = app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($fresh, $result);
         if ($status === 'SUCCESSFUL') {
-            $this->settlement->settle($canonical, $outcome);
+            $this->settlement->settle($fresh, $outcome);
         } elseif ($status === 'FAILED') {
-            $this->settlement->fail($canonical, $outcome);
+            $this->settlement->fail($fresh, $outcome);
         }
     }
 

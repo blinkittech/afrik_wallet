@@ -9,10 +9,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Provider-neutral representation of a BTC-to-local-fiat payout.
  *
- * During the compatibility period, legacy_btc_mobile_money_payout_id links
- * this record to the existing Cameroon payout workflow. The legacy table is
- * deliberately retained until the execution and settlement services have
- * been migrated in later phases.
+ * The canonical record owns payout financial state. The nullable legacy
+ * Mobile Money relation is retained only as a compatibility projection for
+ * existing Cameroon customer history and adjacent legacy workflows.
  */
 class PayoutTransaction extends Model
 {

@@ -85,7 +85,7 @@ class PayoutTransactionOperationsController extends Controller
         $transaction = PayoutTransaction::query()->with('legacyMobileMoneyPayout')->findOrFail($payout);
         $legacy = $transaction->legacyMobileMoneyPayout;
 
-        if (! $legacy || ! $transaction->provider_reference
+        if (! $transaction->provider_reference
             || ! in_array($transaction->status, [
                 PayoutTransaction::STATUS_PROCESSING,
                 PayoutTransaction::STATUS_PROVIDER_UNKNOWN,
@@ -106,7 +106,14 @@ class PayoutTransactionOperationsController extends Controller
         );
 
         try {
-            $execution->reconcile($legacy);
+            if ($legacy) {
+                $execution->reconcile($legacy);
+            } else {
+                // Canonical-only payouts have no legacy Mobile Money projection.
+                // Reconcile directly against the provider adapter frozen on the
+                // canonical transaction, without creating or requiring a legacy row.
+                $execution->reconcileCanonical($transaction);
+            }
         } catch (Throwable $exception) {
             report($exception);
             $activity->log(

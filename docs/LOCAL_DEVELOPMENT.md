@@ -70,6 +70,8 @@ php artisan schedule:list
 ## API documentation
 
 - [User Authentication and Custodial Wallet API](USER_API.md)
+- [Canonical Fiat Payout API](PHASE_7_CANONICAL_API.md)
+- [Phase 7 completion gate](PHASE_7_COMPLETION_GATE.md)
 - [Developer API](DEVELOPER_API.md)
 - [API testing](API_TESTING.md)
 - [Architecture](ARCHITECTURE.md)

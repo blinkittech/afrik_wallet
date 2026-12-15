@@ -16,21 +16,30 @@ use RuntimeException;
  */
 class PayoutLimitReservationService
 {
-    public function reserve(User $user, BtcMobileMoneyPayout $payout, string $country, string $currency, int $amount, int $single, int $daily, int $monthly): PayoutLimitReservation
+    public function reserve(User $user, BtcMobileMoneyPayout|PayoutTransaction $payout, string $country, string $currency, int $amount, int $single, int $daily, int $monthly): PayoutLimitReservation
     {
         if ($amount < 1 || $single < 1 || $daily < 1 || $monthly < 1) {
             throw ValidationException::withMessages(['compliance' => 'Valid payout amount and all unverified payout limits are required.']);
         }
 
-        $canonical = PayoutTransaction::query()->where('legacy_btc_mobile_money_payout_id', $payout->getKey())->lockForUpdate()->first();
-        if (! $canonical) {
-            throw new RuntimeException('Canonical payout transaction is required before reserving payout limits.');
+        $canonical = $payout instanceof PayoutTransaction
+            ? PayoutTransaction::query()->whereKey($payout->getKey())->lockForUpdate()->first()
+            : PayoutTransaction::query()->where('legacy_btc_mobile_money_payout_id', $payout->getKey())->lockForUpdate()->first();
+        if (! $canonical
+            || (string) $canonical->user_id !== (string) $user->getKey()
+            || strtoupper((string) $canonical->country_code) !== strtoupper($country)
+            || strtoupper((string) $canonical->currency_code) !== strtoupper($currency)
+            || (int) $canonical->recipient_amount_minor !== $amount) {
+            throw new RuntimeException('Canonical payout owner, country, currency or recipient amount does not match the payout-limit reservation context.');
         }
+        $legacyId = $payout instanceof BtcMobileMoneyPayout ? $payout->getKey() : $canonical->legacy_btc_mobile_money_payout_id;
 
         $existing = PayoutLimitReservation::query()
-            ->where(function ($query) use ($payout, $canonical): void {
-                $query->where('payout_id', $payout->getKey())
-                    ->orWhere('payout_transaction_id', $canonical->getKey());
+            ->where(function ($query) use ($legacyId, $canonical): void {
+                $query->where('payout_transaction_id', $canonical->getKey());
+                if ($legacyId !== null) {
+                    $query->orWhere('payout_id', $legacyId);
+                }
             })->lockForUpdate()->first();
         if ($existing) {
             if ($existing->status === PayoutLimitReservation::STATUS_RELEASED) {
@@ -64,7 +73,7 @@ class PayoutLimitReservationService
         }
 
         return PayoutLimitReservation::query()->create([
-            'payout_id' => $payout->getKey(),
+            'payout_id' => $legacyId,
             'payout_transaction_id' => $canonical->getKey(),
             'user_id' => $user->getKey(),
             'country_code' => $country,

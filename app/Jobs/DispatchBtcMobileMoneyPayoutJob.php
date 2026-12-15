@@ -16,10 +16,15 @@ class DispatchBtcMobileMoneyPayoutJob implements ShouldQueue
     public int $tries = 1;
     public int $timeout = 60;
 
-    public function __construct(public int $payoutId) {}
+    public function __construct(public int $payoutId, public bool $canonical = false) {}
 
     public function handle(PayoutExecutionOrchestrator $dispatch): void
     {
+        if ($this->canonical) {
+            $dispatch->dispatchCanonical($this->payoutId);
+            return;
+        }
+
         $dispatch->dispatch($this->payoutId);
     }
 }

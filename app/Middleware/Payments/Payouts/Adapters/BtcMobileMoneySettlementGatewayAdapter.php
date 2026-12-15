@@ -23,6 +23,11 @@ final class BtcMobileMoneySettlementGatewayAdapter implements PayoutSettlementGa
         return $this->debitSettlement->debitForDispatch($payout);
     }
 
+    public function assertDebitPosted(PayoutTransaction $transaction): void
+    {
+        $this->payoutSettlement->assertDebitPosted($transaction);
+    }
+
     public function settle(PayoutTransaction $transaction, PayoutExecutionOutcome $outcome): bool
     {
         return $this->payoutSettlement->settle($transaction, $outcome);

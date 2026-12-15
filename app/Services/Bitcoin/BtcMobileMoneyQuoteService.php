@@ -223,9 +223,166 @@ class BtcMobileMoneyQuoteService
         }, 3);
     }
 
-    private function calculate(string $amountMode, string $amount): array
+    /**
+     * Create a provider-neutral canonical quote for the currently enabled
+     * Cameroon/XAF/Mobile Money corridor. No legacy payout row is created.
+     * The method deliberately rejects other markets until their pricing,
+     * recipient validation and provider capabilities are implemented.
+     */
+    public function createCanonical(
+        User $user,
+        string $operator,
+        string $phone,
+        string $amountMode,
+        string $amount,
+        string $walletSource = 'onchain',
+        string $fundingSource = 'internal',
+        array $sourceMetadata = [],
+        ?string $idempotencyKey = null
+    ): PayoutTransaction {
+        if (! (bool) config('services.fiat_payouts.enabled', false)) {
+            throw ValidationException::withMessages(['amount' => 'Fiat payouts are currently disabled.']);
+        }
+        if (strtoupper((string) config('customer_kyc.country', 'CM')) !== 'CM') {
+            throw ValidationException::withMessages(['country_code' => 'The active customer payout market is not configured for Cameroon.']);
+        }
+        $walletSource = strtolower(trim($walletSource));
+        $fundingSource = strtolower(trim($fundingSource));
+        if (! in_array($walletSource, ['onchain', 'lightning'], true)
+            || ! in_array($fundingSource, ['internal'], true)) {
+            throw ValidationException::withMessages(['funding_source' => 'Canonical payout quotes currently support internal BTC wallet funding. External funding remains on the established Mobile Money workflow.']);
+        }
+        if ($walletSource === 'lightning' && ! (bool) config('bitcoin.lightning.enabled', false)) {
+            throw ValidationException::withMessages(['wallet_source' => 'Lightning funding is currently unavailable.']);
+        }
+
+        $operator = strtoupper(trim($operator));
+        if (! in_array($operator, ['MTN', 'ORANGE'], true)) {
+            throw ValidationException::withMessages(['operator' => 'Choose MTN or Orange Mobile Money.']);
+        }
+        $phone = preg_replace('/[\s()+-]/', '', $phone);
+        if (! preg_match('/^2376\d{8}$/', $phone)) {
+            throw ValidationException::withMessages(['phone' => 'Enter a valid Cameroon mobile number including country code 237.']);
+        }
+
+        $quote = $this->calculate($amountMode, $amount, false);
+        $network = $walletSource === 'lightning'
+            ? (string) config('bitcoin.lightning.network')
+            : (string) config('bitcoin.network');
+        if ($network === '') {
+            throw ValidationException::withMessages(['wallet_source' => 'The selected Bitcoin wallet network is not configured.']);
+        }
+        $wallet = Wallet::query()->where('user_id', $user->getKey())->where('asset', 'BTC')
+            ->where('network', $network)->where('status', 'active')->first();
+        if (! $wallet) {
+            throw ValidationException::withMessages(['amount' => 'Your active Bitcoin wallet is not available.']);
+        }
+
+        $reference = 'AFP-' . Str::upper(Str::random(18));
+        $idempotencyKey ??= (string) Str::uuid();
+        if (! Str::isUuid($idempotencyKey)) {
+            throw ValidationException::withMessages(['idempotency_key' => 'The idempotency key must be a UUID.']);
+        }
+        $expiresAt = now()->addSeconds(300);
+        $snapshot = [
+            'source' => 'central_pricing',
+            'btc_usd_cents' => $quote['btc_usd_cents'],
+            'usd_xaf_milli' => $quote['usd_xaf_milli'],
+            'xaf_per_btc' => $quote['xaf_per_btc'],
+            'btc_price_source' => $quote['btc_price_source'],
+            'fx_rate_source' => $quote['fx_rate_source'],
+            'input_mode' => $quote['input_mode'],
+            'requested_amount_minor' => $quote['requested_xaf'],
+            'market_xaf_per_btc' => $quote['market_xaf_per_btc'],
+            'rate_markup_xaf_per_btc' => $quote['rate_markup_xaf_per_btc'],
+            'btc_usd_retrieved_at' => $quote['btc_usd_retrieved_at'],
+            'usd_xaf_retrieved_at' => $quote['usd_xaf_retrieved_at'],
+        ];
+        $quoteRequest = new \App\Core\Payments\ValueObjects\PayoutQuoteRequest(
+            'CM', 'XAF', 'mobile_money', $operator, $phone,
+            strtoupper($amountMode) === 'BTC' ? (int) $quote['amount_sats'] : (int) $quote['requested_xaf'],
+            strtoupper($amountMode) === 'BTC' ? 'BTC' : 'XAF', $network, $reference
+        );
+
+        // Resolve the actual corridor before persisting the quote. This checks
+        // global deployment controls, provider enablement and rail capability.
+        $candidate = new PayoutTransaction([
+            'country_code' => 'CM', 'currency_code' => 'XAF',
+            'payout_rail' => 'mobile_money', 'operator' => $operator,
+        ]);
+        $provider = app(\App\Middleware\Payments\Payouts\PayoutCorridorResolver::class)->resolve($candidate);
+        $normalizedQuote = $provider instanceof \App\Middleware\Contracts\Providers\PayoutQuoteProvider
+            ? $provider->quote($quoteRequest)
+            : new \App\Core\Payments\ValueObjects\PayoutQuote(
+                'XAF', (int) $quote['gross_xaf'], (int) $quote['payout_xaf'],
+                (int) $quote['provider_fee_xaf'], (int) $quote['platform_fee_xaf'],
+                null, $expiresAt->toDateTimeImmutable(), $snapshot
+            );
+        if (strtoupper($normalizedQuote->currencyCode) !== 'XAF'
+            || $normalizedQuote->recipientAmountMinor < 1
+            || $normalizedQuote->grossAmountMinor !== ($normalizedQuote->recipientAmountMinor
+                + $normalizedQuote->providerFeeMinor + $normalizedQuote->platformFeeMinor)) {
+            throw new RuntimeException('The selected provider returned an invalid XAF payout quote.');
+        }
+        if ($normalizedQuote->expiresAt !== null) {
+            $providerExpiry = Carbon::parse($normalizedQuote->expiresAt);
+            if ($providerExpiry->isPast()) {
+                throw new RuntimeException('The selected provider returned an expired payout quote.');
+            }
+            if ($providerExpiry->lt($expiresAt)) {
+                $expiresAt = $providerExpiry;
+            }
+        }
+
+        return DB::transaction(function () use ($user, $wallet, $operator, $phone, $walletSource, $quote, $snapshot, $normalizedQuote, $quoteRequest, $provider, $reference, $idempotencyKey, $network, $expiresAt, $sourceMetadata): PayoutTransaction {
+            $existing = PayoutTransaction::query()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
+            if ($existing) {
+                if ((string) $existing->user_id !== (string) $user->getKey()) {
+                    throw ValidationException::withMessages(['idempotency_key' => 'This idempotency key has already been used.']);
+                }
+                if (($existing->metadata['user_api']['request_hash'] ?? null) !== ($sourceMetadata['user_api']['request_hash'] ?? null)) {
+                    throw ValidationException::withMessages(['idempotency_key' => 'This idempotency key was already used with a different quote request.']);
+                }
+                return $existing;
+            }
+            return PayoutTransaction::query()->create([
+                'user_id' => $user->getKey(), 'wallet_id' => $wallet->id,
+                'reference' => $reference, 'idempotency_key' => $idempotencyKey,
+                'network' => $network, 'country_code' => 'CM', 'currency_code' => 'XAF',
+                'payout_rail' => 'mobile_money', 'operator' => $operator,
+                'recipient_reference' => $phone, 'recipient_details' => ['phone' => $phone],
+                'wallet_source' => $walletSource, 'funding_source' => 'internal',
+                'funding_status' => 'not_required', 'amount_sats' => (int) $quote['amount_sats'],
+                'gross_amount_minor' => $normalizedQuote->grossAmountMinor,
+                'recipient_amount_minor' => $normalizedQuote->recipientAmountMinor,
+                'provider_fee_minor' => $normalizedQuote->providerFeeMinor,
+                'platform_fee_minor' => $normalizedQuote->platformFeeMinor,
+                'quote_snapshot' => array_merge($snapshot, [
+                    'source_metadata' => $sourceMetadata,
+                    'quote_request' => [
+                        'country_code' => $quoteRequest->countryCode,
+                        'currency_code' => $quoteRequest->currencyCode,
+                        'payout_rail' => $quoteRequest->payoutRail,
+                        'operator' => $quoteRequest->operator,
+                        'amount' => $quoteRequest->amount,
+                        'amount_currency' => $quoteRequest->amountCurrency,
+                        'network' => $quoteRequest->network,
+                    ],
+                    'quote_provider' => $provider->identifier(),
+                    'provider_quote_reference' => $normalizedQuote->providerQuoteReference,
+                    'provider_quote_metadata' => $normalizedQuote->metadata,
+                ]),
+                'rate_retrieved_at' => Carbon::parse($quote['btc_usd_retrieved_at']),
+                'quote_expires_at' => $expiresAt, 'status' => PayoutTransaction::STATUS_PENDING_2FA,
+                'challenge_expires_at' => $expiresAt, 'challenge_attempts' => 0,
+                'metadata' => array_merge($sourceMetadata, ['quote_contract' => 'provider_neutral_v1']),
+            ]);
+        }, 3);
+    }
+
+    private function calculate(string $amountMode, string $amount, bool $requireLegacySwitch = true): array
     {
-        $this->assertEnabled();
+        $rateSnapshot = $this->rateSnapshot($requireLegacySwitch);
 
         $mode = strtoupper($amountMode);
         if (! in_array($mode, ['BTC', 'XAF'], true)) {
@@ -234,7 +391,6 @@ class BtcMobileMoneyQuoteService
             ]);
         }
 
-        $rateSnapshot = $this->rateSnapshot();
         $btcUsdCents = $rateSnapshot['btc_usd_cents'];
         $usdXafMilli = $rateSnapshot['usd_xaf_milli'];
         // Always use the adjusted rate for both BTC-input and XAF-input calculations.
@@ -344,9 +500,13 @@ class BtcMobileMoneyQuoteService
         ];
     }
 
-    private function rateSnapshot(): array
+    private function rateSnapshot(bool $requireLegacySwitch = true): array
     {
-        $this->assertEnabled();
+        if ($requireLegacySwitch) {
+            $this->assertEnabled();
+        } elseif (! (bool) config('services.fiat_payouts.enabled', false)) {
+            throw new RuntimeException('Fiat payouts are currently disabled.');
+        }
 
         $btc = $this->marketPrice->getBtcUsd();
         if (! is_array($btc) || ! isset($btc['rate']) || ($btc['is_stale'] ?? true)) {

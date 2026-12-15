@@ -112,6 +112,38 @@ class BitcoinUserBalanceService
                                     "journals.metadata->>'amount_sats' = payouts.amount_sats::text"
                                 );
                         });
+                })->orWhere(function ($canonicalPayout) use ($account) {
+                    $canonicalPayout
+                        ->where('journals.type', 'btc_fiat_payout_debit')
+                        ->where('entries.direction', 'debit')
+                        ->whereExists(function ($payout) use ($account) {
+                            $payout->selectRaw('1')->from('payout_transactions as payouts')
+                                ->where('payouts.user_id', $account->user_id)
+                                ->where('payouts.wallet_id', $account->wallet_id)
+                                ->whereColumn('payouts.network', 'journals.network')
+                                ->whereNotNull('payouts.ledger_posted_at')
+                                ->whereColumn('entries.amount_sats', 'payouts.amount_sats')
+                                ->whereRaw("journals.reference = 'btc-payout:' || payouts.reference")
+                                ->whereRaw("journals.metadata->>'payout_reference' = payouts.reference")
+                                ->whereRaw("journals.metadata->>'amount_sats' = payouts.amount_sats::text");
+                        });
+                })->orWhere(function ($canonicalRefund) use ($account) {
+                    $canonicalRefund
+                        ->where('journals.type', 'btc_fiat_payout_refund')
+                        ->where('entries.direction', 'credit')
+                        ->whereExists(function ($payout) use ($account) {
+                            $payout->selectRaw('1')->from('payout_transactions as payouts')
+                                ->where('payouts.user_id', $account->user_id)
+                                ->where('payouts.wallet_id', $account->wallet_id)
+                                ->whereColumn('payouts.network', 'journals.network')
+                                ->where('payouts.status', 'failed')
+                                ->whereNotNull('payouts.ledger_posted_at')
+                                ->whereNotNull('payouts.refunded_at')
+                                ->whereColumn('entries.amount_sats', 'payouts.amount_sats')
+                                ->whereRaw("journals.reference = 'btc-payout-refund:' || payouts.reference")
+                                ->whereRaw("journals.metadata->>'transfer_reference' = payouts.reference")
+                                ->whereRaw("journals.metadata->>'amount_sats' = payouts.amount_sats::text");
+                        });
                 })->orWhere(function ($refund) use ($account) {
                     $refund
                         ->where('journals.type', 'btc_mobile_money_refund')

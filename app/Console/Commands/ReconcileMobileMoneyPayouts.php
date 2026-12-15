@@ -9,21 +9,16 @@ use Throwable;
 class ReconcileMobileMoneyPayouts extends Command
 {
     protected $signature = 'bitcoin:mobile-money:reconcile {--limit=50}';
-    protected $description = 'Reconcile pending BTC to Mobile Money payouts without resubmitting withdrawals.';
+    protected $description = 'Recover and reconcile canonical BTC-to-fiat payouts without resubmitting withdrawals.';
 
     public function handle(PayoutExecutionOrchestrator $payouts): int
     {
-        if (! config('services.btc_mobile_money.enabled')) {
-            $this->info('BTC to Mobile Money is disabled; no payout reconciliation was performed.');
-            return self::SUCCESS;
-        }
-
         $limit = max(1, min(200, (int) $this->option('limit')));
         try {
-            // Provider disablement blocks new dispatch, but must not block
-            // status checks for already-claimed payouts or timeout handling.
-            $dispatchEnabled = \App\Middleware\Providers\Registry\PayoutProviderRegistry::defaultEnabled();
-            $dispatched = $dispatchEnabled ? $payouts->recoverUnclaimed($limit) : 0;
+            // Recovery attempts are corridor-resolved and therefore fail closed
+            // while the global deployment switch is off. Timeout and status
+            // reconciliation still run so in-flight funds are never abandoned.
+            $dispatched = $payouts->recoverUnclaimed($limit);
             $timedOut = $payouts->markTimedOut(max($limit, 200));
             $reconciled = $payouts->reconcilePending($limit);
         } catch (Throwable $exception) {

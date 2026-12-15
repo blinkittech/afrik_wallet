@@ -145,7 +145,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->with(Mockery::on(
             fn (array $request) => $request['external_reference'] === $payout->reference
-                && $request['amount'] === (int) $payout->gross_xaf
+                && $request['amount'] === (int) $payout->payout_xaf
         ))->andReturn([
             'status' => 'PENDING',
         ]);
@@ -183,7 +183,7 @@ class BtcMobileMoneyDebitAndIdempotencyTest extends TestCase
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('submit')->once()->with(Mockery::on(
             fn (array $request) => $request['external_reference'] === $payout->reference
-                && $request['amount'] === 60000
+                && $request['amount'] === 59400
                 && $request['currency'] === 'XAF'
                 && $request['recipient'] === '237670000000'
         ))->andReturn(['status' => 'PENDING']);

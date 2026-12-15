@@ -100,7 +100,7 @@ class CamPayWebhookLifecycleTest extends TestCase
         $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
     }
 
-    public function test_callback_is_rejected_when_legacy_settlement_projection_disagrees_with_canonical_quote(): void
+    public function test_canonical_webhook_settlement_is_not_blocked_by_legacy_projection_mismatch(): void
     {
         [$payout] = $this->createInternalPayout();
         app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
@@ -113,15 +113,16 @@ class CamPayWebhookLifecycleTest extends TestCase
 
         $this->registerCamPayEvent($this->event($payout, 'SUCCESSFUL', 'CAMPAY-CANONICAL-MISMATCH-1'));
         $this->postJson('/api/webhooks/campay/btc-mobile-money', ['signature' => 'valid'])
-            ->assertStatus(409)
-            ->assertJsonPath('ok', false);
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('processed', true);
 
-        $this->assertSame(BtcMobileMoneyPayout::STATUS_PROCESSING, $payout->fresh()->status);
-        $this->assertNull($payout->fresh()->settled_at);
+        $this->assertSame(BtcMobileMoneyPayout::STATUS_SETTLED, $payout->fresh()->status);
+        $this->assertNotNull($payout->fresh()->settled_at);
         $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
         $canonical = PayoutTransaction::query()->where('reference', $payout->reference)->firstOrFail();
-        $this->assertSame(PayoutTransaction::STATUS_PROCESSING, $canonical->status);
-        $this->assertNull($canonical->provider_reference);
+        $this->assertSame(PayoutTransaction::STATUS_SETTLED, $canonical->status);
+        $this->assertSame('CAMPAY-CANONICAL-MISMATCH-1', $canonical->provider_reference);
     }
 
     public function test_failure_callback_after_success_cannot_reverse_settled_payout(): void
