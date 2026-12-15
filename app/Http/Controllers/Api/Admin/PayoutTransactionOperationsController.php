@@ -109,9 +109,6 @@ class PayoutTransactionOperationsController extends Controller
             if ($legacy) {
                 $execution->reconcile($legacy);
             } else {
-                // Canonical-only payouts have no legacy Mobile Money projection.
-                // Reconcile directly against the provider adapter frozen on the
-                // canonical transaction, without creating or requiring a legacy row.
                 $execution->reconcileCanonical($transaction);
             }
         } catch (Throwable $exception) {

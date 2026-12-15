@@ -289,6 +289,49 @@ class AdminPayoutTransactionOperationsApiTest extends TestCase
         ]);
     }
 
+    public function test_admin_clear_of_canonical_risk_review_returns_live_quote_to_pending_authorization(): void
+    {
+        $admin = $this->admin();
+        $customer = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $customer->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        $canonical = PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => null,
+            'user_id' => $customer->getKey(), 'wallet_id' => $wallet->id,
+            'reference' => 'AFRIK-CANONICAL-REVIEW-' . Str::upper(Str::random(8)),
+            'idempotency_key' => (string) Str::uuid(), 'network' => 'main',
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'payout_rail' => 'mobile_money',
+            'operator' => 'MTN', 'recipient_reference' => '237670000000',
+            'recipient_details' => ['phone' => '237670000000'], 'wallet_source' => 'onchain',
+            'funding_source' => 'internal', 'funding_status' => 'not_required',
+            'amount_sats' => 100000, 'gross_amount_minor' => 60000,
+            'recipient_amount_minor' => 59400, 'provider_fee_minor' => 600, 'platform_fee_minor' => 0,
+            'quote_snapshot' => ['test' => true], 'quote_expires_at' => now()->addMinutes(5),
+            'challenge_expires_at' => now()->addMinutes(5),
+            'status' => PayoutTransaction::STATUS_COMPLIANCE_REVIEW,
+        ]);
+        $assessment = PayoutRiskAssessment::query()->create([
+            'payout_id' => null, 'payout_transaction_id' => $canonical->id,
+            'user_id' => $customer->getKey(), 'country_code' => 'CM', 'currency_code' => 'XAF',
+            'amount_minor' => 59400, 'risk_score' => 75, 'decision' => 'review',
+            'status' => PayoutRiskAssessment::STATUS_PENDING,
+            'reasons' => ['manual_review_required'],
+        ]);
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson('/api/admin/compliance/payout-risk-assessments/' . $assessment->id . '/decision', [
+                'decision' => 'clear',
+                'reason' => 'Customer payout review completed and approved for renewed authorization.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', PayoutRiskAssessment::STATUS_CLEARED);
+
+        $this->assertSame(PayoutTransaction::STATUS_PENDING_2FA, $canonical->fresh()->status);
+        $this->assertNull($canonical->fresh()->ledger_posted_at);
+        $this->assertNull($canonical->fresh()->provider_submission_claimed_at);
+    }
+
     private function payout(array $legacyOverrides = [], array $canonicalOverrides = []): array
     {
         $user = User::factory()->create();

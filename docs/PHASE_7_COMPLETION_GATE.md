@@ -45,6 +45,19 @@ The first feature tests use `RefreshDatabase`, which applies the new migrations 
 The implementation patch is ready to install and test. It is not yet regression-accepted because PHPUnit could not be run in the patch-authoring environment. Mark Phase 7 accepted only after the focused tests and complete Phase 5/6 plus Phase 7 regression suite pass on the isolated PostgreSQL test database, with no real CamPay requests or production wallet activity.
 
 
-## Canonical-only administrator reconciliation regression
+## Additional canonical customer lifecycle regression coverage
 
-The administrator-triggered reconciliation endpoint supports both canonical-only payouts and legacy-linked payouts. When no legacy Mobile Money projection exists, it calls `reconcileCanonical()` directly. The regression test is `AdminPayoutTransactionOperationsApiTest::test_admin_can_reconcile_canonical_only_payout_without_legacy_projection`.
+The customer lifecycle regression suite now includes direct API coverage for canonical quote creation, same-key idempotent replay, payload mismatch rejection, persisted quote amount stability, expired quote authorization rejection, and TOTP time-step replay rejection. Admin coverage includes clearing a canonical-only compliance review back to pending customer authorization without posting a ledger debit, plus manual reconciliation of canonical-only provider-unknown payouts without a legacy projection.
+
+Run these focused tests on the isolated PostgreSQL test database before the full suite:
+
+```bash
+php artisan test --filter=CanonicalPayoutCustomerLifecycleTest
+php artisan test --filter=AdminPayoutTransactionOperationsApiTest
+php artisan test --filter=CanonicalPayoutRiskAssessmentTest
+php artisan test --filter=CanonicalPayoutExecutionRecoveryTest
+php artisan test --filter=CamPayWebhookLifecycleTest
+php artisan test
+```
+
+The source archive used to author this patch did not include `vendor/`, so these new PHPUnit tests have been syntax-checked but not executed in the authoring environment. Phase 7 remains pending the focused and full isolated PostgreSQL test run.
