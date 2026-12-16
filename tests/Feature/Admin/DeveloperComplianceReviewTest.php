@@ -40,6 +40,11 @@ class DeveloperComplianceReviewTest extends TestCase
             'user_id' => $admin->getKey(),
             'event' => 'developer.compliance.application_review_started',
         ]);
+        $audit = \App\Models\ActivityLog::query()->where('event', 'developer.compliance.application_review_started')->latest('id')->firstOrFail();
+        $this->assertSame(DeveloperComplianceApplication::STATUS_SUBMITTED, $audit->metadata['before']['application_status']);
+        $this->assertSame(DeveloperComplianceApplication::STATUS_UNDER_REVIEW, $audit->metadata['after']['application_status']);
+        $this->assertSame(DeveloperAccount::LIVE_PENDING, $audit->metadata['before']['live_access_status']);
+        $this->assertSame(DeveloperAccount::LIVE_UNDER_REVIEW, $audit->metadata['after']['live_access_status']);
     }
 
     public function test_admin_can_accept_a_compliance_document_and_audit_the_decision(): void
@@ -123,6 +128,11 @@ class DeveloperComplianceReviewTest extends TestCase
         $this->assertNotNull($application->fresh()->reviewed_at);
         $this->assertSame(DeveloperComplianceDocument::STATUS_ACCEPTED, $document->fresh()->verification_status);
         $this->assertDatabaseHas('activity_logs', ['user_id' => $admin->getKey(), 'event' => 'developer.compliance.application_approved']);
+        $audit = \App\Models\ActivityLog::query()->where('event', 'developer.compliance.application_approved')->latest('id')->firstOrFail();
+        $this->assertSame(DeveloperComplianceApplication::STATUS_UNDER_REVIEW, $audit->metadata['before']['application_status']);
+        $this->assertSame(DeveloperComplianceApplication::STATUS_APPROVED, $audit->metadata['after']['application_status']);
+        $this->assertSame(DeveloperAccount::LIVE_UNDER_REVIEW, $audit->metadata['before']['live_access_status']);
+        $this->assertSame(DeveloperAccount::LIVE_APPROVED, $audit->metadata['after']['live_access_status']);
     }
 
     public function test_admin_can_request_information_and_applicant_can_submit_response(): void

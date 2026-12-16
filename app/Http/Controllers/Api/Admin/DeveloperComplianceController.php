@@ -80,12 +80,15 @@ class DeveloperComplianceController extends Controller
             $locked = DeveloperComplianceApplication::query()->whereKey($application)->lockForUpdate()->firstOrFail();
             abort_unless($locked->status === DeveloperComplianceApplication::STATUS_SUBMITTED, 409, 'Only submitted applications can be moved into review.');
             $account = DeveloperAccount::query()->whereKey($locked->developer_account_id)->lockForUpdate()->firstOrFail();
+            $before = ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status];
 
             $locked->forceFill(['status' => DeveloperComplianceApplication::STATUS_UNDER_REVIEW])->save();
             $account->forceFill(['live_access_status' => DeveloperAccount::LIVE_UNDER_REVIEW])->save();
 
             $activity->log('developer.compliance.application_review_started', $request->user(), 'Started review of a developer live API application.', [
                 'application_id' => $locked->getKey(), 'application_reference' => $locked->reference,
+                'before' => $before,
+                'after' => ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status],
             ], $request);
 
             return $locked->fresh(['developerAccount.user']);
@@ -107,6 +110,7 @@ class DeveloperComplianceController extends Controller
             ], true), 409, 'This application is no longer awaiting compliance review.');
 
             $account = DeveloperAccount::query()->whereKey($locked->developer_account_id)->lockForUpdate()->firstOrFail();
+            $before = ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status];
             $locked->forceFill([
                 'status' => DeveloperComplianceApplication::STATUS_ADDITIONAL_INFORMATION_REQUIRED,
                 'additional_information_request' => $data['request'],
@@ -119,6 +123,8 @@ class DeveloperComplianceController extends Controller
             $activity->log('developer.compliance.additional_information_requested', $request->user(), 'Requested additional information for a developer live API application.', [
                 'application_id' => $locked->getKey(),
                 'application_reference' => $locked->reference,
+                'before' => $before,
+                'after' => ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status],
                 'request' => $data['request'],
             ], $request);
 
@@ -144,6 +150,7 @@ class DeveloperComplianceController extends Controller
 
             $account = DeveloperAccount::query()->whereKey($locked->developer_account_id)->lockForUpdate()->firstOrFail();
             abort_unless($account->isActive(), 409, 'A suspended Developer Mode account cannot receive live API approval.');
+            $before = ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status];
 
             $locked->forceFill([
                 'status' => DeveloperComplianceApplication::STATUS_APPROVED,
@@ -164,6 +171,8 @@ class DeveloperComplianceController extends Controller
                 'application_reference' => $locked->reference,
                 'developer_account_id' => $account->getKey(),
                 'developer_user_id' => $account->user_id,
+                'before' => $before,
+                'after' => ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status],
                 'review_notes' => $data['review_notes'] ?? null,
             ], $request);
 
@@ -189,6 +198,7 @@ class DeveloperComplianceController extends Controller
             ], true), 409, 'This application can no longer be rejected.');
 
             $account = DeveloperAccount::query()->whereKey($locked->developer_account_id)->lockForUpdate()->firstOrFail();
+            $before = ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status];
             $locked->forceFill([
                 'status' => DeveloperComplianceApplication::STATUS_REJECTED,
                 'reviewed_at' => now(),
@@ -208,6 +218,8 @@ class DeveloperComplianceController extends Controller
                 'application_reference' => $locked->reference,
                 'developer_account_id' => $account->getKey(),
                 'developer_user_id' => $account->user_id,
+                'before' => $before,
+                'after' => ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status],
                 'rejection_reason' => $data['rejection_reason'],
             ], $request);
 
@@ -228,6 +240,7 @@ class DeveloperComplianceController extends Controller
             $lockedApplication = DeveloperComplianceApplication::query()->whereKey($application)->lockForUpdate()->firstOrFail();
             abort_unless($lockedApplication->isPending(), 409, 'Documents can only be reviewed while the application is pending.');
             $lockedDocument = DeveloperComplianceDocument::query()->whereKey($document)->where('application_id', $lockedApplication->getKey())->lockForUpdate()->firstOrFail();
+            $before = ['verification_status' => $lockedDocument->verification_status];
             $lockedDocument->forceFill([
                 'verification_status' => $data['verification_status'],
                 'reviewed_by' => $request->user()->getKey(),
@@ -240,6 +253,8 @@ class DeveloperComplianceController extends Controller
                 'application_reference' => $lockedApplication->reference,
                 'document_id' => $lockedDocument->getKey(),
                 'document_type' => $lockedDocument->document_type,
+                'before' => $before,
+                'after' => ['verification_status' => $lockedDocument->verification_status],
                 'verification_status' => $lockedDocument->verification_status,
             ], $request);
 

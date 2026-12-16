@@ -23,32 +23,40 @@ class AdminRuntimeSettingsApiTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.deployment_controls.editable_via_api', false)
             ->assertJsonPath('data.deployment_controls.active_payout_corridor.country_code', 'CM')
-            ->assertJsonPath('data.settings.bitcoin.deposit_confirmations.type', 'integer');
+            ->assertJsonPath('data.settings.bitcoin.deposit_confirmations.type', 'integer')
+            ->assertJsonPath('data.settings.customer_kyc.risk.manual_review_thresholds.CM.XAF.group', 'compliance_risk');
     }
 
     public function test_admin_can_update_allowlisted_runtime_settings_with_audit_reason(): void
     {
         $admin = $this->admin();
+        $oldConfirmations = (int) config('bitcoin.deposit_confirmations');
 
         $this->withToken($this->issueToken($admin))
             ->patchJson('/api/admin/settings', [
                 'settings' => [
                     'bitcoin.deposit_confirmations' => 3,
                     'services.btc_mobile_money.platform_fee_bps' => 125,
+                    'customer_kyc.risk.manual_review_thresholds.CM.XAF' => 500000,
                 ],
                 'reason' => 'Adjust confirmation and platform fee policy after operational review.',
             ])
             ->assertOk()
             ->assertJsonPath('data.settings.bitcoin.deposit_confirmations.value', 3)
-            ->assertJsonPath('data.settings.services.btc_mobile_money.platform_fee_bps.value', 125);
+            ->assertJsonPath('data.settings.services.btc_mobile_money.platform_fee_bps.value', 125)
+            ->assertJsonPath('data.settings.customer_kyc.risk.manual_review_thresholds.CM.XAF.value', 500000);
 
         $this->assertDatabaseHas('runtime_settings', ['key' => 'bitcoin.deposit_confirmations']);
         $this->assertSame(3, config('bitcoin.deposit_confirmations'));
         $this->assertSame(125, config('services.btc_mobile_money.platform_fee_bps'));
+        $this->assertSame(500000, config('customer_kyc.risk.manual_review_thresholds.CM.XAF'));
         $this->assertDatabaseHas('activity_logs', [
             'user_id' => $admin->getKey(),
             'event' => 'system.runtime_settings_updated',
         ]);
+        $audit = \App\Models\ActivityLog::query()->where('event', 'system.runtime_settings_updated')->latest('id')->firstOrFail();
+        $this->assertSame($oldConfirmations, $audit->metadata['before']['bitcoin.deposit_confirmations']);
+        $this->assertSame(3, $audit->metadata['after']['bitcoin.deposit_confirmations']);
 
         app(RuntimeSettings::class)->apply();
         $this->assertSame(3, config('bitcoin.deposit_confirmations'));

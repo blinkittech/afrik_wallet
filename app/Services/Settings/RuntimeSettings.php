@@ -31,6 +31,7 @@ class RuntimeSettings
             'services.btc_mobile_money.provider_fee_bps' => ['type' => 'integer', 'min' => 0, 'max' => 5000, 'group' => 'btc_fiat_payouts', 'description' => 'Configured provider fee in basis points.'],
             'services.btc_mobile_money.platform_fee_bps' => ['type' => 'integer', 'min' => 0, 'max' => 5000, 'group' => 'btc_fiat_payouts', 'description' => 'Configured platform fee in basis points.'],
             'services.btc_mobile_money.min_payout_xaf' => ['type' => 'integer', 'min' => 1, 'max' => 100000000, 'group' => 'btc_fiat_payouts', 'description' => 'Minimum XAF payout amount. This setting applies only to the existing Cameroon corridor.'],
+            'customer_kyc.risk.manual_review_thresholds.CM.XAF' => ['type' => 'integer', 'min' => 1, 'max' => 100000000000, 'group' => 'compliance_risk', 'description' => 'Cameroon XAF payout amount at which a manual compliance review is required, in minor currency units.'],
         ];
     }
 
@@ -63,8 +64,11 @@ class RuntimeSettings
         foreach ($definitions as $key => $definition) {
             $storedValue = $stored->get($key)?->value;
             $fallback = config($key);
+            $rawValue = is_array($storedValue) && array_key_exists('value', $storedValue)
+                ? $storedValue['value']
+                : $fallback;
             Arr::set($result, $key, [
-                'value' => is_array($storedValue) && array_key_exists('value', $storedValue) ? $storedValue['value'] : $fallback,
+                'value' => $this->normalizeValue($key, $rawValue),
                 'source' => $stored->has($key) ? 'database' : 'deployment_config',
                 'type' => $definition['type'],
                 'min' => $definition['min'],
@@ -81,21 +85,48 @@ class RuntimeSettings
     public function update(array $values, string $reason, string $actorId): array
     {
         $definitions = self::definitions();
-        $updated = DB::transaction(function () use ($values, $reason, $actorId, $definitions): array {
-            $result = [];
+        return DB::transaction(function () use ($values, $reason, $actorId, $definitions): array {
+            $existing = RuntimeSetting::query()
+                ->whereIn('key', array_keys($values))
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('key');
+
+            $records = [];
+            $before = [];
+            $after = [];
             foreach ($values as $key => $value) {
                 if (! isset($definitions[$key])) {
                     continue;
                 }
+                $stored = $existing->get($key);
+                $beforeValue = is_array($stored?->value) && array_key_exists('value', $stored->value)
+                    ? $stored->value['value']
+                    : config($key);
+                $before[$key] = $this->normalizeValue($key, $beforeValue);
+                $value = $this->normalizeValue($key, $value);
+
                 $record = RuntimeSetting::query()->updateOrCreate(
                     ['key' => $key],
                     ['value' => ['value' => $value], 'changed_by' => $actorId, 'change_reason' => $reason]
                 );
-                $result[$key] = $record;
+                $records[$key] = $record;
+                $after[$key] = $value;
             }
-            return $result;
-        }, 3);
 
-        return $updated;
+            return ['records' => $records, 'before' => $before, 'after' => $after];
+        }, 3);
+    }
+
+    /** Keep API values and audit snapshots consistent with their declared types. */
+    private function normalizeValue(string $key, mixed $value): mixed
+    {
+        $definition = self::definitions()[$key] ?? null;
+
+        if (($definition['type'] ?? null) === 'integer' && is_numeric($value)) {
+            return (int) $value;
+        }
+
+        return $value;
     }
 }

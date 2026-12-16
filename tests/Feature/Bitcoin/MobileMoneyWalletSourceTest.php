@@ -92,6 +92,9 @@ class MobileMoneyWalletSourceTest extends TestCase
 
         $quotes = new BtcMobileMoneyQuoteService($market, $fx);
 
+        config(['services.btc_mobile_money.quote_ttl_seconds' => 540]);
+        $quoteStartedAt = now();
+
         $cases = [
             ['onchain', 'internal', 'main', $onchain->id],
             ['onchain', 'external', 'main', $onchain->id],
@@ -114,6 +117,8 @@ class MobileMoneyWalletSourceTest extends TestCase
             $this->assertSame($fundingSource, $payout->funding_source);
             $this->assertSame($network, $payout->network);
             $this->assertSame($walletId, (int) $payout->wallet_id);
+            $this->assertEqualsWithDelta(540, $quoteStartedAt->diffInSeconds($payout->quote_expires_at), 2);
+            $this->assertEqualsWithDelta(540, $quoteStartedAt->diffInSeconds($payout->challenge_expires_at), 2);
             $this->assertSame(
                 $fundingSource === 'external' ? 'awaiting_authorization' : 'not_required',
                 $payout->funding_status

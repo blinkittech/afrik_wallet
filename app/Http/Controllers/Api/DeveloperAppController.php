@@ -4,6 +4,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DeveloperApp;
 use App\Models\DeveloperApiKey;
 use App\Services\Activity\ActivityLogger;
+use App\Services\Developer\DeveloperApiScopeCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,14 +12,24 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 class DeveloperAppController extends Controller
 {
+ public function scopes(): JsonResponse {
+  return response()->json(['success'=>true,'data'=>array_map(
+   static fn(string $scope,array $definition): array => ['scope'=>$scope]+$definition,
+   array_keys(DeveloperApiScopeCatalog::all()),
+   array_values(DeveloperApiScopeCatalog::all())
+  )]);
+ }
  public function index(Request $r): JsonResponse {
   $a=$this->account($r); $apps=$a->apps()->latest('id')->paginate(50); $apps->through(fn($app)=>$this->present($app)); return response()->json(['success'=>true,'data'=>$apps]);
  }
  public function store(Request $r, ActivityLogger $log): JsonResponse {
   $a=$this->account($r);
   $d=$r->validate(['name'=>['required','string','max:120'],'description'=>['nullable','string','max:5000'],'website_url'=>['nullable','url:https','max:2048'],'callback_url'=>['nullable','url:https','max:2048']]);
-  $app=DB::transaction(fn()=> $a->apps()->create($d+['status'=>DeveloperApp::STATUS_ACTIVE]));
-  $log->log('developer.app.created',$r->user(),'Developer application created.',['app_id'=>$app->id,'name'=>$app->name],$r);
+  $app=DB::transaction(function () use ($a,$d,$r,$log): DeveloperApp {
+   $app=$a->apps()->create($d+['status'=>DeveloperApp::STATUS_ACTIVE]);
+   $log->log('developer.app.created',$r->user(),'Developer application created.',['app_id'=>$app->id,'before'=>null,'after'=>$app->only(['name','description','website_url','callback_url','status'])],$r);
+   return $app;
+  },3);
   return response()->json(['success'=>true,'data'=>$this->present($app)],201);
  }
  public function show(Request $r,int $app): JsonResponse { return response()->json(['success'=>true,'data'=>$this->present($this->account($r)->apps()->whereKey($app)->firstOrFail())]); }
@@ -26,17 +37,22 @@ class DeveloperAppController extends Controller
   $record=$this->account($r)->apps()->whereKey($app)->firstOrFail();
   abort_if($record->status===DeveloperApp::STATUS_ARCHIVED,409,'Archived applications cannot be edited.');
   $d=$r->validate(['name'=>['sometimes','required','string','max:120'],'description'=>['sometimes','nullable','string','max:5000'],'website_url'=>['sometimes','nullable','url:https','max:2048'],'callback_url'=>['sometimes','nullable','url:https','max:2048']]);
-  $record->fill($d)->save(); $log->log('developer.app.updated',$r->user(),'Developer application updated.',['app_id'=>$record->id],$r);
+  $before=$record->only(['name','description','website_url','callback_url']);
+  DB::transaction(function() use($record,$d,$r,$log,$before): void {
+   $record->fill($d)->save();
+   $after=$record->only(['name','description','website_url','callback_url']);
+   $log->log('developer.app.updated',$r->user(),'Developer application settings updated.',['app_id'=>$record->id,'before'=>$before,'after'=>$after],$r);
+  },3);
   return response()->json(['success'=>true,'data'=>$this->present($record->fresh())]);
  }
  public function status(Request $r,int $app,ActivityLogger $log): JsonResponse {
   $record=$this->account($r)->apps()->whereKey($app)->firstOrFail();
   $d=$r->validate(['status'=>['required',Rule::in([DeveloperApp::STATUS_ACTIVE,DeveloperApp::STATUS_INACTIVE,DeveloperApp::STATUS_ARCHIVED])]]);
   if($record->status===DeveloperApp::STATUS_ARCHIVED && $d['status']!==DeveloperApp::STATUS_ARCHIVED) abort(409,'Archived applications cannot be reactivated. Create a new application.');
-  DB::transaction(function() use($record,$d,$r,$log){$record->status=$d['status'];$record->save();if($d['status']===DeveloperApp::STATUS_ARCHIVED){
+  DB::transaction(function() use($record,$d,$r,$log){$before=['status'=>$record->status];$record->status=$d['status'];$record->save();if($d['status']===DeveloperApp::STATUS_ARCHIVED){
     $record->apiKeys()->whereNull('revoked_at')->update(['revoked_at'=>now()]);
     $record->webhooks()->update(['is_active'=>false]);
-   }$log->log('developer.app.status_changed',$r->user(),'Developer application status changed.',['app_id'=>$record->id,'status'=>$d['status']],$r);});
+   }$log->log('developer.app.status_changed',$r->user(),'Developer application status changed.',['app_id'=>$record->id,'before'=>$before,'after'=>['status'=>$record->status,'active_keys_revoked'=>$d['status']===DeveloperApp::STATUS_ARCHIVED,'webhooks_disabled'=>$d['status']===DeveloperApp::STATUS_ARCHIVED]],$r);},3);
   return response()->json(['success'=>true,'data'=>['id'=>$record->id,'status'=>$d['status']]]);
  }
  public function usage(Request $r,int $app): JsonResponse {
@@ -57,14 +73,17 @@ class DeveloperAppController extends Controller
   $record=$this->account($r)->apps()->whereKey($app)->firstOrFail();
   abort_unless($record->isUsable(),403,'Application is inactive.');
   $account=$record->developerAccount;
-  $d=$r->validate(['name'=>['required','string','max:100'],'network'=>['required',Rule::in(['test','live'])],'scopes'=>['required','array','min:1'],'scopes.*'=>['required','string','distinct',Rule::in(['wallet:read','wallet:receive','deposits:read','transactions:read','requests:read','usage:read','payment_requests:read','payment_requests:write','payouts:read','payouts:write','lightning:read','lightning:receive','lightning:pay','mobile_money:quote','mobile_money:read','mobile_money:authorize'])],'expires_at'=>['nullable','date','after:now']]);
+  $d=$r->validate(['name'=>['required','string','max:100'],'network'=>['required',Rule::in(['test','live'])],'scopes'=>['required','array','min:1'],'scopes.*'=>['required','string','distinct',Rule::in(DeveloperApiScopeCatalog::keys())],'expires_at'=>['nullable','date','after:now']]);
   $isLive=$d['network']==='live';
   if($isLive&&!$account->canUseLiveApi()) return response()->json(['success'=>false,'error'=>['code'=>'live_compliance_approval_required','message'=>'Live keys require approved compliance access.']],403);
   $network=$isLive?'main':(string)config('bitcoin.network','testnet4');
   if(!$isLive && $network==='main') return response()->json(['success'=>false,'error'=>['code'=>'test_environment_unavailable','message'=>'Test keys cannot be issued while the deployment is configured for mainnet.']],409);
   $secret=bin2hex(random_bytes(32)); $identifier=bin2hex(random_bytes(8)); $environment=$isLive?'live':'test'; $prefix='afrik_'.$environment.'_sk_'.$identifier;
-  $key=$record->apiKeys()->create(['user_id'=>$r->user()->getKey(),'name'=>$d['name'],'key_prefix'=>$prefix,'publishable_key'=>'afrik_'.$environment.'_pk_'.$identifier,'secret_hash'=>hash('sha256',$secret),'network'=>$network,'scopes'=>array_values(array_unique($d['scopes'])),'expires_at'=>$d['expires_at']??now()->addDays(90)]);
-  $log->log('developer.app.key_created',$r->user(),'Application API key created.',['app_id'=>$record->id,'api_key_id'=>$key->id,'network'=>$key->network],$r);
+  $key=DB::transaction(function () use ($record,$r,$d,$prefix,$environment,$identifier,$secret,$network,$log): DeveloperApiKey {
+   $key=$record->apiKeys()->create(['user_id'=>$r->user()->getKey(),'name'=>$d['name'],'key_prefix'=>$prefix,'publishable_key'=>'afrik_'.$environment.'_pk_'.$identifier,'secret_hash'=>hash('sha256',$secret),'network'=>$network,'scopes'=>array_values(array_unique($d['scopes'])),'expires_at'=>$d['expires_at']??now()->addDays(90)]);
+   $log->log('developer.app.key_created',$r->user(),'Application API key created.',['app_id'=>$record->id,'api_key_id'=>$key->id,'before'=>null,'after'=>['name'=>$key->name,'network'=>$key->network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],$r);
+   return $key;
+  },3);
   return response()->json(['success'=>true,'message'=>'Copy the secret now. It is never displayed again.','data'=>['id'=>$key->id,'name'=>$key->name,'publishable_key'=>$key->publishable_key,'secret_key'=>$prefix.'.'.$secret,'network'=>$key->network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],201);
  }
 
@@ -74,10 +93,13 @@ class DeveloperAppController extends Controller
   abort_unless($record->isUsable(),403,'Application is inactive.');
   $apiKey=$record->apiKeys()->whereKey($key)->firstOrFail();
   abort_if($apiKey->revoked_at!==null,409,'A revoked key cannot be modified.');
-  $d=$r->validate(['scopes'=>['sometimes','required','array','min:1'],'scopes.*'=>['required','string','distinct',Rule::in(['wallet:read','wallet:receive','deposits:read','transactions:read','requests:read','usage:read','payment_requests:read','payment_requests:write','payouts:read','payouts:write','lightning:read','lightning:receive','lightning:pay','mobile_money:quote','mobile_money:read','mobile_money:authorize'])],'expires_at'=>['sometimes','nullable','date','after:now']]);
+  $d=$r->validate(['scopes'=>['sometimes','required','array','min:1'],'scopes.*'=>['required','string','distinct',Rule::in(DeveloperApiScopeCatalog::keys())],'expires_at'=>['sometimes','nullable','date','after:now']]);
   if($apiKey->network==='main'&&!$record->developerAccount->canUseLiveApi()) return response()->json(['success'=>false,'error'=>['code'=>'live_compliance_approval_required','message'=>'Live key changes require approved compliance access.']],403);
-  $apiKey->fill($d)->save();
-  $log->log('developer.app.key_updated',$r->user(),'Application API key scopes or expiry were updated.',['app_id'=>$record->id,'api_key_id'=>$apiKey->id],$r);
+  $before=$apiKey->only(['scopes','expires_at']);
+  DB::transaction(function() use($apiKey,$d,$r,$log,$record,$before): void {
+   $apiKey->fill($d)->save();
+   $log->log('developer.app.key_updated',$r->user(),'Application API key scopes or expiry were updated.',['app_id'=>$record->id,'api_key_id'=>$apiKey->id,'before'=>$before,'after'=>$apiKey->only(['scopes','expires_at'])],$r);
+  },3);
   return response()->json(['success'=>true,'data'=>['id'=>$apiKey->id,'scopes'=>$apiKey->scopes,'expires_at'=>$apiKey->expires_at?->toIso8601String()]]);
  }
 
@@ -103,7 +125,7 @@ class DeveloperAppController extends Controller
   $record=$this->account($r)->apps()->whereKey($app)->firstOrFail();
   $apiKey=$record->apiKeys()->whereKey($key)->firstOrFail();
   if($apiKey->revoked_at===null){
-   DB::transaction(function()use($apiKey,$record,$r,$log){$apiKey->forceFill(['revoked_at'=>now()])->save();$log->log('developer.app.key_revoked',$r->user(),'Application API key revoked.',['app_id'=>$record->id,'api_key_id'=>$apiKey->id,'network'=>$apiKey->network],$r);},3);
+   DB::transaction(function()use($apiKey,$record,$r,$log){$before=['revoked_at'=>null,'usable'=>$apiKey->isUsable()];$apiKey->forceFill(['revoked_at'=>now()])->save();$log->log('developer.app.key_revoked',$r->user(),'Application API key revoked.',['app_id'=>$record->id,'api_key_id'=>$apiKey->id,'network'=>$apiKey->network,'before'=>$before,'after'=>['revoked_at'=>$apiKey->revoked_at?->toIso8601String(),'usable'=>false]],$r);},3);
   }
   return response()->json(['success'=>true,'data'=>['id'=>$apiKey->id,'revoked_at'=>$apiKey->fresh()->revoked_at?->toIso8601String()]]);
  }

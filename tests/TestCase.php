@@ -15,8 +15,20 @@ abstract class TestCase extends BaseTestCase
      */
     protected function beforeRefreshingDatabase()
     {
-        throw new RuntimeException(
-            'Automatic database refresh is disabled. Tests must use an explicitly prepared test database.'
-        );
+        $connection = (string) config('database.default');
+        $database = (string) config("database.connections.{$connection}.database");
+        $url = config("database.connections.{$connection}.url");
+
+        $safe = app()->environment('testing')
+            && (bool) env('AFRIK_ALLOW_TEST_DB_REFRESH', false)
+            && $connection === 'pgsql'
+            && $database === 'afrik_wallet_test'
+            && ($url === null || $url === '');
+
+        if (! $safe) {
+            throw new RuntimeException(
+                'Database refresh refused. PHPUnit must target the dedicated PostgreSQL database afrik_wallet_test with AFRIK_ALLOW_TEST_DB_REFRESH=true.'
+            );
+        }
     }
 }

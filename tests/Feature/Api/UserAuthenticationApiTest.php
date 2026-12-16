@@ -131,6 +131,9 @@ class UserAuthenticationApiTest extends TestCase
         ])->assertOk()->assertJsonPath('data.user.phone', '+237670000456');
 
         $this->assertDatabaseHas('user_profiles', ['user_id' => $user->getKey(), 'phone_e164' => '+237670000456']);
+        $audit = \App\Models\ActivityLog::query()->where('event', 'profile.completed')->latest('id')->firstOrFail();
+        $this->assertSame('+237670000123', $audit->metadata['before']['phone']);
+        $this->assertSame('+237670000456', $audit->metadata['after']['phone']);
     }
 
     public function test_user_cannot_update_profile_to_another_users_phone_number(): void
@@ -149,6 +152,22 @@ class UserAuthenticationApiTest extends TestCase
             'city' => 'Douala',
             'address_line_1' => 'Updated Street',
         ])->assertUnprocessable()->assertJsonValidationErrors('phone');
+    }
+
+    public function test_wallet_settings_include_bitcoin_and_lightning_networks_before_wallet_provisioning(): void
+    {
+        $user = User::factory()->create([
+            'email_verified_at' => now(),
+            'profile_completed_at' => now(),
+            'two_factor_enabled_at' => now(),
+        ]);
+        $token = $this->issueToken($user);
+
+        $this->withToken($token)->getJson('/api/wallet')
+            ->assertOk()
+            ->assertJsonPath('data.network', config('bitcoin.network'))
+            ->assertJsonPath('data.lightning_network', config('bitcoin.lightning.network'))
+            ->assertJsonPath('data.wallet', null);
     }
 
     public function test_wallet_access_is_blocked_until_two_factor_is_enabled(): void
@@ -207,7 +226,10 @@ class UserAuthenticationApiTest extends TestCase
 
         $newToken = $challenge->json('data.access_token');
         $this->withToken($newToken)->getJson('/api/auth/me')
-            ->assertOk()->assertJsonPath('data.user.uuid', $user->getKey());
+            ->assertOk()
+            ->assertJsonPath('data.user.uuid', $user->getKey())
+            ->assertJsonPath('data.user.security.two_factor_enabled', true)
+            ->assertJsonPath('data.user.security.recovery_codes_remaining', 9);
         $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();
     }
 

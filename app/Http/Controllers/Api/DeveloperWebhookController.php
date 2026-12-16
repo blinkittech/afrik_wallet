@@ -92,8 +92,9 @@ class DeveloperWebhookController extends Controller
             ]);
 
             $activity->log('developer.webhook.created', $user, 'Developer webhook endpoint created.', [
-                'webhook_id' => $webhook->getKey(), 'name' => $webhook->name,
-                'url' => $webhook->url, 'network' => $webhook->network, 'events' => $webhook->events,
+                'webhook_id' => $webhook->getKey(),
+                'before' => null,
+                'after' => $webhook->only(['name', 'url', 'network', 'events', 'is_active']),
             ], $request);
 
             return $webhook;
@@ -126,10 +127,12 @@ class DeveloperWebhookController extends Controller
             return response()->json(['success' => false, 'error' => ['code' => 'unsafe_webhook_url', 'message' => 'Use a public HTTPS endpoint on port 443.']], 422);
         }
         DB::transaction(function () use ($endpoint, $data, $request, $activity): void {
+            $before = $endpoint->only(['name', 'url', 'events', 'network', 'is_active']);
             $endpoint->fill($data)->save();
-            $activity->log('developer.webhook.updated', $request->user(), 'Developer webhook endpoint was updated.', [
+            $activity->log('developer.webhook.updated', $request->user(), 'Developer webhook endpoint settings were updated.', [
                 'webhook_id' => $endpoint->id, 'app_id' => $endpoint->developer_app_id,
-                'updated_fields' => array_keys($data),
+                'before' => $before,
+                'after' => $endpoint->only(['name', 'url', 'events', 'network', 'is_active']),
             ], $request);
         }, 3);
         return response()->json(['success' => true, 'data' => $this->present($endpoint->fresh())]);
@@ -155,9 +158,11 @@ class DeveloperWebhookController extends Controller
         }
 
         DB::transaction(function () use ($endpoint, $newStatus, $activity, $request): void {
+            $before = ['is_active' => (bool) $endpoint->is_active];
             $endpoint->forceFill(['is_active' => $newStatus])->save();
             $activity->log($newStatus ? 'developer.webhook.enabled' : 'developer.webhook.disabled', $request->user(), $newStatus ? 'Developer webhook endpoint enabled.' : 'Developer webhook endpoint disabled.', [
                 'webhook_id' => $endpoint->getKey(), 'network' => $endpoint->network, 'url' => $endpoint->url,
+                'before' => $before, 'after' => ['is_active' => (bool) $endpoint->is_active],
             ], $request);
         }, 3);
 
@@ -180,9 +185,12 @@ class DeveloperWebhookController extends Controller
         $environment = $endpoint->isLive() ? 'live' : 'test';
         $secret = 'whsec_'.$environment.'_'.bin2hex(random_bytes(32));
         DB::transaction(function () use ($endpoint, $secret, $activity, $request): void {
+            $beforeRotatedAt = $endpoint->signing_secret_rotated_at?->toIso8601String();
             $endpoint->forceFill(['signing_secret' => $secret, 'signing_secret_rotated_at' => now()])->save();
             $activity->log('developer.webhook.secret_rotated', $request->user(), 'Developer webhook signing secret rotated.', [
                 'webhook_id' => $endpoint->getKey(), 'network' => $endpoint->network, 'url' => $endpoint->url,
+                'before' => ['signing_secret_rotated_at' => $beforeRotatedAt],
+                'after' => ['signing_secret_rotated_at' => $endpoint->signing_secret_rotated_at?->toIso8601String()],
             ], $request);
         }, 3);
 
@@ -228,9 +236,11 @@ class DeveloperWebhookController extends Controller
         $endpoint = $account->webhooks()->whereKey($webhook)->firstOrFail();
         $this->assertAppScope($request, $endpoint);
         DB::transaction(function () use ($endpoint, $request, $activity): void {
+            $before = $endpoint->only(['name', 'url', 'network', 'events', 'is_active']);
             $activity->log('developer.webhook.deleted', $request->user(), 'Developer webhook endpoint deleted.', [
-                'webhook_id' => $endpoint->getKey(), 'name' => $endpoint->name,
-                'url' => $endpoint->url, 'network' => $endpoint->network,
+                'webhook_id' => $endpoint->getKey(),
+                'before' => $before,
+                'after' => null,
             ], $request);
             $endpoint->delete();
         }, 3);

@@ -80,6 +80,9 @@ Route::middleware([AuthenticateUserApiToken::class, 'throttle:120,1'])->group(fu
 });
 
 Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::class, 'throttle:120,1'])->group(function (): void {
+    // Customer settings and eligibility snapshots.
+    Route::get('/settings/transaction-limits', [\App\Http\Controllers\Api\CustomerTransactionLimitsController::class, 'show']);
+
     // Custodial Bitcoin wallet and transaction history.
     Route::get('/wallet', [UserWalletController::class, 'show']);
     Route::get('/wallet/balance', [UserWalletController::class, 'balance']);
@@ -130,6 +133,7 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     ->group(function (): void {
         Route::get('/', [DeveloperAccountController::class, 'show'])->name('show');
         Route::post('/activate', [DeveloperAccountController::class, 'activate'])->name('activate');
+        Route::get('/scopes', [DeveloperAppController::class, 'scopes'])->name('scopes.index');
         Route::get('/apps', [DeveloperAppController::class, 'index'])->name('apps.index');
         Route::post('/apps', [DeveloperAppController::class, 'store'])->name('apps.store');
         Route::get('/apps/{app}', [DeveloperAppController::class, 'show'])->whereNumber('app')->name('apps.show');

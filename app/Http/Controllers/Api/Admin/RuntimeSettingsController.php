@@ -76,19 +76,20 @@ class RuntimeSettingsController extends Controller
         }
 
         $updated = DB::transaction(function () use ($settings, $values, $data, $request, $activity): array {
-            $records = $settings->update($values, trim($data['reason']), (string) $request->user()->getKey());
+            $changes = $settings->update($values, trim($data['reason']), (string) $request->user()->getKey());
             $activity->log(
                 'system.runtime_settings_updated',
                 $request->user(),
                 'Updated approved runtime business settings.',
                 [
-                    'settings' => collect($records)->mapWithKeys(fn ($record, $key) => [$key => $record->value['value'] ?? null])->all(),
+                    'before' => $changes['before'],
+                    'after' => $changes['after'],
                     'reason' => trim($data['reason']),
                 ],
                 $request,
             );
 
-            return $records;
+            return $changes;
         }, 3);
 
         // Apply only after both the setting writes and audit record commit.

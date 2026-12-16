@@ -25,6 +25,10 @@ class MiddlewarePayoutProviderRegistryCapabilitiesTest extends TestCase
             'countries' => ['CM'],
             'currencies' => ['XAF'],
             'operators' => ['MTN', 'ORANGE'],
+            'supported_countries' => ['CM'],
+            'supported_currencies' => ['XAF'],
+            'supported_operators' => ['MTN', 'ORANGE'],
+            'rails' => ['mobile_money'],
         ]], $registry->capabilities());
 
         config(['services.campay.enabled' => false]);

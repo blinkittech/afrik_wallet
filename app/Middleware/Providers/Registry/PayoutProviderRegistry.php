@@ -55,9 +55,9 @@ class PayoutProviderRegistry
                 return false;
             }
 
-            return in_array($country, array_map('strtoupper', $provider->countries()), true)
-                && in_array($currency, array_map('strtoupper', $provider->currencies()), true)
-                && in_array($operator, array_map('strtoupper', $provider->operators()), true);
+            return in_array($country, $this->effectiveCapabilities($provider, 'countries'), true)
+                && in_array($currency, $this->effectiveCapabilities($provider, 'currencies'), true)
+                && in_array($operator, $this->effectiveCapabilities($provider, 'operators'), true);
         }));
     }
 
@@ -73,9 +73,14 @@ class PayoutProviderRegistry
                 'identifier' => $identifier,
                 'enabled' => $enabled,
                 'is_default' => self::defaultIdentifier() === $identifier,
-                'countries' => array_values($provider->countries()),
-                'currencies' => array_values($provider->currencies()),
-                'operators' => array_values($provider->operators()),
+                'countries' => $this->effectiveCapabilities($provider, 'countries'),
+                'currencies' => $this->effectiveCapabilities($provider, 'currencies'),
+                'operators' => $this->effectiveCapabilities($provider, 'operators'),
+                'supported_countries' => $this->normalizeCapabilities($provider->countries()),
+                'supported_currencies' => $this->normalizeCapabilities($provider->currencies()),
+                'supported_operators' => $this->normalizeCapabilities($provider->operators()),
+                'rails' => $provider instanceof \App\Middleware\Contracts\Providers\PayoutRailCapabilities
+                    ? array_values($provider->rails()) : [],
             ];
         }
         return $items;
@@ -161,6 +166,44 @@ class PayoutProviderRegistry
         // Provider-specific deployment switch is a hard ceiling. It is not
         // overridden by a database row that remains enabled.
         return (bool) config('services.' . $identifier . '.enabled', false);
+    }
+
+
+    /**
+     * Database routing configuration can only narrow code-registered adapter
+     * capabilities. It can never grant a country, currency or operator that
+     * the reviewed adapter does not implement.
+     */
+    private function effectiveCapabilities(PayoutProvider $provider, string $field): array
+    {
+        $method = $field;
+        $supported = $this->normalizeCapabilities($provider->{$method}());
+        if (! self::configurationTableAvailable()) {
+            return $supported;
+        }
+
+        $configuration = self::configuration($provider->identifier());
+        if (! $configuration) {
+            // New code-registered adapters remain visible to catalogue sync,
+            // but cannot route while their database approval row is absent.
+            return $supported;
+        }
+
+        $configured = $configuration->{$field};
+        if (! is_array($configured)) {
+            return [];
+        }
+
+        $configured = $this->normalizeCapabilities($configured);
+        return array_values(array_intersect($supported, $configured));
+    }
+
+    private function normalizeCapabilities(array $values): array
+    {
+        return array_values(array_unique(array_filter(array_map(
+            static fn ($value): string => strtoupper(trim((string) $value)),
+            $values,
+        ), static fn (string $value): bool => $value !== '')));
     }
 
     private static function configurationTableAvailable(): bool

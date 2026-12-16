@@ -36,6 +36,10 @@ class CountryPayoutCompliancePolicyTest extends TestCase
             'user_id' => $admin->getKey(),
             'event' => 'compliance.country_payout_policy_updated',
         ]);
+        $audit = \App\Models\ActivityLog::query()->where('event', 'compliance.country_payout_policy_updated')->latest('id')->firstOrFail();
+        $this->assertTrue((bool) $audit->metadata['before']['kyc_required']);
+        $this->assertFalse((bool) $audit->metadata['after']['kyc_required']);
+        $this->assertSame(25000, $audit->metadata['after']['unverified_single_limit_minor']);
     }
 
     public function test_policy_rejects_currency_not_configured_for_country(): void

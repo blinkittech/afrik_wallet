@@ -24,6 +24,7 @@ use App\Services\Lightning\LndRestClient;
 use App\Services\Settings\RuntimeSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use LogicException;
 
@@ -103,5 +104,11 @@ class AppServiceProvider extends ServiceProvider
         // Apply allowlisted DB-backed business settings. RuntimeSettings safely
         // skips this when the database is unavailable or migrations are pending.
         $this->app->make(RuntimeSettings::class)->apply();
+
+        // Queue workers are long-lived. Refresh the allowlisted DB-backed
+        // settings before each job so admin changes reach background execution.
+        Queue::before(function (): void {
+            app(RuntimeSettings::class)->apply();
+        });
     }
 }

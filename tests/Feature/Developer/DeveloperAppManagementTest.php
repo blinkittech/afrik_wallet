@@ -15,6 +15,14 @@ class DeveloperAppManagementTest extends TestCase
   $token=Str::random(80);$u->forceFill(['api_token_hash'=>hash('sha256',$token),'api_token_expires_at'=>now()->addDay()])->save();
   return [$u,$token];
  }
+ public function test_developer_can_read_the_single_source_of_truth_scope_catalogue(): void {
+  [, $token]=$this->readyUser();
+  $this->withToken($token)->getJson('/api/developer/scopes')
+   ->assertOk()
+   ->assertJsonPath('data.0.scope','wallet:read')
+   ->assertJsonPath('data.0.label','Read wallet')
+   ->assertJsonPath('data.15.scope','mobile_money:authorize');
+ }
  public function test_developer_can_create_and_list_multiple_isolated_apps(): void {
   [, $token]=$this->readyUser();
   $one=$this->withToken($token)->postJson('/api/developer/apps',['name'=>'Storefront'])->assertCreated()->json('data.id');
@@ -34,6 +42,29 @@ class DeveloperAppManagementTest extends TestCase
   $this->assertNotNull($record->fresh()->revoked_at);
   $this->withToken($secret)->getJson('/api/v1/me')->assertUnauthorized();
  }
+ public function test_application_and_api_key_setting_changes_record_before_and_after_values(): void {
+  [$user,$token]=$this->readyUser();
+  $app=$this->withToken($token)->postJson('/api/developer/apps',['name'=>'Original app'])->assertCreated()->json('data.id');
+  $this->withToken($token)->patchJson("/api/developer/apps/{$app}",['name'=>'Updated app'])->assertOk();
+  $key=$this->withToken($token)->postJson("/api/developer/apps/{$app}/keys",['name'=>'Scoped key','network'=>'test','scopes'=>['wallet:read']])->assertCreated();
+  $keyId=$key->json('data.id');
+  $this->withToken($token)->patchJson("/api/developer/apps/{$app}/keys/{$keyId}",['scopes'=>['wallet:read','transactions:read']])->assertOk();
+
+  $createdAudit=\App\Models\ActivityLog::query()->where('event','developer.app.created')->latest('id')->firstOrFail();
+  $this->assertNull($createdAudit->metadata['before']);
+  $this->assertSame('Original app',$createdAudit->metadata['after']['name']);
+  $keyCreatedAudit=\App\Models\ActivityLog::query()->where('event','developer.app.key_created')->latest('id')->firstOrFail();
+  $this->assertNull($keyCreatedAudit->metadata['before']);
+  $this->assertSame(['wallet:read'],$keyCreatedAudit->metadata['after']['scopes']);
+  $appAudit=\App\Models\ActivityLog::query()->where('event','developer.app.updated')->latest('id')->firstOrFail();
+  $this->assertSame('Original app',$appAudit->metadata['before']['name']);
+  $this->assertSame('Updated app',$appAudit->metadata['after']['name']);
+  $keyAudit=\App\Models\ActivityLog::query()->where('event','developer.app.key_updated')->latest('id')->firstOrFail();
+  $this->assertSame(['wallet:read'],$keyAudit->metadata['before']['scopes']);
+  $this->assertSame(['wallet:read','transactions:read'],$keyAudit->metadata['after']['scopes']);
+  $this->assertSame($user->getKey(),$keyAudit->user_id);
+ }
+
  public function test_developer_cannot_access_another_accounts_application(): void {
   [, $token]=$this->readyUser();
   [$other,$otherToken]=$this->readyUser();

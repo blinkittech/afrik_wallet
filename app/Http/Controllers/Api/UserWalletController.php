@@ -20,11 +20,15 @@ class UserWalletController extends Controller
         $network = config('bitcoin.network', 'testnet4');
         $wallet = Wallet::query()->where('user_id', $user->getKey())->where('asset', 'BTC')->where('network', $network)->first();
         $address = $wallet?->activeAddress()->latest('id')->first();
-        return response()->json(['success' => true, 'data' => ['wallet' => $wallet ? [
-            'id' => $wallet->id, 'asset' => $wallet->asset, 'network' => $wallet->network,
-            'status' => $wallet->status, 'receiving_address' => $address?->address,
-            'created_at' => $wallet->created_at?->toISOString(),
-        ] : null]]);
+        return response()->json(['success' => true, 'data' => [
+            'network' => $network,
+            'lightning_network' => config('bitcoin.lightning.network'),
+            'wallet' => $wallet ? [
+                'id' => $wallet->id, 'asset' => $wallet->asset, 'network' => $wallet->network,
+                'status' => $wallet->status, 'receiving_address' => $address?->address,
+                'created_at' => $wallet->created_at?->toISOString(),
+            ] : null,
+        ]]);
     }
 
     public function balance(Request $request, BitcoinBalanceService $balances): JsonResponse

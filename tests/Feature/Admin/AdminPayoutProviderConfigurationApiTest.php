@@ -37,6 +37,43 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_narrow_provider_routing_to_code_supported_corridors_and_audit_before_after(): void
+    {
+        config(['services.fiat_payouts.enabled' => true, 'services.campay.enabled' => true]);
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->patchJson('/api/admin/payment-providers/campay', [
+                'operators' => ['MTN'],
+                'reason' => 'Temporarily route only MTN payouts while Orange is under maintenance.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.operators.0', 'MTN')
+            ->assertJsonPath('data.supported_operators.1', 'ORANGE');
+
+        $configuration = PayoutProviderConfiguration::query()->where('identifier', 'campay')->firstOrFail();
+        $this->assertSame(['MTN'], $configuration->operators);
+        $audit = \App\Models\ActivityLog::query()->where('event', 'payments.payout_provider_configuration_updated')->latest('id')->firstOrFail();
+        $this->assertSame(['MTN', 'ORANGE'], $audit->metadata['before']['campay']['operators']);
+        $this->assertSame(['MTN'], $audit->metadata['after']['campay']['operators']);
+        $this->assertSame($admin->getKey(), $configuration->changed_by);
+    }
+
+    public function test_admin_cannot_configure_provider_routing_beyond_registered_adapter_capabilities(): void
+    {
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->patchJson('/api/admin/payment-providers/campay', [
+                'countries' => ['NG'],
+                'reason' => 'Attempt to route payouts through an unsupported country.',
+            ])
+            ->assertUnprocessable();
+
+        $configuration = PayoutProviderConfiguration::query()->where('identifier', 'campay')->firstOrFail();
+        $this->assertSame(['CM'], $configuration->countries);
+    }
+
     public function test_admin_cannot_activate_an_adapter_that_is_not_registered_in_code(): void
     {
         $admin = $this->admin();

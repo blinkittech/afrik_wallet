@@ -18,6 +18,98 @@ use RuntimeException;
  */
 class SharedTransactionLimitService
 {
+    /**
+     * Read-only customer-facing view of the same policy and reservation data
+     * used by reserve(). This method never creates or mutates a reservation.
+     */
+    public function snapshot(
+        User $user,
+        string $type,
+        string $denomination,
+        ?string $country = null
+    ): array {
+        if (! preg_match('/^[a-z][a-z0-9_]{1,39}$/', $type)
+            || ! preg_match('/^[A-Z][A-Z0-9_]{1,7}$/', $denomination)) {
+            throw ValidationException::withMessages(['limit' => 'Invalid transaction limit context.']);
+        }
+
+        $user->loadMissing(['kycProfile', 'profile']);
+        $kyc = $user->kycProfile;
+        $verified = $kyc?->isVerified() ?? false;
+        $kycStatus = $verified ? 'verified' : 'unverified';
+        $country = strtoupper(trim($country ?: ($kyc?->residence_country ?: ($user->profile?->country_code ?: ''))));
+        $now = now();
+
+        $policy = TransactionLimitPolicy::query()
+            ->where('transaction_type', $type)
+            ->where('kyc_status', $kycStatus)
+            ->where('denomination', $denomination)
+            ->where('is_enabled', true)
+            ->where(fn ($q) => $q->whereNull('effective_from')->orWhere('effective_from', '<=', $now))
+            ->where(fn ($q) => $q->whereNull('effective_until')->orWhere('effective_until', '>', $now))
+            ->where(fn ($q) => $country === ''
+                ? $q->whereNull('country_code')
+                : $q->where(fn ($countryQuery) => $countryQuery->where('country_code', $country)->orWhereNull('country_code')))
+            ->orderByRaw('CASE WHEN country_code IS NULL THEN 1 ELSE 0 END')
+            ->first();
+
+        $usage = TransactionLimitReservation::query()
+            ->where('user_id', $user->getKey())
+            ->where('transaction_type', $type)
+            ->where('denomination', $denomination)
+            ->whereIn('status', [TransactionLimitReservation::RESERVED, TransactionLimitReservation::CONSUMED]);
+        $dailyUsed = (int) (clone $usage)->where('created_at', '>=', $now->copy()->startOfDay())->sum('amount');
+        $monthlyUsed = (int) (clone $usage)->where('created_at', '>=', $now->copy()->startOfMonth())->sum('amount');
+        $dailyReserved = (int) (clone $usage)->where('status', TransactionLimitReservation::RESERVED)->where('created_at', '>=', $now->copy()->startOfDay())->sum('amount');
+        $monthlyReserved = (int) (clone $usage)->where('status', TransactionLimitReservation::RESERVED)->where('created_at', '>=', $now->copy()->startOfMonth())->sum('amount');
+
+        $blockedReason = null;
+        if ($kyc && in_array($kyc->status, [CustomerKycProfile::STATUS_SUSPENDED, CustomerKycProfile::STATUS_REVOKED], true)) {
+            $blockedReason = 'kyc_suspended_or_revoked';
+        } elseif (! $policy) {
+            $blockedReason = 'policy_not_configured';
+        } elseif ($policy->single_limit < 1 || $policy->daily_limit < $policy->single_limit || $policy->monthly_limit < $policy->daily_limit) {
+            $blockedReason = 'policy_configuration_invalid';
+        } elseif ($dailyUsed >= (int) $policy->daily_limit) {
+            $blockedReason = 'daily_limit_reached';
+        } elseif ($monthlyUsed >= (int) $policy->monthly_limit) {
+            $blockedReason = 'monthly_limit_reached';
+        }
+
+        $dailyRemaining = $policy ? max(0, (int) $policy->daily_limit - $dailyUsed) : null;
+        $monthlyRemaining = $policy ? max(0, (int) $policy->monthly_limit - $monthlyUsed) : null;
+
+        return [
+            'transaction_type' => $type,
+            'country_code' => $country !== '' ? $country : null,
+            'kyc_status' => $kycStatus,
+            'denomination' => $denomination,
+            'eligible' => $blockedReason === null,
+            'blocked_reason' => $blockedReason,
+            'limits' => $policy ? [
+                'single' => (int) $policy->single_limit,
+                'daily' => (int) $policy->daily_limit,
+                'monthly' => (int) $policy->monthly_limit,
+                'policy_id' => $policy->getKey(),
+            ] : null,
+            'usage' => [
+                'daily' => $dailyUsed,
+                'monthly' => $monthlyUsed,
+                'daily_reserved' => $dailyReserved,
+                'monthly_reserved' => $monthlyReserved,
+            ],
+            'remaining' => $policy ? [
+                'single' => max(0, min((int) $policy->single_limit, (int) $dailyRemaining, (int) $monthlyRemaining)),
+                'daily' => $dailyRemaining,
+                'monthly' => $monthlyRemaining,
+            ] : null,
+            'resets_at' => [
+                'daily' => $now->copy()->addDay()->startOfDay()->toIso8601String(),
+                'monthly' => $now->copy()->addMonthNoOverflow()->startOfMonth()->toIso8601String(),
+            ],
+        ];
+    }
+
     public function reserve(
         User $user,
         string $type,

@@ -5,6 +5,13 @@ namespace Tests\Feature\Payouts;
 use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
+use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Contracts\Providers\PayoutRailCapabilities;
+use App\Middleware\Payments\Payouts\PayoutCorridorResolver;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
+use App\Services\Bitcoin\BitcoinMarketPriceService;
+use App\Services\Fiat\UsdXafRateService;
+use Mockery;
 use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
 use App\Services\Bitcoin\CanonicalPayoutAuthorizationService;
 use App\Services\Security\TwoFactorService;
@@ -120,6 +127,70 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
 
         $this->assertSame(1, PayoutTransaction::query()->where('idempotency_key', $key)->count());
         $this->assertNotNull($payout->fresh());
+    }
+
+    public function test_canonical_quote_uses_the_runtime_configured_quote_ttl(): void
+    {
+        config([
+            'services.fiat_payouts.enabled' => true,
+            'services.btc_mobile_money.quote_ttl_seconds' => 720,
+        ]);
+
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(),
+            'asset' => 'BTC',
+            'network' => config('bitcoin.network'),
+            'status' => 'active',
+        ]);
+
+        $market = Mockery::mock(BitcoinMarketPriceService::class);
+        $market->shouldReceive('getBtcUsd')->once()->andReturn([
+            'rate' => 100000.00,
+            'retrieved_at' => now()->toIso8601String(),
+            'is_stale' => false,
+        ]);
+        $fx = Mockery::mock(UsdXafRateService::class);
+        $fx->shouldReceive('getRate')->once()->andReturn([
+            'rate' => '600.000',
+            'source' => 'test-rate-source',
+            'retrieved_at' => now()->toIso8601String(),
+        ]);
+
+        config(['services.fiat_payouts.enabled' => true]);
+
+        // Exercise the real, final corridor resolver. Only its provider
+        // catalogue is isolated, and the fake provider explicitly declares
+        // the mobile_money rail capability required for routing.
+        $provider = Mockery::mock(PayoutProvider::class, PayoutRailCapabilities::class);
+        $provider->shouldReceive('identifier')->andReturn('campay');
+        $provider->shouldReceive('rails')->andReturn(['mobile_money']);
+
+        $registry = Mockery::mock(PayoutProviderRegistry::class);
+        $registry->shouldReceive('supporting')
+            ->once()
+            ->with('CM', 'XAF', 'MTN')
+            ->andReturn([$provider]);
+
+        $resolver = new PayoutCorridorResolver($registry);
+        $this->app->instance(PayoutCorridorResolver::class, $resolver);
+
+        $startedAt = now();
+        $payout = (new BtcMobileMoneyQuoteService($market, $fx))->createCanonical(
+            $user,
+            'MTN',
+            '237670000000',
+            'BTC',
+            '0.00100000',
+            'onchain',
+            'internal',
+            [],
+            (string) Str::uuid(),
+        );
+
+        $this->assertSame($wallet->id, (int) $payout->wallet_id);
+        $this->assertEqualsWithDelta(720, $startedAt->diffInSeconds($payout->quote_expires_at), 2);
+        $this->assertEqualsWithDelta(720, $startedAt->diffInSeconds($payout->challenge_expires_at), 2);
     }
 
     public function test_expired_canonical_quote_cannot_be_authorized(): void

@@ -51,6 +51,30 @@ class PayoutCorridorResolverTest extends TestCase
         $this->assertSame($provider, app(PayoutCorridorResolver::class, ['providers' => $registry])->resolve($transaction));
     }
 
+    public function test_database_routing_configuration_can_only_narrow_adapter_capabilities(): void
+    {
+        $registry = new PayoutProviderRegistry();
+        $provider = new class implements PayoutProvider, PayoutRailCapabilities {
+            public function identifier(): string { return 'campay'; }
+            public function countries(): array { return ['CM']; }
+            public function currencies(): array { return ['XAF']; }
+            public function operators(): array { return ['MTN', 'ORANGE']; }
+            public function rails(): array { return ['mobile_money']; }
+            public function submit(array $transfer): array { return []; }
+            public function status(string $providerReference): array { return []; }
+        };
+        $registry->register($provider);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->firstOrFail()->forceFill([
+            'enabled' => true,
+            'is_default' => true,
+            'operators' => ['MTN'],
+        ])->save();
+
+        $this->assertSame([$provider], $registry->supporting('CM', 'XAF', 'MTN'));
+        $this->assertSame([], $registry->supporting('CM', 'XAF', 'ORANGE'));
+        $this->assertSame([], $registry->supporting('NG', 'XAF', 'MTN'));
+    }
+
     public function test_rejects_unsupported_rail_even_when_provider_supports_market_and_operator(): void
     {
         $registry = new PayoutProviderRegistry();

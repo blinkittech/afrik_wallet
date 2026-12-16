@@ -29,6 +29,7 @@
         <env name="DB_CONNECTION" value="pgsql" force="true"/>
         <env name="DB_DATABASE" value="afrik_wallet_test" force="true"/>
         <env name="DB_URL" value="" force="true"/>
+        <env name="AFRIK_ALLOW_TEST_DB_REFRESH" value="true" force="true"/>
 
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>

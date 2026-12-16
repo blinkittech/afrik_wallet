@@ -207,6 +207,10 @@ class DeveloperApiTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.status', DeveloperAccount::STATUS_ACTIVE);
         $this->assertDatabaseHas('developer_accounts', ['user_id' => $user->getKey(), 'status' => DeveloperAccount::STATUS_ACTIVE]);
+        $audit = \App\Models\ActivityLog::query()->where('event', 'developer.account.activated')->latest('id')->firstOrFail();
+        $this->assertSame($user->getKey(), $audit->user_id);
+        $this->assertNull($audit->metadata['before']);
+        $this->assertSame(DeveloperAccount::STATUS_ACTIVE, $audit->metadata['after']['status']);
     }
 
     public function test_mainnet_key_creation_requires_live_compliance_approval(): void

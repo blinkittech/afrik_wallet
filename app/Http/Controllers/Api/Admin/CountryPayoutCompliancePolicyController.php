@@ -61,7 +61,20 @@ class CountryPayoutCompliancePolicyController extends Controller
             }
         }
 
-        $policy = DB::transaction(function () use ($country, $currency, $data, $request, $activity): CountryPayoutCompliancePolicy {
+        $result = DB::transaction(function () use ($country, $currency, $data, $request, $activity): array {
+            $existing = CountryPayoutCompliancePolicy::query()
+                ->where('country_code', $country)
+                ->lockForUpdate()
+                ->first();
+            $before = [
+                'country_code' => $country,
+                'currency_code' => $existing?->currency_code ?: $this->currencyFor($country),
+                'kyc_required' => $existing?->kyc_required ?? (bool) config('customer_kyc.payout_policy.kyc_required', true),
+                'unverified_single_limit_minor' => $existing?->unverified_single_limit_minor,
+                'unverified_daily_limit_minor' => $existing?->unverified_daily_limit_minor,
+                'unverified_monthly_limit_minor' => $existing?->unverified_monthly_limit_minor,
+            ];
+
             $policy = CountryPayoutCompliancePolicy::query()->updateOrCreate(
                 ['country_code' => $country],
                 [
@@ -74,17 +87,23 @@ class CountryPayoutCompliancePolicyController extends Controller
                     'change_reason' => $data['reason'],
                 ]
             );
-            $activity->log('compliance.country_payout_policy_updated', $request->user(), 'Country payout KYC policy was updated.', [
-                'country_code' => $country, 'currency_code' => $currency,
+            $after = [
+                'country_code' => $country,
+                'currency_code' => $policy->currency_code,
                 'kyc_required' => (bool) $policy->kyc_required,
                 'unverified_single_limit_minor' => $policy->unverified_single_limit_minor,
                 'unverified_daily_limit_minor' => $policy->unverified_daily_limit_minor,
                 'unverified_monthly_limit_minor' => $policy->unverified_monthly_limit_minor,
+            ];
+            $activity->log('compliance.country_payout_policy_updated', $request->user(), 'Country payout KYC policy was updated.', [
+                'before' => $before,
+                'after' => $after,
                 'reason' => $data['reason'],
             ], $request);
 
-            return $policy;
+            return ['policy' => $policy, 'before' => $before, 'after' => $after];
         }, 3);
+        $policy = $result['policy'];
 
         return response()->json(['success' => true, 'message' => 'Country payout compliance policy updated.', 'data' => $this->present(
             $country, $currency, $policy->kyc_required, $policy->unverified_single_limit_minor,

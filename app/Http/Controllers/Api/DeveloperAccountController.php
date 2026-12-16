@@ -7,6 +7,7 @@ use App\Models\DeveloperAccount;
 use App\Models\DeveloperApiKey;
 use App\Models\User;
 use App\Services\Activity\ActivityLogger;
+use App\Services\Developer\DeveloperApiScopeCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -16,12 +17,6 @@ use Illuminate\Validation\ValidationException;
 
 class DeveloperAccountController extends Controller
 {
-    private const ALLOWED_SCOPES = [
-        'wallet:read', 'wallet:receive', 'transactions:read', 'deposits:read',
-        'requests:read', 'usage:read', 'payment_requests:read', 'payment_requests:write',
-        'payouts:read', 'payouts:write', 'lightning:read', 'lightning:receive', 'lightning:pay',
-        'mobile_money:quote', 'mobile_money:read', 'mobile_money:authorize',
-    ];
 
     public function show(Request $request): JsonResponse
     {
@@ -47,7 +42,7 @@ class DeveloperAccountController extends Controller
     public function activate(Request $request, ActivityLogger $activity): JsonResponse
     {
         $user = $request->user();
-        $account = DB::transaction(function () use ($user): DeveloperAccount {
+        $activation = DB::transaction(function () use ($user, $activity, $request): array {
             $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $account = DeveloperAccount::query()->firstOrCreate(
                 ['user_id' => $lockedUser->getKey()],
@@ -62,21 +57,24 @@ class DeveloperAccountController extends Controller
                 throw ValidationException::withMessages(['developer_mode' => 'Your Developer Mode account is suspended. Contact support.']);
             }
 
-            return $account;
-        }, 3);
+            $created = (bool) $account->wasRecentlyCreated;
+            if ($created) {
+                $activity->log('developer.account.activated', $user, 'Developer Mode was activated through the API.', [
+                    'developer_account_id' => $account->getKey(),
+                    'before' => null,
+                    'after' => ['status' => $account->status, 'live_access_status' => $account->live_access_status],
+                ], $request);
+            }
 
-        if ($account->wasRecentlyCreated) {
-            $activity->log('developer.account.activated', $user, 'Developer Mode was activated through the API.', [
-                'developer_account_id' => $account->getKey(),
-                'live_access_status' => $account->live_access_status,
-            ], $request);
-        }
+            return ['account' => $account, 'created' => $created];
+        }, 3);
+        $account = $activation['account'];
 
         return response()->json([
             'success' => true,
             'message' => 'Developer Mode is active. Sandbox access is available. Live access requires a separate compliance application and administrator approval.',
             'data' => $this->presentAccount($account),
-        ], $account->wasRecentlyCreated ? 201 : 200);
+        ], $activation['created'] ? 201 : 200);
     }
 
     public function keys(Request $request): JsonResponse
@@ -95,7 +93,7 @@ class DeveloperAccountController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
             'scopes' => ['required', 'array', 'min:1', 'max:20'],
-            'scopes.*' => ['required', 'string', Rule::in(self::ALLOWED_SCOPES)],
+            'scopes.*' => ['required', 'string', Rule::in(DeveloperApiScopeCatalog::keys())],
             'expires_in_days' => ['required', 'integer', Rule::in([90, 365])],
         ]);
 
@@ -134,9 +132,14 @@ class DeveloperAccountController extends Controller
                 'api_key_id' => $apiKey->getKey(),
                 'key_prefix' => $keyPrefix,
                 'publishable_key' => $publishableKey,
-                'network' => $network,
-                'scopes' => $apiKey->scopes,
-                'expires_at' => $apiKey->expires_at?->toIso8601String(),
+                'before' => null,
+                'after' => [
+                    'name' => $apiKey->name,
+                    'network' => $network,
+                    'lightning_network' => $apiKey->lightning_network,
+                    'scopes' => $apiKey->scopes,
+                    'expires_at' => $apiKey->expires_at?->toIso8601String(),
+                ],
             ], $request);
 
             return $apiKey;
@@ -163,9 +166,12 @@ class DeveloperAccountController extends Controller
         $key = DeveloperApiKey::query()->where('user_id', $request->user()->getKey())->whereKey($apiKey)->firstOrFail();
         if ($key->revoked_at === null) {
             DB::transaction(function () use ($key, $request, $activity): void {
+                $before = ['revoked_at' => null, 'usable' => $key->isUsable()];
                 $key->forceFill(['revoked_at' => now()])->save();
                 $activity->log('developer.api_key.revoked', $request->user(), 'Developer API key revoked.', [
                     'api_key_id' => $key->getKey(), 'key_prefix' => $key->key_prefix, 'network' => $key->network,
+                    'before' => $before,
+                    'after' => ['revoked_at' => $key->revoked_at?->toIso8601String(), 'usable' => false],
                 ], $request);
             }, 3);
         }
@@ -227,9 +233,15 @@ class DeveloperAccountController extends Controller
             $activity->log('developer.api_key.rotated', $user, 'A replacement Developer API key was created. The previous key remains active until revoked.', [
                 'previous_api_key_id' => $key->getKey(),
                 'replacement_api_key_id' => $replacement->getKey(),
-                'key_prefix' => $keyPrefix,
-                'network' => $replacement->network,
-                'scopes' => $replacement->scopes,
+                'before' => ['previous_key_usable' => $key->isUsable()],
+                'after' => [
+                    'replacement_key_usable' => $replacement->isUsable(),
+                    'network' => $replacement->network,
+                    'lightning_network' => $replacement->lightning_network,
+                    'scopes' => $replacement->scopes,
+                    'expires_at' => $replacement->expires_at?->toIso8601String(),
+                    'previous_key_remains_active' => true,
+                ],
             ], $request);
 
             return $replacement;
@@ -258,8 +270,16 @@ class DeveloperAccountController extends Controller
         }
 
         DB::transaction(function () use ($key, $request, $activity): void {
+            $before = [
+                'name' => $key->name,
+                'network' => $key->network,
+                'scopes' => $key->scopes,
+                'expires_at' => $key->expires_at?->toIso8601String(),
+                'usable' => $key->isUsable(),
+            ];
             $activity->log('developer.api_key.deleted', $request->user(), 'A test Developer API key was permanently deleted.', [
                 'api_key_id' => $key->getKey(), 'key_prefix' => $key->key_prefix, 'network' => $key->network,
+                'before' => $before, 'after' => null,
             ], $request);
             $key->delete();
         }, 3);

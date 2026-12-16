@@ -104,9 +104,9 @@ class BtcMobileMoneyQuoteService
             ]);
         }
 
-        // A quote and its 2FA authorization are valid for exactly five minutes.
+        // Quote validity is runtime-configurable within the validated policy bounds.
         // External on-chain/Lightning payment windows are managed separately.
-        $ttl = 300;
+        $ttl = $this->quoteTtlSeconds();
         $btcRetrievedAt = $quote['btc_usd_retrieved_at'];
         $fxRetrievedAt = $quote['usd_xaf_retrieved_at'];
 
@@ -283,7 +283,7 @@ class BtcMobileMoneyQuoteService
         if (! Str::isUuid($idempotencyKey)) {
             throw ValidationException::withMessages(['idempotency_key' => 'The idempotency key must be a UUID.']);
         }
-        $expiresAt = now()->addSeconds(300);
+        $expiresAt = now()->addSeconds($this->quoteTtlSeconds());
         $snapshot = [
             'source' => 'central_pricing',
             'btc_usd_cents' => $quote['btc_usd_cents'],
@@ -378,6 +378,12 @@ class BtcMobileMoneyQuoteService
                 'metadata' => array_merge($sourceMetadata, ['quote_contract' => 'provider_neutral_v1']),
             ]);
         }, 3);
+    }
+
+    /** Return the configured quote TTL, clamped defensively for non-API config sources. */
+    private function quoteTtlSeconds(): int
+    {
+        return max(30, min(1800, (int) config('services.btc_mobile_money.quote_ttl_seconds', 300)));
     }
 
     private function calculate(string $amountMode, string $amount, bool $requireLegacySwitch = true): array

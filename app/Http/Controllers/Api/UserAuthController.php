@@ -139,17 +139,41 @@ class UserAuthController extends Controller
             $profileData['phone_e164'] = $data['phone'];
         }
 
-        $user->profile()->updateOrCreate(['user_id' => $user->getKey()], $profileData);
-        $userUpdates = ['profile_completed_at' => now()];
-        if (array_key_exists('name', $data)) {
-            $userUpdates['name'] = $data['name'];
-        }
-        $user->forceFill($userUpdates)->save();
-        $activityLogger->log('profile.completed', $user, 'The user profile was completed or updated through the API.', [
-            'name_updated' => array_key_exists('name', $data),
-            'phone_updated' => array_key_exists('phone', $data),
-        ], $request);
-        return response()->json(['success' => true, 'message' => 'Profile saved.', 'data' => ['user' => $this->userData($user->fresh('profile'))]]);
+        $user->loadMissing('profile');
+        $before = [
+            'name' => $user->name,
+            'phone' => $user->profile?->phone_e164,
+            'country_code' => $user->profile?->country_code,
+            'city' => $user->profile?->city,
+            'address_line_1' => $user->profile?->address_line_1,
+            'address_line_2' => $user->profile?->address_line_2,
+            'postal_code' => $user->profile?->postal_code,
+        ];
+        $user = DB::transaction(function () use ($user, $profileData, $data, $activityLogger, $request, $before): User {
+            $user->profile()->updateOrCreate(['user_id' => $user->getKey()], $profileData);
+            $userUpdates = ['profile_completed_at' => now()];
+            if (array_key_exists('name', $data)) {
+                $userUpdates['name'] = $data['name'];
+            }
+            $user->forceFill($userUpdates)->save();
+            $fresh = $user->fresh('profile');
+            $after = [
+                'name' => $fresh->name,
+                'phone' => $fresh->profile?->phone_e164,
+                'country_code' => $fresh->profile?->country_code,
+                'city' => $fresh->profile?->city,
+                'address_line_1' => $fresh->profile?->address_line_1,
+                'address_line_2' => $fresh->profile?->address_line_2,
+                'postal_code' => $fresh->profile?->postal_code,
+            ];
+            $activityLogger->log('profile.completed', $fresh, 'The user profile was completed or updated through the API.', [
+                'before' => $before,
+                'after' => $after,
+            ], $request);
+            return $fresh;
+        }, 3);
+
+        return response()->json(['success' => true, 'message' => 'Profile saved.', 'data' => ['user' => $this->userData($user)]]);
     }
 
     public function setupTwoFactor(Request $request, TwoFactorService $twoFactor, ActivityLogger $activityLogger): JsonResponse
@@ -160,7 +184,7 @@ class UserAuthController extends Controller
         if ($user->hasTwoFactorEnabled()) return response()->json(['success' => false, 'error' => ['code' => 'two_factor_already_enabled', 'message' => 'Two-factor authentication is already enabled.']], 409);
         $secret = $user->two_factor_setup_secret ?: $twoFactor->generateSecret();
         $user->forceFill(['two_factor_setup_secret' => $secret])->save();
-        $activityLogger->log('security.two_factor_setup_started', $user, 'Authenticator enrollment was started.');
+        $activityLogger->log('security.two_factor_setup_started', $user, 'Authenticator enrollment was started.', ['before' => ['enabled' => false, 'setup_pending' => false], 'after' => ['enabled' => false, 'setup_pending' => true]], $request);
         return response()->json(['success' => true, 'data' => ['secret' => $secret, 'qr_code_data_uri' => $twoFactor->getQrCodeDataUri($user->email, $secret)]]);
     }
 
@@ -189,7 +213,7 @@ class UserAuthController extends Controller
                 'two_factor_enabled_at' => now(),
                 'two_factor_last_used_at_step' => $step,
             ])->save();
-            $activityLogger->log('security.two_factor_enabled', $locked, 'Authenticator-based two-factor authentication was enabled.', [], $request);
+            $activityLogger->log('security.two_factor_enabled', $locked, 'Authenticator-based two-factor authentication was enabled.', ['before' => ['enabled' => false], 'after' => ['enabled' => true, 'enabled_at' => $locked->two_factor_enabled_at?->toIso8601String()]], $request);
             return ['status' => 'success'];
         }, 3);
 
@@ -291,7 +315,7 @@ class UserAuthController extends Controller
             return response()->json(['success' => false, 'error' => ['code' => 'invalid_totp', 'message' => 'The authenticator code is invalid or has already been used.']], 422);
         }
 
-        $activityLogger->log('security.two_factor_disabled', $user, 'Two-factor authentication was disabled. The active API token was revoked.');
+        $activityLogger->log('security.two_factor_disabled', $user, 'Two-factor authentication was disabled. The active API token was revoked.', ['before' => ['enabled' => true], 'after' => ['enabled' => false, 'active_api_token' => false]], $request);
         return response()->json(['success' => true, 'message' => 'Two-factor authentication disabled. Sign in again to receive an onboarding token.']);
     }
 
@@ -437,7 +461,7 @@ class UserAuthController extends Controller
             'api_auth_challenge_expires_at' => null,
             'api_auth_challenge_attempts' => 0,
         ])->save();
-        $activityLogger->log('security.password_changed', $user, 'The account password was changed.');
+        $activityLogger->log('security.password_changed', $user, 'The account password was changed.', ['before' => ['password_set' => true], 'after' => ['password_set' => true, 'password_changed_at' => $user->password_changed_at?->toIso8601String(), 'active_api_token' => false]], $request);
         return response()->json(['success' => true, 'message' => 'Password changed. Sign in again using your new password.']);
     }
 
@@ -485,6 +509,12 @@ class UserAuthController extends Controller
             ] : null,
             'profile_completed' => $user->hasCompletedProfile(),
             'two_factor_enabled' => $user->hasTwoFactorEnabled(),
+            'security' => [
+                'two_factor_enabled' => $user->hasTwoFactorEnabled(),
+                'two_factor_enabled_at' => $user->two_factor_enabled_at?->toIso8601String(),
+                'recovery_codes_remaining' => is_array($user->two_factor_recovery_codes) ? count($user->two_factor_recovery_codes) : 0,
+                'password_changed_at' => $user->password_changed_at?->toIso8601String(),
+            ],
             'kyc_status' => $user->kycProfile?->status ?? 'not_started',
             'kyc_verified' => $user->kycProfile?->isVerified() ?? false,
         ];
