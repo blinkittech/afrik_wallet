@@ -57,6 +57,9 @@ class GrantAdminAccess extends Command
                 }
             }
 
+            $rolesBefore = $locked->adminRoles()->pluck('slug')->all();
+            $isAdminBefore = (bool) $locked->is_admin;
+
             if ($grant) {
                 $role = AdminRole::query()->where('slug', 'administrator')->firstOrFail();
                 $locked->adminRoles()->syncWithoutDetaching([$role->getKey()]);
@@ -64,12 +67,24 @@ class GrantAdminAccess extends Command
                 $locked->adminRoles()->detach();
             }
 
-            $locked->forceFill(['is_admin' => $grant])->save();
+            $rolesAfter = $locked->adminRoles()->pluck('slug')->all();
+            $isAdminAfter = $rolesAfter !== [];
+            $locked->forceFill(['is_admin' => $isAdminAfter])->save();
             ActivityLog::query()->create([
                 'user_id' => null,
                 'event' => $grant ? 'admin.privilege.granted' : 'admin.privilege.revoked',
                 'description' => $grant ? 'Administrator capability granted through a controlled CLI operation with the administrator role.' : 'Administrator capability revoked through a controlled CLI operation.',
-                'metadata' => ['source' => 'artisan', 'operator' => get_current_user(), 'target_user_id' => $locked->getKey(), 'target_email' => $locked->email, 'role' => $grant ? 'administrator' : null],
+                'metadata' => [
+                    'source' => 'artisan',
+                    'operator' => get_current_user(),
+                    'target_user_id' => $locked->getKey(),
+                    'target_email' => $locked->email,
+                    'role' => $grant ? 'administrator' : null,
+                    'roles_before' => $rolesBefore,
+                    'roles_after' => $rolesAfter,
+                    'is_admin_before' => $isAdminBefore,
+                    'is_admin_after' => $isAdminAfter,
+                ],
             ]);
 
             return null;

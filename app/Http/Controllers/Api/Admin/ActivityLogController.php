@@ -15,6 +15,7 @@ class ActivityLogController extends Controller
             'q' => ['nullable', 'string', 'max:150'],
             'event' => ['nullable', 'string', 'max:100'],
             'user_id' => ['nullable', 'uuid'],
+            'target_user_id' => ['nullable', 'uuid'],
             'ip_address' => ['nullable', 'string', 'max:45'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
@@ -27,6 +28,15 @@ class ActivityLogController extends Controller
         }
         if (! empty($filters['event'])) $query->where('event', $filters['event']);
         if (! empty($filters['user_id'])) $query->where('user_id', $filters['user_id']);
+        if (! empty($filters['target_user_id'])) {
+            $targetUserId = $filters['target_user_id'];
+            $query->where(function ($builder) use ($targetUserId): void {
+                // API role changes use target_user_uuid. CLI bootstrap commands
+                // use target_user_id. Support both audit formats.
+                $builder->where('metadata->target_user_uuid', $targetUserId)
+                    ->orWhere('metadata->target_user_id', $targetUserId);
+            });
+        }
         if (! empty($filters['ip_address'])) $query->where('ip_address', 'ilike', '%'.trim($filters['ip_address']).'%');
         if (! empty($filters['from'])) $query->whereDate('created_at', '>=', $filters['from']);
         if (! empty($filters['to'])) $query->whereDate('created_at', '<=', $filters['to']);
@@ -48,6 +58,7 @@ class ActivityLogController extends Controller
         $data = [
             'id' => $log->getKey(),
             'user' => $log->user ? ['uuid' => $log->user->getKey(), 'name' => $log->user->name, 'email' => $log->user->email] : null,
+            'target_user' => $this->targetUserSummary($log->metadata ?? []),
             'event' => $log->event,
             'description' => $log->description,
             'ip_address' => $log->ip_address,
@@ -56,6 +67,19 @@ class ActivityLogController extends Controller
         ];
         if ($includeMetadata) $data['metadata'] = $this->redactSensitiveValues($log->metadata ?? []);
         return $data;
+    }
+
+    private function targetUserSummary(array $metadata): ?array
+    {
+        $uuid = $metadata['target_user_uuid'] ?? $metadata['target_user_id'] ?? null;
+        if (! is_string($uuid) || ! preg_match('/^[0-9a-fA-F-]{36}$/', $uuid)) {
+            return null;
+        }
+
+        return [
+            'uuid' => $uuid,
+            'email' => isset($metadata['target_email']) ? (string) $metadata['target_email'] : null,
+        ];
     }
 
     private function redactSensitiveValues(array $values): array

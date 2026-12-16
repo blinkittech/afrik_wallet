@@ -60,13 +60,17 @@ class AssignAdminRole extends Command
                 }
             }
 
+            $rolesBefore = $locked->adminRoles()->pluck('slug')->all();
+            $isAdminBefore = (bool) $locked->is_admin;
+
             if ($revoke) {
                 $locked->adminRoles()->detach($role->getKey());
             } else {
                 $locked->adminRoles()->syncWithoutDetaching([$role->getKey()]);
             }
 
-            $hasRoles = $locked->adminRoles()->exists();
+            $rolesAfter = $locked->adminRoles()->pluck('slug')->all();
+            $hasRoles = $rolesAfter !== [];
             $locked->forceFill(['is_admin' => $hasRoles])->save();
 
             ActivityLog::query()->create([
@@ -79,6 +83,10 @@ class AssignAdminRole extends Command
                     'target_user_id' => $locked->getKey(),
                     'target_email' => $locked->email,
                     'role' => $role->slug,
+                    'roles_before' => $rolesBefore,
+                    'roles_after' => $rolesAfter,
+                    'is_admin_before' => $isAdminBefore,
+                    'is_admin_after' => $hasRoles,
                 ],
             ]);
 

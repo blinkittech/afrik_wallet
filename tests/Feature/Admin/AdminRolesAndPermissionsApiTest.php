@@ -186,6 +186,90 @@ class AdminRolesAndPermissionsApiTest extends TestCase
         $this->withToken($this->issueToken($user))->getJson('/api/admin/roles')->assertForbidden();
     }
 
+
+    public function test_admin_can_list_and_view_administrator_accounts(): void
+    {
+        $superAdmin = $this->readyUser(true);
+        $superAdmin->adminRoles()->sync([
+            AdminRole::query()->where('slug', 'super_admin')->value('id'),
+        ]);
+        $ordinaryUser = $this->readyUser(false);
+        $token = $this->issueToken($superAdmin);
+
+        $list = $this->withToken($token)
+            ->getJson('/api/admin/users?admin=yes')
+            ->assertOk();
+
+        $adminUuids = collect($list->json('data.data'))->pluck('uuid')->all();
+        $this->assertContains($superAdmin->getKey(), $adminUuids);
+        $this->assertNotContains($ordinaryUser->getKey(), $adminUuids);
+
+        $this->withToken($token)
+            ->getJson('/api/admin/users/'.$superAdmin->getKey())
+            ->assertOk()
+            ->assertJsonPath('data.is_admin', true)
+            ->assertJsonPath('data.admin_roles.0', 'super_admin');
+    }
+
+    public function test_admin_activity_can_be_filtered_by_target_account(): void
+    {
+        $superAdmin = $this->readyUser(true);
+        $superAdmin->adminRoles()->sync([
+            AdminRole::query()->where('slug', 'super_admin')->value('id'),
+        ]);
+        $target = $this->readyUser(false);
+        $token = $this->issueToken($superAdmin);
+
+        $this->withToken($token)->putJson('/api/admin/users/'.$target->getKey().'/roles', [
+            'roles' => ['support'],
+            'reason' => 'Grant support access for the assigned customer service duties.',
+        ])->assertOk();
+
+        $this->withToken($token)
+            ->getJson('/api/admin/activity-logs?target_user_id='.$target->getKey())
+            ->assertOk()
+            ->assertJsonPath('data.data.0.event', 'admin.user.roles_updated')
+            ->assertJsonPath('data.data.0.target_user.uuid', $target->getKey());
+    }
+
+    public function test_legacy_cli_grant_command_assigns_and_revokes_administrator_role(): void
+    {
+        $superAdmin = $this->readyUser(true);
+        $superAdmin->adminRoles()->sync([
+            AdminRole::query()->where('slug', 'super_admin')->value('id'),
+        ]);
+        $user = $this->readyUser(false);
+
+        $this->artisan('afrik:admin:grant', [
+            'user_uuid' => $user->getKey(),
+            '--force' => true,
+        ])->assertExitCode(0);
+
+        $this->assertTrue($user->fresh()->isAdmin());
+        $this->assertTrue($user->fresh()->hasAdminRole('administrator'));
+        $grantLog = \App\Models\ActivityLog::query()
+            ->where('event', 'admin.privilege.granted')
+            ->latest('id')->firstOrFail();
+        $this->assertSame([], $grantLog->metadata['roles_before']);
+        $this->assertSame(['administrator'], $grantLog->metadata['roles_after']);
+        $this->assertFalse($grantLog->metadata['is_admin_before']);
+        $this->assertTrue($grantLog->metadata['is_admin_after']);
+
+        $this->withToken($this->issueToken($superAdmin))
+            ->getJson('/api/admin/activity-logs?target_user_id='.$user->getKey())
+            ->assertOk()
+            ->assertJsonPath('data.data.0.target_user.uuid', $user->getKey());
+
+        $this->artisan('afrik:admin:grant', [
+            'user_uuid' => $user->getKey(),
+            '--revoke' => true,
+            '--force' => true,
+        ])->assertExitCode(0);
+
+        $this->assertFalse($user->fresh()->isAdmin());
+        $this->assertFalse($user->fresh()->adminRoles()->exists());
+    }
+
     private function readyUser(bool $admin): User
     {
         return User::factory()->create([
