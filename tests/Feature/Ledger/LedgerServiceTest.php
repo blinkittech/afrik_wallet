@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletAddress;
 use App\Services\Ledger\LedgerService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -250,9 +251,9 @@ class LedgerServiceTest extends TestCase
     }
 
     /**
-     * A journal header without its two valid entries must be rejected.
+     * A journal header cannot be committed before its entries are posted.
      */
-    public function test_incomplete_existing_journal_is_rejected(): void
+    public function test_database_rejects_a_journal_header_without_entries(): void
     {
         $deposit = $this->createDeposit();
 
@@ -263,29 +264,29 @@ class LedgerServiceTest extends TestCase
             $deposit->vout
         );
 
-        LedgerTransaction::create([
-            'reference' => $reference,
-            'type' => 'bitcoin_deposit',
-            'asset' => 'BTC',
-            'network' => $deposit->network,
-            'description' => 'Incomplete test journal.',
-            'bitcoin_transaction_id' => $deposit->id,
-            'metadata' => [],
-            'posted_at' => now(),
-        ]);
+        try {
+            DB::transaction(function () use ($deposit, $reference): void {
+                LedgerTransaction::create([
+                    'reference' => $reference,
+                    'type' => 'bitcoin_deposit',
+                    'asset' => 'BTC',
+                    'network' => $deposit->network,
+                    'description' => 'Incomplete test journal.',
+                    'bitcoin_transaction_id' => $deposit->id,
+                    'metadata' => [],
+                    'posted_at' => now(),
+                ]);
 
-        $this->assertLedgerException(
-            fn () => app(LedgerService::class)
-                ->creditBitcoinDeposit($deposit),
-            'Existing Bitcoin deposit journal does not contain exactly two entries.'
-        );
+                DB::statement('SET CONSTRAINTS ledger_transactions_balanced_check IMMEDIATE');
+            });
+            $this->fail('PostgreSQL must reject a journal header without entries.');
+        } catch (QueryException $exception) {
+            $this->assertStringContainsString('at least two entries', strtolower($exception->getMessage()));
+        }
 
+        $this->assertDatabaseMissing('ledger_transactions', ['reference' => $reference]);
         $this->assertNull($deposit->fresh()->credited_at);
-
-        $this->assertSame(
-            0,
-            LedgerEntry::query()->count()
-        );
+        $this->assertSame(0, LedgerEntry::query()->count());
     }
 
     /**
