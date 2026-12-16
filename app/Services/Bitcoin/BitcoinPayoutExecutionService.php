@@ -942,7 +942,7 @@ class BitcoinPayoutExecutionService
             /*
             * Create a new journal.
             */
-            $ledgerTransaction = LedgerTransaction::query()->create([
+            $ledgerTransaction = app(\App\Services\Ledger\LedgerJournalPoster::class)->post([
                 'reference' => $reference,
                 'type' => 'bitcoin_withdrawal',
                 'asset' => 'BTC',
@@ -950,20 +950,9 @@ class BitcoinPayoutExecutionService
                 'description' => 'Bitcoin payout ' . $lockedPayout->reference,
                 'metadata' => $expectedMetadata,
                 'posted_at' => now(),
-            ]);
-
-            LedgerEntry::query()->create([
-                'ledger_transaction_id' => $ledgerTransaction->id,
-                'ledger_account_id' => $userAccount->id,
-                'direction' => 'debit',
-                'amount_sats' => $totalDebit,
-            ]);
-
-            LedgerEntry::query()->create([
-                'ledger_transaction_id' => $ledgerTransaction->id,
-                'ledger_account_id' => $custodyAccount->id,
-                'direction' => 'credit',
-                'amount_sats' => $totalDebit,
+            ], [
+                ['account' => $userAccount, 'direction' => 'debit', 'amount_sats' => (int) $totalDebit],
+                ['account' => $custodyAccount, 'direction' => 'credit', 'amount_sats' => (int) $totalDebit],
             ]);
 
             /*

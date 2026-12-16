@@ -301,7 +301,7 @@ private function assertOutcome(BtcMobileMoneyPayout $payout, PayoutExecutionOutc
             return $journal;
         }
 
-        $journal = LedgerTransaction::create([
+        return app(\App\Services\Ledger\LedgerJournalPoster::class)->post([
             'reference' => $reference,
             'type' => 'btc_mobile_money_payout',
             'asset' => 'BTC',
@@ -321,22 +321,10 @@ private function assertOutcome(BtcMobileMoneyPayout $payout, PayoutExecutionOutc
                 'debited_before_provider_dispatch' => true,
             ],
             'posted_at' => now(),
+        ], [
+            ['account' => $user, 'direction' => 'debit', 'amount_sats' => (int) $payout->amount_sats],
+            ['account' => $custody, 'direction' => 'credit', 'amount_sats' => (int) $payout->amount_sats],
         ]);
-
-        LedgerEntry::create([
-            'ledger_transaction_id' => $journal->id,
-            'ledger_account_id' => $user->id,
-            'direction' => 'debit',
-            'amount_sats' => $payout->amount_sats,
-        ]);
-        LedgerEntry::create([
-            'ledger_transaction_id' => $journal->id,
-            'ledger_account_id' => $custody->id,
-            'direction' => 'credit',
-            'amount_sats' => $payout->amount_sats,
-        ]);
-
-        return $journal;
     }
 
     private function postPayoutRefund(BtcMobileMoneyPayout $payout): LedgerTransaction
@@ -351,7 +339,7 @@ private function assertOutcome(BtcMobileMoneyPayout $payout, PayoutExecutionOutc
                 ['account_id' => $user->id, 'direction' => 'credit'],
             ]);
         } else {
-            $journal = LedgerTransaction::create([
+            $journal = app(\App\Services\Ledger\LedgerJournalPoster::class)->post([
                 'reference' => $reference,
                 'type' => 'btc_mobile_money_refund',
                 'asset' => 'BTC',
@@ -360,22 +348,13 @@ private function assertOutcome(BtcMobileMoneyPayout $payout, PayoutExecutionOutc
                 'metadata' => [
                     'transfer_reference' => $payout->reference,
                     'original_journal_reference' => 'btc-mobile-money:' . $payout->reference,
-                        'amount_sats' => (int) $payout->amount_sats,
+                    'amount_sats' => (int) $payout->amount_sats,
                     'reason' => 'provider_confirmed_failure',
                 ],
                 'posted_at' => now(),
-            ]);
-            LedgerEntry::create([
-                'ledger_transaction_id' => $journal->id,
-                'ledger_account_id' => $custody->id,
-                'direction' => 'debit',
-                'amount_sats' => $payout->amount_sats,
-            ]);
-            LedgerEntry::create([
-                'ledger_transaction_id' => $journal->id,
-                'ledger_account_id' => $user->id,
-                'direction' => 'credit',
-                'amount_sats' => $payout->amount_sats,
+            ], [
+                ['account' => $custody, 'direction' => 'debit', 'amount_sats' => (int) $payout->amount_sats],
+                ['account' => $user, 'direction' => 'credit', 'amount_sats' => (int) $payout->amount_sats],
             ]);
         }
 

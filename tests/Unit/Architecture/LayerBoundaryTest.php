@@ -76,4 +76,35 @@ class LayerBoundaryTest extends TestCase
             );
         }
     }
+    public function test_ledger_journal_writes_are_centralized_in_the_journal_poster(): void
+    {
+        $root = app_path();
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
+        );
+
+        foreach ($files as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            if ($file->getPathname() === app_path('Services/Ledger/LedgerJournalPoster.php')) {
+                continue;
+            }
+
+            $source = file_get_contents($file->getPathname());
+            $this->assertIsString($source);
+            $this->assertDoesNotMatchRegularExpression(
+                '/LedgerTransaction::(?:query\(\)->)?create\s*\(/',
+                $source,
+                'Ledger journal headers must be created through LedgerJournalPoster: '.$file->getPathname()
+            );
+            $this->assertDoesNotMatchRegularExpression(
+                '/LedgerEntry::(?:query\(\)->)?create\s*\(/',
+                $source,
+                'Ledger entries must be created through LedgerJournalPoster: '.$file->getPathname()
+            );
+        }
+    }
+
 }

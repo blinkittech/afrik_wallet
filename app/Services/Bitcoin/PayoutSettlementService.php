@@ -88,7 +88,7 @@ final class PayoutSettlementService
                 throw new RuntimeException('Canonical payout exceeds the available BTC balance after active reservations.');
             }
 
-            $journal = LedgerTransaction::query()->create([
+            $journal = app(\App\Services\Ledger\LedgerJournalPoster::class)->post([
                 'reference' => 'btc-payout:' . $canonical->reference,
                 'type' => 'btc_fiat_payout_debit',
                 'asset' => 'BTC',
@@ -103,18 +103,9 @@ final class PayoutSettlementService
                     'amount_sats' => (int) $canonical->amount_sats,
                 ],
                 'posted_at' => now(),
-            ]);
-            LedgerEntry::query()->create([
-                'ledger_transaction_id' => $journal->id,
-                'ledger_account_id' => $userAccount->id,
-                'direction' => 'debit',
-                'amount_sats' => $canonical->amount_sats,
-            ]);
-            LedgerEntry::query()->create([
-                'ledger_transaction_id' => $journal->id,
-                'ledger_account_id' => $custodyAccount->id,
-                'direction' => 'credit',
-                'amount_sats' => $canonical->amount_sats,
+            ], [
+                ['account' => $userAccount, 'direction' => 'debit', 'amount_sats' => (int) $canonical->amount_sats],
+                ['account' => $custodyAccount, 'direction' => 'credit', 'amount_sats' => (int) $canonical->amount_sats],
             ]);
             $canonical->forceFill(['ledger_posted_at' => $journal->posted_at])->save();
 
@@ -462,7 +453,7 @@ final class PayoutSettlementService
             return $journal;
         }
 
-        $journal = LedgerTransaction::query()->create([
+        return app(\App\Services\Ledger\LedgerJournalPoster::class)->post([
             'reference' => $reference,
             'type' => $generic ? 'btc_fiat_payout_refund' : 'btc_mobile_money_refund',
             'asset' => 'BTC',
@@ -478,21 +469,10 @@ final class PayoutSettlementService
                 'currency_code' => $transaction->currency_code,
             ],
             'posted_at' => now(),
+        ], [
+            ['account' => $custody, 'direction' => 'debit', 'amount_sats' => (int) $transaction->amount_sats],
+            ['account' => $user, 'direction' => 'credit', 'amount_sats' => (int) $transaction->amount_sats],
         ]);
-        LedgerEntry::query()->create([
-            'ledger_transaction_id' => $journal->id,
-            'ledger_account_id' => $custody->id,
-            'direction' => 'debit',
-            'amount_sats' => $transaction->amount_sats,
-        ]);
-        LedgerEntry::query()->create([
-            'ledger_transaction_id' => $journal->id,
-            'ledger_account_id' => $user->id,
-            'direction' => 'credit',
-            'amount_sats' => $transaction->amount_sats,
-        ]);
-
-        return $journal;
     }
 
     private function assertJournal(LedgerTransaction $journal, string $type, PayoutTransaction $transaction, array $expected): void

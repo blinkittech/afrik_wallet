@@ -242,7 +242,7 @@ class LedgerService
             /*
              * Create the journal header.
              */
-            $journal = LedgerTransaction::create([
+            $journal = app(LedgerJournalPoster::class)->post([
                 'reference' => $reference,
                 'type' => 'bitcoin_deposit',
                 'asset' => 'BTC',
@@ -256,23 +256,9 @@ class LedgerService
                     'confirmations' => (int) $deposit->confirmations,
                 ],
                 'posted_at' => now(),
-            ]);
-
-            /*
-             * Balanced double-entry posting.
-             */
-            LedgerEntry::create([
-                'ledger_transaction_id' => $journal->id,
-                'ledger_account_id' => $custodyAccount->id,
-                'direction' => 'debit',
-                'amount_sats' => $deposit->amount_sats,
-            ]);
-
-            LedgerEntry::create([
-                'ledger_transaction_id' => $journal->id,
-                'ledger_account_id' => $userAccount->id,
-                'direction' => 'credit',
-                'amount_sats' => $deposit->amount_sats,
+            ], [
+                ['account' => $custodyAccount, 'direction' => 'debit', 'amount_sats' => (int) $deposit->amount_sats],
+                ['account' => $userAccount, 'direction' => 'credit', 'amount_sats' => (int) $deposit->amount_sats],
             ]);
 
             /*
@@ -423,10 +409,12 @@ class LedgerService
                 return false;
             }
 
-            $journal = LedgerTransaction::create([
-                'reference' => $reference, 'type' => 'lightning_deposit', 'asset' => 'BTC',
-                'network' => $payout->network, 'description' => 'Verified Lightning invoice funding for BTC to Mobile Money.',
-                'bitcoin_transaction_id' => null,
+            app(LedgerJournalPoster::class)->post([
+                'reference' => $reference,
+                'type' => 'lightning_deposit',
+                'asset' => 'BTC',
+                'network' => $payout->network,
+                'description' => 'Verified Lightning invoice funding for BTC to Mobile Money.',
                 'metadata' => [
                     'transfer_reference' => $payout->reference,
                     'payment_hash' => strtolower($payout->lightning_payment_hash),
@@ -436,11 +424,10 @@ class LedgerService
                     'source' => 'lnd_invoice_settlement',
                 ],
                 'posted_at' => now(),
+            ], [
+                ['account' => $custody, 'direction' => 'debit', 'amount_sats' => (int) $payout->amount_sats],
+                ['account' => $user, 'direction' => 'credit', 'amount_sats' => (int) $payout->amount_sats],
             ]);
-            LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $custody->id,
-                'direction' => 'debit', 'amount_sats' => (int) $payout->amount_sats]);
-            LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $user->id,
-                'direction' => 'credit', 'amount_sats' => (int) $payout->amount_sats]);
 
             return true;
         }, 3);
@@ -493,7 +480,7 @@ class LedgerService
                 'User Bitcoin Liability', 'liability', $payment->user_id, $wallet->id, $payment->network
             );
 
-            $journal = LedgerTransaction::create([
+            $journal = app(LedgerJournalPoster::class)->post([
                 'reference' => $reference,
                 'type' => 'lightning_wallet_deposit',
                 'asset' => 'BTC',
@@ -508,10 +495,10 @@ class LedgerService
                     'source' => 'lnd_invoice_settlement',
                 ],
                 'posted_at' => now(),
+            ], [
+                ['account' => $custody, 'direction' => 'debit', 'amount_sats' => (int) $payment->amount_sats],
+                ['account' => $user, 'direction' => 'credit', 'amount_sats' => (int) $payment->amount_sats],
             ]);
-
-            LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $custody->id, 'direction' => 'debit', 'amount_sats' => (int) $payment->amount_sats]);
-            LedgerEntry::create(['ledger_transaction_id' => $journal->id, 'ledger_account_id' => $user->id, 'direction' => 'credit', 'amount_sats' => (int) $payment->amount_sats]);
             $payment->forceFill(['ledger_posted_at' => $journal->posted_at])->save();
             $this->webhookEventDispatcher->dispatchLightningDepositConfirmed($payment->fresh());
             return true;
@@ -584,7 +571,7 @@ class LedgerService
                 $entries[] = ['account' => $feeRevenue, 'direction' => 'credit', 'amount' => (int) $payment->fee_sats];
             }
 
-            $journal = LedgerTransaction::create([
+            $journal = app(LedgerJournalPoster::class)->post([
                 'reference' => $reference,
                 'type' => 'lightning_wallet_payment',
                 'asset' => 'BTC',
@@ -600,17 +587,11 @@ class LedgerService
                     'source' => 'lnd_payment_settlement',
                 ],
                 'posted_at' => now(),
-            ]);
-
-            foreach ($entries as $entry) {
-                LedgerEntry::create([
-                    'ledger_transaction_id' => $journal->id,
-                    'ledger_account_id' => $entry['account']->id,
-                    'direction' => $entry['direction'],
-                    'amount_sats' => $entry['amount'],
-                ]);
-            }
-
+            ], array_map(fn (array $entry): array => [
+                'account' => $entry['account'],
+                'direction' => $entry['direction'],
+                'amount_sats' => $entry['amount'],
+            ], $entries));
             $payment->forceFill(['ledger_posted_at' => $journal->posted_at])->save();
             $this->webhookEventDispatcher->dispatchLightningPaymentSettled($payment->fresh());
             return true;
