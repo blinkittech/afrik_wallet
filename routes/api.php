@@ -68,7 +68,7 @@ Route::prefix('auth')->name('api.auth.')->group(function (): void {
         Route::post('/kyc/submit', [CustomerKycController::class, 'submit'])->name('kyc.submit');
         Route::post('/kyc/additional-information', [CustomerKycController::class, 'submitAdditionalInformation'])->name('kyc.additional-information');
         Route::post('/two-factor/setup', [UserAuthController::class, 'setupTwoFactor'])->name('two-factor.setup');
-        Route::post('/two-factor/confirm', [UserAuthController::class, 'confirmTwoFactor'])->name('two-factor.confirm');
+        Route::post('/two-factor/confirm', [UserAuthController::class, 'confirmTwoFactor'])->middleware('throttle:5,1')->name('two-factor.confirm');
         Route::post('/two-factor/recovery-codes', [UserAuthController::class, 'regenerateRecoveryCodes'])->middleware('throttle:5,1')->name('two-factor.recovery-codes');
         Route::post('/two-factor/disable', [UserAuthController::class, 'disableTwoFactor'])->middleware('throttle:5,1')->name('two-factor.disable');
 

@@ -367,6 +367,39 @@ The core and middleware directories have separate responsibilities. Changes to e
 
 Read [SECURITY.md](SECURITY.md) before reporting a vulnerability.
 
+AFRIK includes an independent Python security verification toolkit under `security/`.
+It supplements, but does not replace, Laravel authorization, financial controls, or
+host/network protections. The toolkit provides:
+
+- A source and deployment configuration audit.
+- A route-contract and middleware-baseline comparison.
+- Read-only host checks for sensitive listeners, firewall status, `.env` permissions,
+  and SSH/Fail2ban visibility.
+- A safe unauthenticated API access probe using GET requests against protected endpoints.
+- Redacted application-log monitoring.
+- Release packaging checks that exclude secrets, runtime data, and private backups.
+- Python unit tests for the security tooling.
+- A dedicated five-attempts-per-minute limit on 2FA enrollment confirmation.
+- Source-IP throttling for invalid Developer API credentials, applied before key-table lookup; valid keys retain the existing per-key request limit.
+
+Run the toolkit from the repository root:
+
+```bash
+python3 -m unittest discover -s security/tests -v
+python3 security/afrik_security.py audit --root .
+python3 security/host_audit.py --root .
+```
+
+The host audit should be run on the actual VPS by an authorized operator. Use elevated
+privileges when necessary to inspect host firewall and socket information. The audit
+is read-only and does not configure the firewall, SSH, Fail2ban, Bitcoin Core, LND,
+database services, or financial execution settings.
+
+For a deployment-specific checklist, findings, limitations, and safe operating
+instructions, see [Security hardening](docs/SECURITY_HARDENING.md) and
+[Security policy](SECURITY.md). A clean static audit is not a penetration-test
+certification and does not prove that the live VPS is secure.
+
 Never commit:
 
 - `.env` files or application credentials.

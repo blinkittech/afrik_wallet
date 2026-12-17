@@ -11,18 +11,29 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EnsureDeveloperApiKey
 {
+    private const INVALID_KEY_MAX_ATTEMPTS = 60;
+
+    private const INVALID_KEY_DECAY_SECONDS = 60;
+
     public function handle(Request $request, Closure $next): Response
     {
+        // Stop repeated invalid-key traffic before parsing credentials or querying the key table.
+        $invalidKeyRate = $this->invalidKeyRateKey($request);
+
+        if (RateLimiter::tooManyAttempts($invalidKeyRate, self::INVALID_KEY_MAX_ATTEMPTS)) {
+            return $this->rateLimitedResponse($invalidKeyRate);
+        }
+
         $plainTextKey = $request->bearerToken();
 
         if (!is_string($plainTextKey) || !str_contains($plainTextKey, '.')) {
-            return $this->unauthenticated();
-    }
+            return $this->unauthenticated($invalidKeyRate);
+        }
 
         [$prefix, $secret] = explode('.', $plainTextKey, 2);
 
         if ($prefix === '' || $secret === '') {
-            return $this->unauthenticated();
+            return $this->unauthenticated($invalidKeyRate);
         }
 
         $apiKey = DeveloperApiKey::query()
@@ -34,13 +45,13 @@ class EnsureDeveloperApiKey
             || !hash_equals($apiKey->secret_hash, hash('sha256', $secret))
             || !$apiKey->isUsable()
         ) {
-            return $this->unauthenticated();
+            return $this->unauthenticated($invalidKeyRate);
         }
 
         $user = $apiKey->user;
 
         if (!$user) {
-            return $this->unauthenticated();
+            return $this->unauthenticated($invalidKeyRate);
         }
 
         /*
@@ -150,8 +161,16 @@ class EnsureDeveloperApiKey
         return $next($request);
     }
 
-    private function unauthenticated(): Response
+    private function invalidKeyRateKey(Request $request): string
     {
+        // Hash the address so raw client IPs are not stored in cache keys.
+        return 'afrik-developer-api-invalid-ip:' . hash('sha256', (string) $request->ip());
+    }
+
+    private function unauthenticated(string $rateKey): Response
+    {
+        RateLimiter::hit($rateKey, self::INVALID_KEY_DECAY_SECONDS);
+
         return response()->json([
             'success' => false,
             'error' => [
@@ -159,5 +178,19 @@ class EnsureDeveloperApiKey
                 'message' => 'A valid AFRIK API key is required.',
             ],
         ], 401);
+    }
+
+    private function rateLimitedResponse(string $rateKey): Response
+    {
+        $retryAfter = RateLimiter::availableIn($rateKey);
+
+        return response()->json([
+            'success' => false,
+            'error' => [
+                'code' => 'rate_limit_exceeded',
+                'message' => 'Too many invalid API key attempts. Please retry shortly.',
+                'retry_after_seconds' => $retryAfter,
+            ],
+        ], 429)->header('Retry-After', (string) $retryAfter);
     }
 }

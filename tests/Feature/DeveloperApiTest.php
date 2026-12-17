@@ -7,6 +7,7 @@ use App\Models\DeveloperApiKey;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\RateLimiter;
 use Tests\TestCase;
 
 class DeveloperApiTest extends TestCase
@@ -64,6 +65,49 @@ class DeveloperApiTest extends TestCase
     {
         $this->getJson('/api/v1/me')->assertUnauthorized()->assertJsonPath('error.code', 'invalid_api_key');
         $this->withToken('not-a-valid-key')->getJson('/api/v1/me')->assertUnauthorized();
+    }
+
+    public function test_invalid_developer_keys_are_rate_limited_by_source_ip_without_blocking_valid_keys(): void
+    {
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.24']);
+        $rateKey = 'afrik-developer-api-invalid-ip:' . hash('sha256', '198.51.100.24');
+        RateLimiter::clear($rateKey);
+
+        $this->withToken('unknown_prefix.secret-value')
+            ->getJson('/api/v1/me')
+            ->assertUnauthorized()
+            ->assertJsonPath('error.code', 'invalid_api_key');
+
+        $user = $this->readyUser();
+        [, $validKey] = $this->createKey($user);
+
+        $this->withToken($validKey)
+            ->getJson('/api/v1/me')
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        RateLimiter::clear($rateKey);
+    }
+
+    public function test_repeated_invalid_developer_keys_are_rejected_before_further_key_lookup(): void
+    {
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.25']);
+        $rateKey = 'afrik-developer-api-invalid-ip:' . hash('sha256', '198.51.100.25');
+        RateLimiter::clear($rateKey);
+
+        for ($attempt = 0; $attempt < 60; $attempt++) {
+            $this->withToken('unknown_prefix.secret-value')
+                ->getJson('/api/v1/me')
+                ->assertUnauthorized()
+                ->assertJsonPath('error.code', 'invalid_api_key');
+        }
+
+        $this->withToken('unknown_prefix.secret-value')
+            ->getJson('/api/v1/me')
+            ->assertTooManyRequests()
+            ->assertJsonPath('error.code', 'rate_limit_exceeded');
+
+        RateLimiter::clear($rateKey);
     }
 
     public function test_valid_key_can_read_its_account_context(): void

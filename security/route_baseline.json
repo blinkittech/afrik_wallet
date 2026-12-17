@@ -1,5 +1,5 @@
 {
-  "description": "API and application route contract captured from authoritative AFRIK source archive 2026-12-17 19:19",
+  "description": "API and application route contract captured from authoritative AFRIK source archive 2026-12-17, updated for dedicated 2FA enrollment confirmation throttling.",
   "route_count": 183,
   "routes": [
     {
@@ -1101,7 +1101,8 @@
       "middleware": [
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
-        "throttle:120,1"
+        "throttle:120,1",
+        "throttle:5,1"
       ]
     },
     {

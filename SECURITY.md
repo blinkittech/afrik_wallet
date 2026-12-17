@@ -120,7 +120,7 @@ Examples include:
 
 - Bitcoin transaction broadcast timeouts.
 - Lightning payment response interruptions.
-- Mobile Money provider timeouts.
+- External payout-provider timeouts.
 - Webhook delivery failures.
 - Delayed or conflicting provider status updates.
 
@@ -260,8 +260,7 @@ The following operations are disabled by default:
 - Bitcoin payout execution.
 - Bitcoin transaction broadcasting.
 - Lightning operations.
-- Fiat payout rails.
-- BTC-to-Mobile Money operations.
+- Middleware-backed external payout execution.
 
 Production operators must explicitly configure and authorize each supported capability before activation.
 
@@ -340,3 +339,153 @@ All contributors, maintainers, integrators, and deployment operators are expecte
 - Security controls must not be bypassed to force successful transactions.
 
 **AFRIK Wallet Core is custodial financial infrastructure. Every component that can affect customer funds, financial records, wallet access, or transaction execution must operate within these security principles.**
+
+
+## 17. Security Verification Toolkit and Deployment Hardening
+
+AFRIK includes an independent Python security toolkit under `security/`. It is an
+additional verification and monitoring layer. It does not replace the application's
+authentication, authorization, ledger, wallet, or transaction-execution controls.
+
+### 17.1 Toolkit capabilities
+
+The toolkit provides:
+
+- Source and deployment configuration checks.
+- Verification of the registered route count and route middleware against the
+  reviewed baseline in `security/route_baseline.json`.
+- Read-only host inspection for firewall status, Fail2ban visibility, sensitive
+  wildcard listeners, `.env` file permissions, and SSH configuration visibility.
+- A safe API probe that sends unauthenticated GET requests to protected endpoints.
+- Redacted application-log monitoring.
+- Release packaging checks for secrets, logs, private storage, and backup material.
+- Python unit tests for the toolkit's own security policies and parsers.
+
+The application also applies a dedicated five-attempts-per-minute throttle to the
+2FA enrollment confirmation endpoint. Invalid Developer API credentials are
+rate-limited to 60 attempts per minute per Laravel-resolved client IP before the
+key-table lookup. The existing 60-requests-per-minute valid-key limit remains
+separate and unchanged. Bearer credentials are not written to logs or limiter keys.
+
+When AFRIK is behind a reverse proxy, configure Laravel to trust only the actual
+proxy addresses before relying on `Request::ip()` as the originating client IP.
+Without that deployment-specific configuration, Laravel may see the proxy address
+as the client address. Never trust arbitrary forwarded-IP headers.
+
+Run from the repository root:
+
+```bash
+python3 -m unittest discover -s security/tests -v
+python3 security/afrik_security.py audit --root .
+python3 security/afrik_security.py audit --root . --json security/reports/audit.json
+python3 security/host_audit.py --root .
+```
+
+The optional API probe is limited to unauthenticated GET requests:
+
+```bash
+python3 security/afrik_security.py probe --base-url https://YOUR-AFRIK-STAGING-HOST
+```
+
+Use staging first. The probe must not be expanded to financial POST requests or
+operations that create accounts, change settings, reserve funds, broadcast Bitcoin
+transactions, or submit Lightning payments.
+
+### 17.2 Deployment configuration controls
+
+Production deployments must explicitly review and configure:
+
+| Control | Required posture |
+|---|---|
+| Application environment | `APP_ENV=production` and `APP_DEBUG=false` |
+| HTTPS | Enforce HTTPS at the application edge and use an HTTPS `APP_URL` |
+| Session cookies | Set `SESSION_SECURE_COOKIE=true` and `SESSION_HTTP_ONLY=true` for HTTPS deployments |
+| Logging | Set `LOG_LEVEL=warning` or `error`, with rotation, retention, and redaction |
+| PostgreSQL TLS | Use certificate verification such as `verify-ca` or `verify-full` when supported by the database service |
+| Trusted proxies | Trust only the actual reverse-proxy addresses, never arbitrary forwarded headers |
+| Rate limiting | Apply controls to authentication, 2FA enrollment confirmation, and invalid Developer API credential attempts |
+| Security headers | Verify appropriate headers at the application edge or reverse proxy |
+| Secrets | Keep `.env` and credentials out of source control, restrict file permissions, and rotate exposed secrets |
+| Release hygiene | Exclude runtime logs, database dumps, private storage, and historical patch backups from release archives |
+| Host access | Review firewall, SSH, intrusion detection, package updates, and sensitive network listeners on the actual VPS |
+
+The application audit has previously identified review items involving 2FA confirmation
+rate limiting, invalid Developer API key attempts, session cookie configuration,
+logging defaults, PostgreSQL TLS mode, trusted-proxy configuration, and security
+response headers. These are deployment/source review observations, not proof that a
+specific live deployment is exploitable. Verify the current source and actual
+deployment before marking any item complete.
+
+Do not change API request or response contracts merely to add perimeter protection.
+Where edge rate limits or bot protection are used, ensure they preserve the existing
+AFRIK API workflow and correctly identify client IP addresses through explicitly
+trusted proxies.
+
+### 17.3 VPS audit and safe preparation
+
+Run the host audit on the actual VPS, not only on a developer workstation or local
+container:
+
+```bash
+sudo python3 security/host_audit.py --root /absolute/path/to/afrik
+```
+
+The host audit is read-only. It reports what it can observe with the invoking
+privileges. A missing command, permission error, container boundary, or unavailable
+service is an inconclusive result, not proof that a control is absent on the physical
+host or cloud perimeter.
+
+Do not enable UFW or change SSH settings until the operator has confirmed the current
+SSH port, required inbound application ports, IPv4 and IPv6 exposure, cloud-provider
+firewall rules, and a tested recovery path. Firewall changes can lock out the
+administrator or interrupt production services.
+
+The `.env` file should normally be readable only by its owning service account, for
+example mode `0600`, with ownership preserved. Check the actual production file
+before applying a permission change:
+
+```bash
+stat -c '%a %U:%G %n' /absolute/path/to/afrik/.env
+sudo chmod 600 /absolute/path/to/afrik/.env
+```
+
+The permission command changes file access mode only. It does not edit environment
+values. Apply it only after confirming the intended project path and owner.
+
+### 17.4 Audit interpretation and limitations
+
+A clean toolkit report does not certify the security of the live deployment. Host
+audits depend on available privileges and tools. Source audits cannot establish
+whether a cloud firewall, reverse proxy, database TLS endpoint, or SSH policy is
+correctly configured.
+
+External scanners such as Composer audit, Semgrep, Gitleaks, and Trivy should be
+installed and run in a controlled development or CI environment:
+
+```bash
+composer audit --no-interaction
+semgrep scan --config p/php .
+gitleaks detect --source . --redact
+trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL .
+```
+
+Record which tools actually ran and which were skipped. Do not report a skipped scan
+as passing.
+
+Do not run destructive tests, fuzz financial POST endpoints, replay live transactions,
+run migrations, broadcast Bitcoin transactions, or submit Lightning payments against
+production as part of routine security verification. Use isolated test infrastructure
+and staging identities for those tests.
+
+### 17.5 Security invariants
+
+Security hardening must preserve these AFRIK invariants:
+
+- The custodial wallet core and its ledger remain authoritative for customer funds.
+- External integrations remain behind the middleware boundary.
+- Provider responses cannot independently set customer balances or settle ledger entries.
+- Authentication, scopes, permissions, idempotency, reservations, settlement, and
+  reconciliation workflows must not be bypassed.
+- Security tooling must not hold wallet signing authority, write directly to the
+  financial database, or release financial reservations.
+- Security changes must be additive, reviewed, and regression-tested before deployment.

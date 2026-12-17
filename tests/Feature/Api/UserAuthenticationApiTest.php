@@ -55,6 +55,14 @@ class UserAuthenticationApiTest extends TestCase
         return $token;
     }
 
+    public function test_two_factor_enrollment_confirmation_has_a_dedicated_rate_limit(): void
+    {
+        $route = app('router')->getRoutes()->getByName('api.auth.two-factor.confirm');
+
+        $this->assertNotNull($route);
+        $this->assertContains('throttle:5,1', $route->gatherMiddleware());
+    }
+
     public function test_registration_requires_email_phone_and_confirmed_password(): void
     {
         $this->postJson('/api/auth/register', [

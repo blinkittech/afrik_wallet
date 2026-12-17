@@ -94,7 +94,7 @@ class Audit:
                 rel = p.relative_to(self.root).as_posix()
                 # The installer keeps its own rollback snapshot in private storage.
                 # It is excluded from release archives by package_release.py.
-                if rel.startswith("storage/app/private/afrik-security-patch-backups/"):
+                if rel.startswith("storage/app/private/afrik-security-patch-backups/") or rel.startswith("storage/app/private/afrik-security-docs-backups/") or rel.startswith("storage/app/private/afrik-application-security-backups/"):
                     continue
                 if p.suffix.lower() in {".log", ".sql", ".dump", ".bak", ".backup", ".pem", ".key", ".p12", ".pfx", ".sqlite", ".sqlite3", ".db"}:
                     sensitive_candidates.append(rel)
@@ -164,15 +164,26 @@ class Audit:
             if not path.exists() or needle not in path.read_text(errors="replace"):
                 self.add("HIGH", "CORE-" + re.sub(r"[^A-Z0-9]+", "-", label.upper()).strip("-"), f"Expected source-level control could not be verified: {label}.", relative)
         auth = self.root / "app/Http/Controllers/Api/UserAuthController.php"
-        if auth.exists():
-            source = auth.read_text(errors="replace")
-            if "function confirmTwoFactor" in source and "two_factor_last_used_at_step" in source:
-                self.add("MEDIUM", "AUTH-001", "Review the 2FA enrollment confirmation rate limit. The route inherits the general authenticated API throttle, while recovery-code and disable operations have tighter route-specific limits.", "Review routes/api.php around /auth/two-factor/confirm. Do not change the API contract; consider an edge rate limit or an additive middleware control after regression tests.")
+        auth_routes = self.root / "routes/api.php"
+        if auth.exists() and auth_routes.exists():
+            auth_source = auth.read_text(errors="replace")
+            route_source = auth_routes.read_text(errors="replace")
+            confirm_route = next((line for line in route_source.splitlines() if "two-factor/confirm" in line), "")
+            if (
+                "function confirmTwoFactor" in auth_source
+                and "two_factor_last_used_at_step" in auth_source
+                and "throttle:5,1" not in confirm_route
+            ):
+                self.add("MEDIUM", "AUTH-001", "2FA enrollment confirmation does not have a dedicated route-level attempt limit.", "Add a route-specific throttle without changing the request or response contract.")
         developer_middleware = self.root / "app/Http/Middleware/EnsureDeveloperApiKey.php"
         if developer_middleware.exists():
             developer_source = developer_middleware.read_text(errors="replace")
-            if "RateLimiter::tooManyAttempts" in developer_source:
-                self.add("MEDIUM", "AUTH-003", "Developer API throttling is applied after successful key validation. Invalid-key traffic should also be rate-limited at the edge by source IP, without logging bearer values.")
+            rate_check = developer_source.find("RateLimiter::tooManyAttempts($invalidKeyRate")
+            key_lookup = developer_source.find("DeveloperApiKey::query()")
+            ip_bucket = "invalidKeyRateKey(Request $request)" in developer_source and "hash('sha256', (string) $request->ip())" in developer_source
+            invalid_hit = "RateLimiter::hit($rateKey, self::INVALID_KEY_DECAY_SECONDS)" in developer_source
+            if not (ip_bucket and invalid_hit and rate_check >= 0 and key_lookup > rate_check):
+                self.add("MEDIUM", "AUTH-003", "Invalid Developer API keys are not rate-limited by source IP before key-table lookup, or the limiter implementation could not be verified.", "Apply a bounded IP-keyed limiter to invalid credentials. Never log or persist bearer values.")
         turnstile = self.root / "app/Services/Security/TurnstileService.php"
         if turnstile.exists():
             references = []
@@ -218,7 +229,7 @@ class Audit:
             if normalize(routes) != normalize(expected):
                 self.add("HIGH", "ROUTE-004", "Registered route contract differs from the captured source baseline. Review the diff before accepting any security patch or API change.", f"baseline={len(expected)}, current={len(routes)}")
             else:
-                self.add("INFO", "ROUTE-005", "All registered routes match the captured source baseline. API route and middleware declarations are unchanged.", f"{len(routes)} routes")
+                self.add("INFO", "ROUTE-005", "Registered routes match the captured source baseline, including the reviewed middleware declarations.", f"{len(routes)} routes")
         else:
             self.add("MEDIUM", "ROUTE-006", "Route baseline file is missing; route contract drift cannot be detected.")
 

@@ -47,6 +47,16 @@ class ReleaseHygieneTests(unittest.TestCase):
         self.assertEqual(len(baseline["routes"]), 183)
         self.assertEqual(sum(1 for route in baseline["routes"] if route["uri"].startswith("api/")), 180)
 
+class ApplicationSecurityTests(unittest.TestCase):
+    def test_current_source_has_targeted_authentication_rate_limits(self):
+        project_root = Path(__file__).parents[2]
+        audit = module.Audit(project_root)
+        audit.check_security_invariants()
+        codes = {finding.code for finding in audit.findings}
+        self.assertNotIn("AUTH-001", codes)
+        self.assertNotIn("AUTH-003", codes)
+
+
 class HostAuditTests(unittest.TestCase):
     def test_sensitive_wildcard_listener_parser(self):
         host_path = Path(__file__).parents[1] / "host_audit.py"
