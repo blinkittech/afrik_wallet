@@ -1,0 +1,2466 @@
+{
+  "description": "API and application route contract captured from authoritative AFRIK source archive 2026-12-17 19:19",
+  "route_count": 183,
+  "routes": [
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/activity",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserActivityController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/activity-logs",
+      "name": "api.admin.activity-logs.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\ActivityLogController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:activity_logs.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/activity-logs/{activityLog}",
+      "name": "api.admin.activity-logs.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\ActivityLogController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:activity_logs.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/compliance/countries/{country}/payout-policy",
+      "name": "api.admin.compliance.country-payout-policy.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CountryPayoutCompliancePolicyController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_policy.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "api/admin/compliance/countries/{country}/payout-policy",
+      "name": "api.admin.compliance.country-payout-policy.update",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CountryPayoutCompliancePolicyController@update",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_policy.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/compliance/payout-risk-assessments",
+      "name": "api.admin.compliance.payout-risk.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutRiskAssessmentController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_risk.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/compliance/payout-risk-assessments/{assessment}",
+      "name": "api.admin.compliance.payout-risk.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutRiskAssessmentController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_risk.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/compliance/payout-risk-assessments/{assessment}/decision",
+      "name": "api.admin.compliance.payout-risk.decide",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutRiskAssessmentController@decide",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_risk.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/compliance/risk-assessments",
+      "name": "api.admin.compliance.risk.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutRiskAssessmentController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_risk.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/compliance/risk-assessments/{assessment}",
+      "name": "api.admin.compliance.risk.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutRiskAssessmentController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_risk.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/compliance/risk-assessments/{assessment}/decision",
+      "name": "api.admin.compliance.risk.decide",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutRiskAssessmentController@decide",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_risk.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/compliance/transaction-limits",
+      "name": "api.admin.compliance.transaction-limits.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\TransactionLimitPolicyController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_policy.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/compliance/transaction-limits",
+      "name": "api.admin.compliance.transaction-limits.store",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\TransactionLimitPolicyController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_policy.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/admin/compliance/transaction-limits/{policy}",
+      "name": "api.admin.compliance.transaction-limits.update",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\TransactionLimitPolicyController@update",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_policy.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/developer/compliance/applications",
+      "name": "api.admin.developer.compliance.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\DeveloperComplianceController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:developer_compliance.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/developer/compliance/applications/{application}",
+      "name": "api.admin.developer.compliance.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\DeveloperComplianceController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:developer_compliance.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/developer/compliance/applications/{application}/approve",
+      "name": "api.admin.developer.compliance.approve",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\DeveloperComplianceController@approve",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:developer_compliance.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/developer/compliance/applications/{application}/documents/{document}/download",
+      "name": "api.admin.developer.compliance.documents.download",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\DeveloperComplianceController@downloadDocument",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:developer_compliance.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/developer/compliance/applications/{application}/documents/{document}/review",
+      "name": "api.admin.developer.compliance.documents.review",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\DeveloperComplianceController@reviewDocument",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:developer_compliance.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/developer/compliance/applications/{application}/reject",
+      "name": "api.admin.developer.compliance.reject",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\DeveloperComplianceController@reject",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:developer_compliance.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/developer/compliance/applications/{application}/request-information",
+      "name": "api.admin.developer.compliance.request-information",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\DeveloperComplianceController@requestInformation",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:developer_compliance.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/developer/compliance/applications/{application}/start-review",
+      "name": "api.admin.developer.compliance.start-review",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\DeveloperComplianceController@startReview",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:developer_compliance.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/ip-blocks",
+      "name": "api.admin.ip-blocks.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\IpBlockController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:ip_blocks.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/ip-blocks",
+      "name": "api.admin.ip-blocks.store",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\IpBlockController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:ip_blocks.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "DELETE",
+      "uri": "api/admin/ip-blocks/{ipBlock}",
+      "name": "api.admin.ip-blocks.destroy",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\IpBlockController@destroy",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:ip_blocks.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/ip-blocks/{ipBlock}/toggle",
+      "name": "api.admin.ip-blocks.toggle",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\IpBlockController@toggle",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:ip_blocks.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/kyc/applications",
+      "name": "api.admin.kyc.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/kyc/applications/{profile}",
+      "name": "api.admin.kyc.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/kyc/applications/{profile}/approve",
+      "name": "api.admin.kyc.approve",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@approve",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/kyc/applications/{profile}/documents/{document}/download",
+      "name": "api.admin.kyc.documents.download",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@downloadDocument",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/kyc/applications/{profile}/documents/{document}/review",
+      "name": "api.admin.kyc.documents.review",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@reviewDocument",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/kyc/applications/{profile}/reinstate",
+      "name": "api.admin.kyc.reinstate",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@reinstate",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/kyc/applications/{profile}/reject",
+      "name": "api.admin.kyc.reject",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@reject",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/kyc/applications/{profile}/request-information",
+      "name": "api.admin.kyc.request-information",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@requestInformation",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/kyc/applications/{profile}/revoke",
+      "name": "api.admin.kyc.revoke",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@revoke",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/kyc/applications/{profile}/start-review",
+      "name": "api.admin.kyc.start-review",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@startReview",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/kyc/applications/{profile}/suspend",
+      "name": "api.admin.kyc.suspend",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\CustomerKycController@suspend",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:kyc.review"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/me/permissions",
+      "name": "api.admin.me.permissions",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@mine",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/payment-providers",
+      "name": "api.admin.payment-providers.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutProviderConfigurationController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/admin/payment-providers/{providerIdentifier}",
+      "name": "api.admin.payment-providers.update",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutProviderConfigurationController@update",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/payout-transactions",
+      "name": "api.admin.payout-transactions.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutTransactionController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payouts.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/payout-transactions/{payout}",
+      "name": "api.admin.payout-transactions.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutTransactionController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payouts.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/payout-transactions/{payout}/provider-reference",
+      "name": "api.admin.payout-transactions.provider-reference",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutTransactionOperationsController@linkProviderReference",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payouts.operate",
+        "throttle:10,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/payout-transactions/{payout}/reconcile",
+      "name": "api.admin.payout-transactions.reconcile",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutTransactionOperationsController@reconcile",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payouts.operate",
+        "throttle:10,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/payout-transactions/{payout}/release-unknown-reservation",
+      "name": "api.admin.payout-transactions.release-unknown-reservation",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutTransactionOperationsController@releaseUnknownReservation",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payouts.operate",
+        "throttle:5,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/permissions",
+      "name": "api.admin.permissions.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@permissions",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/roles",
+      "name": "api.admin.roles.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/roles",
+      "name": "api.admin.roles.store",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "DELETE",
+      "uri": "api/admin/roles/{role}",
+      "name": "api.admin.roles.destroy",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@destroy",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/roles/{role}",
+      "name": "api.admin.roles.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/admin/roles/{role}",
+      "name": "api.admin.roles.update",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@update",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/settings",
+      "name": "api.admin.settings.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\RuntimeSettingsController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:settings.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/admin/settings",
+      "name": "api.admin.settings.update",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\RuntimeSettingsController@update",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:settings.manage",
+        "throttle:10,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/system/diagnostics",
+      "name": "api.admin.system.diagnostics",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\SystemHealthController@diagnose",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:system.diagnostics.run",
+        "throttle:5,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/system/health",
+      "name": "api.admin.system.health",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\SystemHealthController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:system.health.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/users",
+      "name": "api.admin.users.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\UserController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:users.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/users/{user}",
+      "name": "api.admin.users.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\UserController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:users.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/admin/users/{user}/account-status",
+      "name": "api.admin.users.account-status",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\UserController@updateAccountStatus",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:users.manage",
+        "throttle:10,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/users/{user}/roles",
+      "name": "api.admin.users.roles.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@userRoles",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "api/admin/users/{user}/roles",
+      "name": "api.admin.users.roles.sync",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@syncUserRoles",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.manage"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/email/resend",
+      "name": "api.auth.email.resend",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@resendVerification",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1",
+        "throttle:3,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/auth/email/verify/{uuid}/{hash}",
+      "name": "api.auth.email.verify",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@verifyEmail",
+      "middleware": [
+        "api",
+        "signed",
+        "throttle:6,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/auth/kyc",
+      "name": "api.auth.kyc.show",
+      "action": "App\\Http\\Controllers\\Api\\CustomerKycController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/kyc/additional-information",
+      "name": "api.auth.kyc.additional-information",
+      "action": "App\\Http\\Controllers\\Api\\CustomerKycController@submitAdditionalInformation",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/kyc/documents",
+      "name": "api.auth.kyc.documents.store",
+      "action": "App\\Http\\Controllers\\Api\\CustomerKycController@uploadDocument",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "api/auth/kyc/profile",
+      "name": "api.auth.kyc.profile",
+      "action": "App\\Http\\Controllers\\Api\\CustomerKycController@saveIdentity",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/kyc/submit",
+      "name": "api.auth.kyc.submit",
+      "action": "App\\Http\\Controllers\\Api\\CustomerKycController@submit",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/login",
+      "name": "api.auth.login",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@login",
+      "middleware": [
+        "api",
+        "throttle:10,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/logout",
+      "name": "api.auth.logout",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@logout",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/auth/me",
+      "name": "api.auth.me",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@me",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/password/change",
+      "name": "api.auth.password.change",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@changePassword",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/password/forgot",
+      "name": "api.auth.password.forgot",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@forgotPassword",
+      "middleware": [
+        "api",
+        "throttle:3,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/password/reset",
+      "name": "api.auth.password.reset",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@resetPassword",
+      "middleware": [
+        "api",
+        "throttle:5,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "api/auth/profile",
+      "name": "api.auth.profile.complete",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@completeProfile",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/register",
+      "name": "api.auth.register",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@register",
+      "middleware": [
+        "api",
+        "throttle:5,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/two-factor/challenge",
+      "name": "api.auth.two-factor.challenge",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@completeTwoFactorChallenge",
+      "middleware": [
+        "api",
+        "throttle:10,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/two-factor/confirm",
+      "name": "api.auth.two-factor.confirm",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@confirmTwoFactor",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/two-factor/disable",
+      "name": "api.auth.two-factor.disable",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@disableTwoFactor",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1",
+        "throttle:5,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/two-factor/recovery-codes",
+      "name": "api.auth.two-factor.recovery-codes",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@regenerateRecoveryCodes",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1",
+        "throttle:5,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/auth/two-factor/setup",
+      "name": "api.auth.two-factor.setup",
+      "action": "App\\Http\\Controllers\\Api\\UserAuthController@setupTwoFactor",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/bitcoin/deposits",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserBitcoinDepositController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/bitcoin/deposits/{deposit}",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserBitcoinDepositController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/bitcoin/payouts",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/bitcoin/payouts",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/bitcoin/payouts/{payout}",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/bitcoin/payouts/{payout}/authorize",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@authorize",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/bitcoin/payouts/{payout}/cancel",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@cancel",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer",
+      "name": "api.developer.show",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAccountController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/activate",
+      "name": "api.developer.activate",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAccountController@activate",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/api-keys",
+      "name": "api.developer.api-keys.index",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAccountController@keys",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/api-keys",
+      "name": "api.developer.api-keys.store",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAccountController@createKey",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "DELETE",
+      "uri": "api/developer/api-keys/{apiKey}",
+      "name": "api.developer.api-keys.destroy",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAccountController@deleteTestKey",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/api-keys/{apiKey}/revoke",
+      "name": "api.developer.api-keys.revoke",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAccountController@revokeKey",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/api-keys/{apiKey}/rotate",
+      "name": "api.developer.api-keys.rotate",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAccountController@rotateKey",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/apps",
+      "name": "api.developer.apps.index",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/apps",
+      "name": "api.developer.apps.store",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/apps/{app}",
+      "name": "api.developer.apps.show",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/developer/apps/{app}",
+      "name": "api.developer.apps.update",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@update",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/apps/{app}/keys",
+      "name": "api.developer.apps.keys.index",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@keys",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/apps/{app}/keys",
+      "name": "api.developer.apps.keys.store",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@createKey",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/developer/apps/{app}/keys/{key}",
+      "name": "api.developer.apps.keys.update",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@updateKey",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/apps/{app}/keys/{key}/revoke",
+      "name": "api.developer.apps.keys.revoke",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@revokeKey",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/apps/{app}/keys/{key}/rotate",
+      "name": "api.developer.apps.keys.rotate",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@rotateKey",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/developer/apps/{app}/status",
+      "name": "api.developer.apps.status",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@status",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/apps/{app}/usage",
+      "name": "api.developer.apps.usage",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@usage",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/apps/{app}/webhooks",
+      "name": "api.developer.apps.webhooks.index",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/apps/{app}/webhooks",
+      "name": "api.developer.apps.webhooks.store",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "DELETE",
+      "uri": "api/developer/apps/{app}/webhooks/{webhook}",
+      "name": "api.developer.apps.webhooks.destroy",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "PATCH",
+      "uri": "api/developer/apps/{app}/webhooks/{webhook}",
+      "name": "api.developer.apps.webhooks.update",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/apps/{app}/webhooks/{webhook}/deliveries",
+      "name": "api.developer.apps.webhooks.deliveries",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/apps/{app}/webhooks/{webhook}/deliveries/{delivery}/retry",
+      "name": "api.developer.apps.webhooks.deliveries.retry",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/apps/{app}/webhooks/{webhook}/rotate-secret",
+      "name": "api.developer.apps.webhooks.rotate-secret",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/apps/{app}/webhooks/{webhook}/toggle",
+      "name": "api.developer.apps.webhooks.toggle",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/compliance",
+      "name": "api.developer.compliance.show",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperComplianceController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/compliance/additional-information",
+      "name": "api.developer.compliance.additional-information",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperComplianceController@submitAdditionalInformation",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/compliance/applications",
+      "name": "api.developer.compliance.applications.store",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperComplianceController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/compliance/documents",
+      "name": "api.developer.compliance.documents.store",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperComplianceController@uploadDocument",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/compliance/documents/{document}/download",
+      "name": "api.developer.compliance.documents.download",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperComplianceController@downloadDocument",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/scopes",
+      "name": "api.developer.scopes.index",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperAppController@scopes",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/webhooks",
+      "name": "api.developer.webhooks.index",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperWebhookController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/webhooks",
+      "name": "api.developer.webhooks.store",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperWebhookController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "DELETE",
+      "uri": "api/developer/webhooks/{webhook}",
+      "name": "api.developer.webhooks.destroy",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperWebhookController@destroy",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/developer/webhooks/{webhook}/deliveries",
+      "name": "api.developer.webhooks.deliveries",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperWebhookController@deliveries",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/webhooks/{webhook}/rotate-secret",
+      "name": "api.developer.webhooks.rotate-secret",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperWebhookController@rotateSecret",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/developer/webhooks/{webhook}/toggle",
+      "name": "api.developer.webhooks.toggle",
+      "action": "App\\Http\\Controllers\\Api\\DeveloperWebhookController@toggle",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/lightning/invoices",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserLightningController@createInvoice",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/lightning/invoices/{payment}/cancel",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserLightningController@cancelInvoice",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/lightning/payments",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserLightningController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/lightning/payments",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserLightningController@preparePayment",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/lightning/payments/{payment}",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserLightningController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/lightning/payments/{payment}/authorize",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserLightningController@authorizePayment",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/lightning/payments/{payment}/cancel",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserLightningController@cancelPayment",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/lightning/payments/{payment}/refresh",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserLightningController@refresh",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/mobile-money/payouts",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserMobileMoneyController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/mobile-money/payouts/{payout}",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserMobileMoneyController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/mobile-money/payouts/{payout}/authorize",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserMobileMoneyController@authorize",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/mobile-money/quotes",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserMobileMoneyController@quote",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/mobile-money/quotes/preview",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserMobileMoneyController@preview",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/mobile-money/rates",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserMobileMoneyController@rates",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/payouts",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserPayoutTransactionController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/payouts/quotes",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserPayoutTransactionController@quote",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/payouts/{payout}",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserPayoutTransactionController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/payouts/{payout}/authorize",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserPayoutTransactionController@authorize",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/settings/transaction-limits",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\CustomerTransactionLimitsController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/transactions",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserWalletController@transactions",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/deposits",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperDepositsController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:deposits:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/deposits/{deposit}",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperDepositsController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:deposits:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/lightning/balance",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@balance",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/lightning/invoices",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@createInvoice",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:receive"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/lightning/invoices/{payment}/cancel",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@cancelInvoice",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:receive"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/lightning/payments",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/lightning/payments",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@preparePayment",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:pay"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/lightning/payments/{payment}",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/lightning/payments/{payment}/authorize",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@authorizePayment",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:pay"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/lightning/payments/{payment}/cancel",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@cancelPayment",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:pay"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/lightning/requests/{reference}",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@requestStatus",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/lightning/status",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLightningController@status",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/me",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperController@me",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/mobile-money/payouts",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperMobileMoneyController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/mobile-money/payouts/{payout}",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperMobileMoneyController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/mobile-money/payouts/{payout}/authorize",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperMobileMoneyController@authorize",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:authorize"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/mobile-money/quotes",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperMobileMoneyController@quote",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:quote"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/mobile-money/requests/{reference}",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperMobileMoneyController@requestStatus",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/payment-requests",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPaymentRequestsController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payment_requests:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/payment-requests",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPaymentRequestsController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payment_requests:write"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/payment-requests/{paymentRequest}",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPaymentRequestsController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payment_requests:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/payouts",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPayoutsController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/payouts",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPayoutsController@store",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:write"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/payouts/{payout}",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPayoutsController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/payouts/{payout}/authorize",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPayoutsController@authorize",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:write"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/requests",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperMonitoringController@requests",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:requests:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/transactions",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\TransactionsController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:transactions:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/usage",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperMonitoringController@usage",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:usage:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/wallet",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\WalletController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:wallet:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/wallet/address",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\WalletController@receiveAddress",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:wallet:receive"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/wallet/balance",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\WalletController@balance",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:wallet:read"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/wallet",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserWalletController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/wallet/address",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserWalletController@address",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/wallet/balance",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserWalletController@balance",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/webhooks/{providerIdentifier}/btc-mobile-money",
+      "name": "webhooks.fiat-payouts.btc-mobile-money",
+      "action": "App\\Http\\Controllers\\Webhooks\\FiatPayoutWebhookController",
+      "middleware": [
+        "api"
+      ]
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "storage/{path}",
+      "name": "storage.local",
+      "action": "Closure",
+      "middleware": []
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "storage/{path}",
+      "name": "storage.local.upload",
+      "action": "Closure",
+      "middleware": []
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "up",
+      "name": null,
+      "action": "Closure",
+      "middleware": []
+    }
+  ]
+}
