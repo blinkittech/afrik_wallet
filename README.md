@@ -1,96 +1,193 @@
 # AFRIK
 
-**Open-source custodial Bitcoin wallet and payment infrastructure for Africa.**
+**An API-first custodial Bitcoin wallet infrastructure.**
 
-AFRIK is an API-first financial infrastructure project for holding, receiving, sending, and spending Bitcoin through Bitcoin Layer 1 and the Lightning Network, with a ledger-backed wallet model and a provider-adapter layer for supported local-fiat payment corridors. The initial local-fiat implementation targets Cameroon and XAF through the configured CamPay integration.
+AFRIK is a custodial Bitcoin wallet infrastructure designed to provide secure Bitcoin custody, wallet management, deposits, withdrawals, and payment operations through Bitcoin Layer 1 and the Lightning Network.
 
-AFRIK is designed to be consumed by customer applications, merchant integrations, and developer platforms through authenticated APIs. This repository contains the Laravel backend and financial infrastructure. The customer, developer, and administrator frontends are separate clients and should consume these APIs rather than implement wallet accounting or payout logic in the browser.
+AFRIK provides the financial foundation for products and applications that need Bitcoin wallet capabilities. Its core is responsible for wallet operations, custody, transaction processing, and ledger integrity. Additional capabilities can be connected through a separate middleware layer without coupling external payment providers or product-specific workflows to the wallet core.
+
+The platform exposes these capabilities through the **AFRIK API**, allowing customer applications, merchant platforms, developer integrations, and administrative interfaces to consume the infrastructure.
+
+This repository contains the backend infrastructure and API. Customer, developer, and administrator interfaces are separate applications and should consume the AFRIK API rather than implement financial or wallet logic independently.
 
 > [!IMPORTANT]
-> AFRIK is a **custodial** wallet system. Customer balances are ledger balances maintained by the platform. They are not a direct representation of individual Bitcoin UTXOs or the platform's total node balance. Operating a custodial service requires appropriate legal/compliance review, key management, access control, infrastructure security, monitoring, backups, tested recovery, reconciliation, and incident response.
+> AFRIK is a **custodial wallet system**. Customer balances are maintained through the platform's internal ledger. They are not a direct representation of individual Bitcoin UTXOs or the platform's total node balance. Operating a custodial service requires appropriate legal and compliance review, secure key management, access control, infrastructure security, monitoring, backups, tested recovery, reconciliation, and incident response.
 
 > [!CAUTION]
-> Start with an isolated development environment and the configured test network. Keep financial execution disabled until the deployment, custody, compliance, security, ledger, reconciliation, and provider controls have been independently reviewed and approved. Never run test suites or migrations against a production database containing customer funds.
+> Start with an isolated development environment and the configured test network. Keep financial execution disabled until deployment, custody, compliance, security, ledger, and reconciliation controls have been independently reviewed and approved. Never run test suites or migrations against a production database containing customer funds.
 
-## Product capabilities
+---
 
-### Bitcoin Layer 1
+## 1. Core capabilities
+
+### Bitcoin wallet core
+
+The AFRIK core is responsible for custodial Bitcoin wallet operations.
 
 - Bitcoin Core JSON-RPC integration.
-- Wallet and receiving-address operations.
-- Deposit scanning, confirmation tracking, and ledger crediting.
-- Withdrawal preparation, authorization, execution, and reconciliation.
+- Wallet and receiving-address management.
+- Deposit detection, scanning, and confirmation tracking.
+- Ledger-backed deposit crediting.
+- Withdrawal preparation and authorization.
+- Transaction execution and reconciliation.
+- Wallet-level balance and transaction management.
 
 ### Lightning Network
 
-- LND REST integration.
+AFRIK supports Lightning Network operations through its LND integration.
+
 - Incoming invoice creation and tracking.
-- Outgoing payment preparation, authorization, and settlement tracking.
+- Outgoing payment preparation and authorization.
+- Payment execution and settlement tracking.
 - Payment-state refresh and reconciliation.
+- Integration with the internal ledger.
 
-### Local-fiat payout infrastructure
+### Financial ledger and controls
 
-- Canonical, provider-neutral payout transaction model and routing layer.
-- Country, currency, payment-rail, provider-capability, and activation-aware routing.
-- Implemented Cameroon BTC-to-XAF local-fiat payout corridor, using Mobile Money as the payment rail through the configured CamPay adapter.
-- Quote, compliance, funding, authorization, provider execution, webhook, settlement, and reconciliation workflows.
-- The existence of adapter contracts does not mean additional countries or providers are already supported or live.
+The internal ledger is the authoritative accounting system for customer funds.
 
-### Financial controls
-
-- Double-entry ledger and posted-ledger balance calculation.
+- Double-entry ledger.
+- Posted-ledger balance calculation.
 - Available, reserved, and pending balance semantics.
-- Atomic reservations and release/consumption lifecycle.
+- Atomic reservations and reservation lifecycle management.
 - Idempotency and duplicate-operation protection.
-- KYC, account eligibility, country policies, transaction limits, and risk assessment.
-- Auditable administrative decisions and provider reconciliation.
+- Transaction authorization and eligibility checks.
+- Auditable financial operations.
+- Reconciliation and recovery workflows.
 
-## Core financial principles
+---
 
-1. **The ledger is authoritative.** Provider responses and node balances do not independently determine a customer's available balance.
-2. **Reserve before execution.** Outgoing operations must pass authorization and policy checks and reserve the required amount before execution.
-3. **Idempotency is mandatory for retryable financial operations.** Reuse the original idempotency key for the same logical request.
-4. **Uncertain outcomes stay uncertain.** Do not blindly retry, refund, release a reservation, or submit a second payment when the provider or node outcome is unknown. Reconcile first.
-5. **Settlement is not the same as HTTP success.** A successful API response may mean only that a request was accepted or authorized. Read the transaction state and reconciliation result.
-6. **Customer, developer, and administrator access remain distinct.** Developer keys are scoped and network-bound. Administrator operations require explicit permissions.
+## 2. AFRIK architecture
 
-## Architecture overview
+AFRIK is organized into three distinct layers. Each layer has a defined responsibility and communicates through controlled interfaces.
+
+### Layer 1. Custodial wallet core
+
+The core provides the fundamental Bitcoin wallet infrastructure.
+
+Its responsibilities include:
+
+- Custody and wallet management.
+- Bitcoin Layer 1 operations.
+- Lightning Network operations.
+- Deposit and withdrawal processing.
+- Ledger accounting.
+- Balance calculation.
+- Transaction authorization.
+- Financial integrity and reconciliation.
+
+The core does not own country-specific payment providers, local payment methods, or product-specific payout integrations.
+
+Its responsibility is to maintain the integrity of custodial Bitcoin operations.
+
+### Layer 2. Middleware
+
+The middleware provides an extension and integration boundary between the custodial wallet core and external financial services.
+
+It allows applications built on AFRIK to extend wallet functionality without introducing external provider dependencies into the core.
+
+The middleware is responsible for:
+
+- Defining integration contracts.
+- Coordinating external financial operations.
+- Managing local-payout workflows where enabled.
+- Applying integration-specific policies and eligibility checks.
+- Handling provider routing and capability selection.
+- Managing external execution requests and responses.
+- Processing callbacks and webhooks.
+- Tracking settlement and reconciliation.
+- Coordinating ledger reservations and final financial outcomes through approved core services.
+
+Local payouts are treated as a generic middleware capability. The middleware should not be structurally tied to a particular country, currency, payment rail, or provider.
+
+Individual products consuming AFRIK may configure and expose their own local payment methods and provider integrations. Those choices must not redefine or complicate the custodial wallet core.
+
+The AFRIK core ledger remains authoritative for customer balances. External provider responses must never independently determine available Bitcoin balances.
+
+### Layer 3. AFRIK API
+
+The AFRIK API exposes the core and approved middleware capabilities to external applications.
+
+It provides authenticated interfaces for:
+
+- Customer wallet operations.
+- Bitcoin deposits and withdrawals.
+- Lightning operations.
+- Wallet and transaction information.
+- Account and security settings.
+- Developer application management.
+- API key and permission management.
+- Administrative operations.
+- Middleware-backed operations where enabled.
+
+Applications consume the AFRIK API through its documented authentication, authorization, validation, and transaction workflows.
+
+The API is the access layer. It does not transfer responsibility for financial accounting or transaction execution to the frontend.
+
+### Architecture flow
 
 ```text
-Customer apps       Developer integrations       Admin console
-      |                       |                        |
-      +-----------------------+------------------------+
-                              |
-                         Laravel API
-                              |
-             Authentication / scopes / permissions
-                              |
-                Policies / routing / adapters
-                              |
-              Core financial contracts and services
-                              |
-         Ledger / reservations / idempotency / settlement
-                              |
-                         PostgreSQL
-                              |
-          Bitcoin Core       LND       CamPay adapter
+              Applications and Products
+                         |
+          +--------------+--------------+
+          |              |              |
+      Customer App   Developer App   Admin Portal
+          |              |              |
+          +--------------+--------------+
+                         |
+                     AFRIK API
+                         |
+             Authentication and Access
+                         |
+             +-----------+-----------+
+             |                       |
+       Custodial Wallet         Middleware
+            Core              Integration Layer
+             |                       |
+      +------+-------+       +-------+--------+
+      |              |       |                |
+  Bitcoin L1     Lightning  Local Payouts   External
+      |              |      Workflows     Integrations
+      |              |       |                |
+      +--------------+-------+----------------+
+                         |
+                  Core Ledger
+                         |
+                    PostgreSQL
 ```
 
-The application separates financial invariants from external integrations. The existing Bitcoin Core RPC integration is retained as configured. This documentation-only refresh does not change node settings, wallet configuration, RPC credentials, or node connectivity. See [Architecture](docs/ARCHITECTURE.md) and [Core/Middleware boundaries](docs/CORE_MIDDLEWARE_BOUNDARIES.md).
+**Important architectural boundary:** Middleware integrations must use approved core contracts and services when an operation affects customer funds. They must not bypass ledger controls, directly manipulate customer balances, or independently determine settlement of custodial Bitcoin transactions.
 
-## Technology stack
+See [Architecture](docs/ARCHITECTURE.md) and [Core/Middleware boundaries](docs/CORE_MIDDLEWARE_BOUNDARIES.md).
+
+---
+
+## 3. Core financial principles
+
+1. **The ledger is authoritative.** Provider responses and node balances do not independently determine a customer's available balance.
+2. **Reserve before execution.** Outgoing financial operations must pass authorization and policy checks and reserve the required amount before execution.
+3. **Idempotency is mandatory.** Retryable financial operations must use the original idempotency key for the same logical request.
+4. **Uncertain outcomes remain uncertain.** Do not blindly retry, refund, release a reservation, or submit a second payment when an external outcome is unknown. Reconcile first.
+5. **Settlement is not HTTP success.** A successful API response may mean only that a request was accepted or authorized. The actual transaction state and reconciliation result must be checked.
+6. **Core and middleware remain separated.** External integrations must not introduce provider-specific assumptions into custodial wallet accounting.
+7. **Access is controlled.** Customer, developer, and administrator access remain distinct, with scoped developer keys and explicit administrator permissions.
+
+---
+
+## 4. Technology stack
 
 - PHP `^8.3`
 - Laravel `^13.17`
 - PostgreSQL
 - Bitcoin Core JSON-RPC
 - LND REST API
-- CamPay provider adapter for the implemented Cameroon corridor
 - Laravel queues, scheduler, cache, and filesystem abstractions
 
 The `composer.json`, `composer.lock`, configuration files, and migrations in this repository are authoritative for exact dependency and runtime requirements.
 
-## Getting started
+---
+
+## 5. Getting started
 
 ### Requirements
 
@@ -98,9 +195,9 @@ The `composer.json`, `composer.lock`, configuration files, and migrations in thi
 - Composer 2.
 - PostgreSQL.
 - A web server or PHP's local development server.
-- Node.js is not required by this backend repository unless you add frontend build tooling.
+- Node.js is not required by this backend repository unless frontend build tooling is added.
 
-### Install
+### Installation
 
 ```bash
 git clone YOUR_REPOSITORY_URL afrik
@@ -110,7 +207,9 @@ cp .env.example .env
 php artisan key:generate
 ```
 
-Create a dedicated PostgreSQL database and application role. Configure the database connection and application URL in `.env`. Keep Bitcoin, Lightning, and payout execution switches disabled in a new environment until its configuration and controls are reviewed.
+Create a dedicated PostgreSQL database and application role. Configure the database connection and application URL in `.env`.
+
+Keep financial execution disabled in a new environment until its configuration and operational controls have been reviewed.
 
 ```bash
 php artisan config:clear
@@ -120,96 +219,193 @@ php artisan route:list --path=api
 php artisan schedule:list
 ```
 
-Start the API locally:
+Start AFRIK locally:
 
 ```bash
 php artisan serve --host=127.0.0.1 --port=8000
 ```
 
-Laravel's health endpoint is available at `GET /up`. It confirms that the application responds. It does not certify database, node, provider, queue, scheduler, or settlement health.
+The health endpoint is available at `GET /up`. It confirms that the application responds. It does not certify database, node, queue, scheduler, or financial processing health.
 
 See [Local development](docs/LOCAL_DEVELOPMENT.md), [PostgreSQL](docs/POSTGRESQL.md), and [Deployment](docs/DEPLOYMENT.md).
 
-## API documentation
+---
 
-The backend exposes three principal API surfaces:
+## 6. Consuming the AFRIK API
 
-| API surface | Prefix | Authentication | Intended consumer |
+AFRIK is designed to be consumed by independent applications. The backend provides the financial infrastructure, while applications provide the user experience and product-specific functionality.
+
+### API surfaces
+
+| API surface | Prefix | Authentication | Consumer |
 |---|---|---|---|
-| Customer API | `/api` | Customer bearer token | Customer-facing apps |
+| Customer API | `/api` | Customer bearer token | Customer applications |
 | Developer API v1 | `/api/v1` | Scoped Developer API key as bearer token | Merchant and third-party integrations |
-| Administrator API | `/api/admin` | Customer bearer token plus admin entitlement and permission | Internal operations/admin frontend |
+| Administrator API | `/api/admin` | Customer bearer token plus administrator entitlement and permission | Administration applications |
 
-The customer identity and developer portal management endpoints are documented separately from the versioned integration API. Provider callbacks are under `/api/webhooks`.
+Customer identity and developer portal management endpoints are documented separately from the versioned integration API. Webhook endpoints are registered under `/api/webhooks`.
 
-**Start with the [complete API reference](docs/API_REFERENCE.md).** It lists all API routes registered in this source snapshot, their access requirements, and controller handlers. Then use the detailed guides:
+### Recommended consumption flow
+
+**1. Customer applications**
+
+Customer applications authenticate users and consume the customer API for wallet information, account settings, deposits, withdrawals, transaction history, and other enabled wallet capabilities.
+
+**2. Developer integrations**
+
+External developers create applications, manage API keys, configure permissions, and consume the versioned Developer API from trusted backend environments.
+
+**3. Administrator applications**
+
+Administrative interfaces consume protected endpoints for platform configuration, account administration, monitoring, risk controls, and operational management.
+
+**4. Product-specific middleware integrations**
+
+Products built on AFRIK may consume middleware-backed capabilities when those capabilities are enabled and exposed through the API. The consuming product is responsible for presenting its supported services and payment options to its users.
+
+### API documentation
+
+Start with the [complete AFRIK API reference](docs/API_REFERENCE.md). It lists the registered API routes, access requirements, and controller handlers.
+
+Additional guides:
 
 - [Customer API](docs/USER_API.md)
-- [Developer API v1](docs/DEVELOPER_API.md)
+- [Developer API](docs/DEVELOPER_API.md)
 - [Administrator API](docs/ADMIN_API.md)
 - [API security matrix](docs/API_ROUTE_SECURITY_MATRIX.md)
 - [API testing](docs/API_TESTING.md)
-- [Lightning integration](docs/LIGHTNING-INTEGRATION.md)
 - [Provider integration](docs/PROVIDER_INTEGRATION.md)
+- [Lightning integration](docs/LIGHTNING-INTEGRATION.md)
 
-All API paths and middleware must be checked against the current route table and controller validation. Documentation does not replace the actual API contract.
+API paths, authentication requirements, validation rules, and response structures must always be checked against the current implementation. Documentation does not replace the actual API contract.
 
-## Developer API keys
+---
 
-Developer access belongs to an existing AFRIK user account. An eligible account must satisfy the application readiness requirements, activate Developer Mode, and create a key with only the scopes it needs. Keys are presented using `Authorization: Bearer <prefix.secret>`.
+## 7. Developer API keys
 
-Mainnet/live access is separately gated by the developer compliance workflow and explicit administrator approval. Keep keys on a trusted server. Never embed a secret Developer API key in browser JavaScript, mobile bundles, or a public repository.
+Developer access belongs to an existing AFRIK user account.
+
+An eligible account must satisfy the application readiness requirements, activate Developer Mode, and create an API key with only the required scopes.
+
+Keys are presented using:
+
+```http
+Authorization: Bearer <prefix.secret>
+```
+
+Live access is separately gated by the developer compliance workflow and explicit administrator approval.
+
+Keep secret developer keys on trusted servers. Never embed a secret Developer API key in browser JavaScript, mobile application bundles, or a public repository.
 
 See [Developer API](docs/DEVELOPER_API.md).
 
-## Background processing
+---
 
-Bitcoin deposit scanning, withdrawal processing, Lightning reconciliation, fiat payout processing, webhook delivery, and related recovery tasks depend on the configured scheduler and queue workers. Register the Laravel scheduler using the deployment's cron/systemd mechanism and supervise queue workers with an appropriate process manager. A registered scheduled task is not proof that it is running.
+## 8. Background processing
+
+The following operations depend on configured scheduler and queue workers:
+
+- Bitcoin deposit scanning.
+- Withdrawal processing.
+- Lightning reconciliation.
+- Middleware-backed financial workflows.
+- Webhook processing.
+- Settlement and reconciliation.
+- Recovery and operational maintenance tasks.
+
+Register the Laravel scheduler using the deployment's cron or systemd mechanism. Supervise queue workers with an appropriate process manager.
+
+A registered scheduled task is not proof that it is running.
 
 See [Deployment](docs/DEPLOYMENT.md), [Operational health](docs/OPERATIONS_HEALTH.md), and [Operations checklist](docs/OPERATIONS_CHECKLIST.md).
 
-## Testing
+---
 
-Use a dedicated test database. The test configuration must not point at a production database or a database containing customer funds.
+## 9. Testing
+
+Use a dedicated test database. The test configuration must never point at a production database or a database containing customer funds.
 
 ```bash
 php artisan test
 ```
 
-The latest user-reported full suite for the source preceding this documentation refresh completed with **482 tests and 3,275 assertions passing**. This is a reported regression baseline, not a claim that tests were rerun while preparing these documentation changes.
+The latest user-reported full regression suite for the source preceding this documentation refresh completed with **482 tests and 3,275 assertions passing**. This is a reported regression baseline, not a claim that tests were rerun while preparing these documentation changes.
 
 See [API testing](docs/API_TESTING.md) for safe test and API smoke-test guidance.
 
-## Repository structure
+---
+
+## 10. Repository structure
 
 ```text
 app/
-  Console/Commands/       Scheduled scanning, execution, reconciliation and recovery
-  Core/                   Financial contracts and core invariants
-  Http/Controllers/        Customer, developer and administrator APIs
-  Http/Middleware/         Authentication, scopes, permissions and request logging
-  Jobs/                    Queue-driven work
-  Middleware/              Provider routing, adapters, policies and webhook handling
-  Models/                  Users, wallets, transactions, ledger and developer entities
-  Services/                Bitcoin, Lightning, ledger, fiat and security services
-bootstrap/                 Laravel application bootstrap
+  Core/                   Custodial wallet contracts and financial invariants
+  Http/
+    Controllers/          Customer, developer and administrator API controllers
+    Middleware/           Authentication, scopes, permissions and request logging
+  Jobs/                   Queue-driven processing
+  Middleware/             External integration and local-payout workflows
+  Models/                 Users, wallets, transactions, ledger and developer entities
+  Services/               Bitcoin, Lightning, ledger and security services
+  Console/Commands/       Scanning, execution, reconciliation and recovery
+
+bootstrap/                 Application bootstrap
 config/                    Application and integration configuration
 database/migrations/       PostgreSQL schema evolution
-docs/                      Maintained project and API documentation
-public/                    Laravel HTTP front controller and web-server rules
+docs/                      Project and AFRIK API documentation
+public/                    HTTP front controller and web-server rules
 routes/                    API and console routes
 storage/                   Runtime storage, logs and private files
 tests/                     Automated tests
 ```
 
-## Security and responsible operation
+The core and middleware directories have separate responsibilities. Changes to external integrations must preserve the core's financial invariants and use approved integration contracts.
 
-Read [SECURITY.md](SECURITY.md) before reporting a vulnerability. Do not commit `.env`, credentials, RPC passwords, LND macaroons, private keys, customer documents, database dumps, or unredacted production logs. Do not use the production environment for test suites or destructive migration experiments.
+---
 
-## License
+## 11. Security and responsible operation
 
-This project includes a root [`LICENSE`](LICENSE) file. Read that file for the exact license terms. Third-party dependencies, Bitcoin Core, LND, and payment-provider services remain subject to their own licenses and terms.
+Read [SECURITY.md](SECURITY.md) before reporting a vulnerability.
 
-## Contributing
+Never commit:
 
-Contributions affecting ledger posting, reservations, idempotency, payout authorization, webhook processing, or reconciliation must include tests for successful processing, validation failures, duplicates, concurrency, and uncertain outcomes. Update the API and operational documentation whenever routes, payloads, response shapes, scopes, permissions, financial state transitions, or provider contracts change.
+- `.env` files or application credentials.
+- Bitcoin RPC passwords.
+- LND macaroons.
+- Private keys or wallet secrets.
+- Customer documents or personally identifiable information.
+- Database dumps.
+- Unredacted production logs.
+
+Do not use the production environment for test suites or destructive migration experiments.
+
+Custodial operations require secure key management, controlled access, monitoring, tested backups, recovery procedures, reconciliation, and incident response.
+
+---
+
+## 12. License
+
+This project includes a root [`LICENSE`](LICENSE) file. Read that file for the exact license terms. Third-party dependencies, Bitcoin Core, and LND remain subject to their respective licenses and terms.
+
+---
+
+## 13. Contributing
+
+Contributions affecting wallet custody, ledger posting, reservations, idempotency, transaction authorization, middleware execution, webhook processing, or reconciliation must include tests for:
+
+- Successful processing.
+- Validation and authorization failures.
+- Duplicate requests.
+- Concurrent operations.
+- Failed external operations.
+- Uncertain outcomes.
+- Recovery and reconciliation.
+
+Keep the architecture boundaries intact:
+
+- The **core** owns custodial wallet operations and financial integrity.
+- The **middleware** owns external integration workflows and their coordination with the core.
+- The **AFRIK API** exposes approved capabilities to applications and integrations.
+- **Products consuming AFRIK** own their user experience and product-specific presentation of external services.
+
+Update the API and operational documentation whenever routes, payloads, response shapes, scopes, permissions, financial state transitions, or integration contracts change.
