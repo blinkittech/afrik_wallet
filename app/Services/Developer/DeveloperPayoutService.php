@@ -316,6 +316,11 @@ class DeveloperPayoutService
 
             app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
                 ->reserve($user, 'btc_layer1_send', $payout->reference, $totalDebitSats, 'SAT');
+            $risk = app(\App\Middleware\Compliance\Risk\PayoutRiskAssessmentService::class)
+                ->assessBitcoinOutgoing($user, $payout, 'btc_layer1_send');
+            if (($risk['status'] ?? null) === 'pending_review') {
+                $payout->forceFill(['status' => BitcoinPayout::STATUS_COMPLIANCE_REVIEW])->save();
+            }
 
             $this->activityLogger->log(
                 'bitcoin.payout_created',

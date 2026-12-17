@@ -67,6 +67,38 @@ class LightningPaymentPreparationTest extends TestCase
         $this->assertSame(TransactionLimitReservation::RESERVED, $reservation->status);
     }
 
+    public function test_high_value_lightning_preparation_is_held_for_manual_review_before_authorization(): void
+    {
+        $user = User::factory()->create();
+        $this->policy();
+        config(['customer_kyc.risk.manual_review_thresholds.CM.SAT' => 5000]);
+        $invoice = 'lntb1example-high-value-risk-review-invoice';
+        $lnd = $this->readyLnd($invoice, [
+            'payment_hash' => str_repeat('d', 64),
+            'num_msat' => '10000000',
+            'timestamp' => (string) now()->subMinute()->timestamp,
+            'expiry' => '3600',
+        ], [
+            'routing_fee_msat' => '2500',
+            'time_lock_delay' => '40',
+            'failure_reason' => 'FAILURE_REASON_NONE',
+        ]);
+
+        $payment = $this->service($lnd)->prepareOutgoing($user, $invoice, ['developer_api' => ['operation' => 'send_payment']], (string) Str::uuid());
+
+        $this->assertSame(LightningPayment::STATUS_COMPLIANCE_REVIEW, $payment->status);
+        $this->assertDatabaseHas('payout_risk_assessments', [
+            'lightning_payment_id' => $payment->id,
+            'status' => \App\Models\PayoutRiskAssessment::STATUS_PENDING,
+            'currency_code' => 'SAT',
+        ]);
+        $this->assertDatabaseHas('transaction_limit_reservations', [
+            'transaction_type' => 'lightning_send',
+            'transaction_reference' => $payment->reference,
+            'status' => TransactionLimitReservation::RESERVED,
+        ]);
+    }
+
     public function test_preparation_fails_closed_when_route_fee_estimate_exceeds_configured_maximum(): void
     {
         $user = User::factory()->create();

@@ -4,6 +4,9 @@ namespace Tests\Feature\Admin;
 
 use App\Middleware\Payments\Payouts\PayoutExecutionOrchestrator;
 use App\Models\BtcMobileMoneyPayout;
+use App\Models\BitcoinPayout;
+use App\Models\LightningPayment;
+use App\Models\TransactionLimitReservation;
 use App\Models\PayoutTransaction;
 use App\Models\PayoutRiskAssessment;
 use App\Models\PayoutLimitReservation;
@@ -330,6 +333,88 @@ class AdminPayoutTransactionOperationsApiTest extends TestCase
         $this->assertSame(PayoutTransaction::STATUS_PENDING_2FA, $canonical->fresh()->status);
         $this->assertNull($canonical->fresh()->ledger_posted_at);
         $this->assertNull($canonical->fresh()->provider_submission_claimed_at);
+    }
+
+    public function test_admin_clear_of_bitcoin_layer_one_risk_review_restores_authorization_and_keeps_limit_reserved(): void
+    {
+        $admin = $this->admin();
+        $customer = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $customer->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        $payout = BitcoinPayout::query()->create([
+            'user_id' => $customer->getKey(), 'wallet_id' => $wallet->id,
+            'reference' => 'BTC-REVIEW-' . Str::upper(Str::random(8)),
+            'idempotency_key' => (string) Str::uuid(), 'network' => 'main',
+            'recipient_address' => 'bc1qexampleaddress000000000000000000000000',
+            'amount_sats' => 100000, 'fee_sats' => 1000, 'total_debit_sats' => 101000,
+            'status' => BitcoinPayout::STATUS_COMPLIANCE_REVIEW,
+            'challenge_expires_at' => now()->addMinutes(5),
+        ]);
+        $reservation = TransactionLimitReservation::query()->create([
+            'user_id' => $customer->getKey(), 'transaction_type' => 'btc_layer1_send',
+            'transaction_reference' => $payout->reference, 'country_code' => 'CM',
+            'kyc_status' => 'unverified', 'denomination' => 'SAT', 'amount' => 101000,
+            'status' => TransactionLimitReservation::RESERVED, 'reserved_at' => now(),
+        ]);
+        $assessment = PayoutRiskAssessment::query()->create([
+            'bitcoin_payout_id' => $payout->id, 'user_id' => $customer->getKey(),
+            'country_code' => 'CM', 'currency_code' => 'SAT', 'amount_minor' => 101000,
+            'risk_score' => 50, 'decision' => 'manual_review', 'status' => PayoutRiskAssessment::STATUS_PENDING,
+            'reasons' => [['code' => 'high_value_bitcoin_send']],
+        ]);
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson('/api/admin/compliance/risk-assessments/' . $assessment->id . '/decision', [
+                'decision' => 'clear',
+                'reason' => 'Bitcoin withdrawal risk review completed and approved for customer authorization.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', PayoutRiskAssessment::STATUS_CLEARED);
+
+        $this->assertSame(BitcoinPayout::STATUS_PENDING_2FA, $payout->fresh()->status);
+        $this->assertSame(TransactionLimitReservation::RESERVED, $reservation->fresh()->status);
+    }
+
+    public function test_admin_block_of_lightning_risk_review_fails_payment_and_releases_limit(): void
+    {
+        $admin = $this->admin();
+        $customer = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $customer->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        $payment = LightningPayment::query()->create([
+            'user_id' => $customer->getKey(), 'wallet_id' => $wallet->id,
+            'reference' => 'LN-REVIEW-' . Str::upper(Str::random(8)), 'network' => 'main',
+            'direction' => LightningPayment::DIRECTION_OUTGOING,
+            'payment_hash' => hash('sha256', Str::uuid()->toString()), 'payment_request' => 'lnbc-test-risk-review',
+            'amount_sats' => 50000, 'amount_msat' => 50000000, 'fee_limit_sats' => 1000,
+            'status' => LightningPayment::STATUS_COMPLIANCE_REVIEW,
+            'challenge_expires_at' => now()->addMinutes(5), 'expires_at' => now()->addMinutes(10),
+        ]);
+        $reservation = TransactionLimitReservation::query()->create([
+            'user_id' => $customer->getKey(), 'transaction_type' => 'lightning_send',
+            'transaction_reference' => $payment->reference, 'country_code' => 'CM',
+            'kyc_status' => 'unverified', 'denomination' => 'SAT', 'amount' => 51000,
+            'status' => TransactionLimitReservation::RESERVED, 'reserved_at' => now(),
+        ]);
+        $assessment = PayoutRiskAssessment::query()->create([
+            'lightning_payment_id' => $payment->id, 'user_id' => $customer->getKey(),
+            'country_code' => 'CM', 'currency_code' => 'SAT', 'amount_minor' => 51000,
+            'risk_score' => 80, 'decision' => 'manual_review', 'status' => PayoutRiskAssessment::STATUS_PENDING,
+            'reasons' => [['code' => 'high_value_bitcoin_send']],
+        ]);
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson('/api/admin/compliance/risk-assessments/' . $assessment->id . '/decision', [
+                'decision' => 'block',
+                'reason' => 'Lightning payment risk review did not satisfy the approved compliance policy.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', PayoutRiskAssessment::STATUS_BLOCKED);
+
+        $this->assertSame(LightningPayment::STATUS_FAILED, $payment->fresh()->status);
+        $this->assertSame(TransactionLimitReservation::RELEASED, $reservation->fresh()->status);
     }
 
     private function payout(array $legacyOverrides = [], array $canonicalOverrides = []): array

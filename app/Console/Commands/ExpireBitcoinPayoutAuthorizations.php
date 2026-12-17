@@ -18,9 +18,10 @@ class ExpireBitcoinPayoutAuthorizations extends Command
     {
         $limit = max(1, min((int) $this->option('limit'), 500));
         $candidates = BitcoinPayout::query()
-            ->where('status', BitcoinPayout::STATUS_PENDING_2FA)
-            ->whereNotNull('challenge_expires_at')
-            ->where('challenge_expires_at', '<=', now())
+            ->whereIn('status', [BitcoinPayout::STATUS_PENDING_2FA, BitcoinPayout::STATUS_COMPLIANCE_REVIEW])
+            ->where(function ($query): void {
+                $query->whereNull('challenge_expires_at')->orWhere('challenge_expires_at', '<=', now());
+            })
             ->orderBy('id')->limit($limit)->get(['id', 'user_id']);
 
         $expired = 0;
@@ -30,12 +31,15 @@ class ExpireBitcoinPayoutAuthorizations extends Command
                 if (! $user) return null;
                 $payout = BitcoinPayout::query()->where('user_id', $user->getKey())
                     ->whereKey($candidate->getKey())->lockForUpdate()->first();
-                if (! $payout || $payout->status !== BitcoinPayout::STATUS_PENDING_2FA
+                if (! $payout || ! in_array($payout->status, [BitcoinPayout::STATUS_PENDING_2FA, BitcoinPayout::STATUS_COMPLIANCE_REVIEW], true)
                     || ! $payout->challenge_expires_at || $payout->challenge_expires_at->isFuture()) return null;
                 $payout->forceFill([
                     'status' => BitcoinPayout::STATUS_EXPIRED,
                     'failure_reason' => 'The authorization challenge expired before the payout was authorized.',
                 ])->save();
+                \App\Models\PayoutRiskAssessment::query()->where('bitcoin_payout_id', $payout->getKey())
+                    ->where('status', \App\Models\PayoutRiskAssessment::STATUS_PENDING)
+                    ->update(['status' => \App\Models\PayoutRiskAssessment::STATUS_EXPIRED, 'decision' => 'expired', 'review_reason' => 'Authorization expired before compliance review was completed.', 'updated_at' => now()]);
                 return $payout->reference;
             }, 3);
 

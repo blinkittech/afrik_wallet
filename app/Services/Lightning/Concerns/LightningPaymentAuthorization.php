@@ -174,7 +174,12 @@ public function prepareOutgoing(
         ]);
         app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
             ->reserve($lockedUser, 'lightning_send', $payment->reference, $amountSats + $feeLimit, 'SAT');
-        return $payment;
+        $risk = app(\App\Middleware\Compliance\Risk\PayoutRiskAssessmentService::class)
+            ->assessBitcoinOutgoing($lockedUser, $payment, 'lightning_send');
+        if (($risk['status'] ?? null) === 'pending_review') {
+            $payment->forceFill(['status' => LightningPayment::STATUS_COMPLIANCE_REVIEW])->save();
+        }
+        return $payment->fresh();
     }, 3);
 
     $this->activityLogger->log('lightning.wallet.payment_review_created', $user,

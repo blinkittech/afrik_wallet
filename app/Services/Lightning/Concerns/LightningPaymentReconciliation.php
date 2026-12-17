@@ -134,9 +134,11 @@ private function expirePendingOutgoingAuthorizations(string $network, int $limit
     $candidates = LightningPayment::query()
         ->where('network', $network)
         ->where('direction', LightningPayment::DIRECTION_OUTGOING)
-        ->where('status', LightningPayment::STATUS_PENDING_2FA)
+        ->whereIn('status', [LightningPayment::STATUS_PENDING_2FA, LightningPayment::STATUS_COMPLIANCE_REVIEW])
         ->where(function ($query) {
-            $query->where('challenge_expires_at', '<=', now())
+            $query->whereNull('challenge_expires_at')
+                ->orWhere('challenge_expires_at', '<=', now())
+                ->orWhereNull('expires_at')
                 ->orWhere('expires_at', '<=', now());
         })
         ->orderBy('id')
@@ -165,9 +167,9 @@ private function expirePendingOutgoingAuthorizations(string $network, int $limit
             if (! $record
                 || $record->network !== $network
                 || $record->direction !== LightningPayment::DIRECTION_OUTGOING
-                || $record->status !== LightningPayment::STATUS_PENDING_2FA
-                || ((! $record->challenge_expires_at || $record->challenge_expires_at->isFuture())
-                    && (! $record->expires_at || $record->expires_at->isFuture()))) {
+                || ! in_array($record->status, [LightningPayment::STATUS_PENDING_2FA, LightningPayment::STATUS_COMPLIANCE_REVIEW], true)
+                || (($record->challenge_expires_at?->isFuture() ?? false)
+                    && ($record->expires_at?->isFuture() ?? false))) {
                 return false;
             }
 
@@ -175,6 +177,9 @@ private function expirePendingOutgoingAuthorizations(string $network, int $limit
                 'status' => LightningPayment::STATUS_EXPIRED,
                 'failure_reason' => 'The authorization challenge or Lightning invoice expired before authorization.',
             ])->save();
+            \App\Models\PayoutRiskAssessment::query()->where('lightning_payment_id', $record->getKey())
+                ->where('status', \App\Models\PayoutRiskAssessment::STATUS_PENDING)
+                ->update(['status' => \App\Models\PayoutRiskAssessment::STATUS_EXPIRED, 'decision' => 'expired', 'review_reason' => 'Authorization or invoice expired before compliance review was completed.', 'updated_at' => now()]);
 
             return true;
         }, 3);

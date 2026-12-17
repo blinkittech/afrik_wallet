@@ -48,7 +48,7 @@ public function cancelOutgoingPayment(User $user, int $paymentId, Request $reque
             return $record->fresh();
         }
 
-        if ($record->status !== LightningPayment::STATUS_PENDING_2FA
+        if (! in_array($record->status, [LightningPayment::STATUS_PENDING_2FA, LightningPayment::STATUS_COMPLIANCE_REVIEW], true)
             || $record->reserved_at !== null
             || $record->authorized_at !== null) {
             throw ValidationException::withMessages([
@@ -60,6 +60,9 @@ public function cancelOutgoingPayment(User $user, int $paymentId, Request $reque
             'status' => LightningPayment::STATUS_CANCELLED,
             'failure_reason' => 'The outgoing Lightning payment was cancelled before authorization.',
         ])->save();
+        \App\Models\PayoutRiskAssessment::query()->where('lightning_payment_id', $record->getKey())
+            ->where('status', \App\Models\PayoutRiskAssessment::STATUS_PENDING)
+            ->update(['status' => \App\Models\PayoutRiskAssessment::STATUS_CANCELLED, 'decision' => 'cancelled', 'review_reason' => 'Customer cancelled before authorization.', 'updated_at' => now()]);
 
         // This is a database-backed allowance reservation. Releasing it inside
         // the same transaction makes cancellation and allowance release atomic.

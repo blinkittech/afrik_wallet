@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class BitcoinPayout extends Model
 {
     public const STATUS_PENDING_2FA = 'pending_2fa';
+    public const STATUS_COMPLIANCE_REVIEW = 'compliance_review';
     public const STATUS_AUTHORIZED = 'authorized';
     public const STATUS_QUEUED = 'queued';
     public const STATUS_BROADCAST_UNKNOWN = 'broadcast_unknown';

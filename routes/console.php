@@ -47,6 +47,10 @@ Schedule::command('bitcoin:payouts:expire-authorizations --limit=100')
     ->everyMinute()
     ->withoutOverlapping(5);
 
+Schedule::command('compliance:expire-fiat-review-reservations --limit=100')
+    ->everyMinute()
+    ->withoutOverlapping();
+
 
 /*
 |--------------------------------------------------------------------------

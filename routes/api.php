@@ -234,6 +234,10 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
         Route::get('/compliance/payout-risk-assessments/{assessment}', [PayoutRiskAssessmentController::class, 'show'])->whereNumber('assessment')->middleware('admin.permission:payout_risk.read')->name('compliance.payout-risk.show');
         Route::post('/compliance/payout-risk-assessments/{assessment}/decision', [PayoutRiskAssessmentController::class, 'decide'])->whereNumber('assessment')->middleware('admin.permission:payout_risk.review')->name('compliance.payout-risk.decide');
 
+        Route::get('/compliance/risk-assessments', [PayoutRiskAssessmentController::class, 'index'])->middleware('admin.permission:payout_risk.read')->name('compliance.risk.index');
+        Route::get('/compliance/risk-assessments/{assessment}', [PayoutRiskAssessmentController::class, 'show'])->whereNumber('assessment')->middleware('admin.permission:payout_risk.read')->name('compliance.risk.show');
+        Route::post('/compliance/risk-assessments/{assessment}/decision', [PayoutRiskAssessmentController::class, 'decide'])->whereNumber('assessment')->middleware('admin.permission:payout_risk.review')->name('compliance.risk.decide');
+
         Route::middleware('admin.permission:kyc.read')->group(function (): void {
             Route::get('/kyc/applications', [AdminCustomerKycController::class, 'index'])->name('kyc.index');
             Route::get('/kyc/applications/{profile}', [AdminCustomerKycController::class, 'show'])->whereNumber('profile')->name('kyc.show');

@@ -131,6 +131,51 @@ class CountryPayoutCompliancePolicyTest extends TestCase
         ]);
     }
 
+    public function test_fiat_manual_review_reserves_allowance_before_waiting_for_compliance_decision(): void
+    {
+        Config::set('middleware.market.currency_by_country', ['CM' => 'XAF']);
+        Config::set('customer_kyc.payout_policy.kyc_required', false);
+        Config::set('customer_kyc.risk.manual_review_thresholds.CM.XAF', 10000);
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        \App\Models\CountryPayoutCompliancePolicy::query()->create([
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'kyc_required' => false,
+        ]);
+        TransactionLimitPolicy::query()->create([
+            'transaction_type' => 'btc_fiat_payout', 'country_code' => 'CM',
+            'kyc_status' => 'unverified', 'denomination' => 'XAF',
+            'single_limit' => 50000, 'daily_limit' => 100000, 'monthly_limit' => 300000,
+            'is_enabled' => true,
+        ]);
+        $payout = PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => null, 'user_id' => $user->getKey(),
+            'wallet_id' => $wallet->id, 'reference' => 'AFRIK-KYC-RISK-'.strtoupper(fake()->unique()->lexify('??????')),
+            'idempotency_key' => (string) fake()->uuid(), 'network' => 'main',
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'payout_rail' => 'mobile_money',
+            'operator' => 'MTN', 'recipient_reference' => '237670000000',
+            'recipient_details' => ['phone' => '237670000000'], 'wallet_source' => 'onchain',
+            'funding_source' => 'internal', 'amount_sats' => 100000,
+            'gross_amount_minor' => 30000, 'recipient_amount_minor' => 30000,
+            'provider_fee_minor' => 0, 'platform_fee_minor' => 0,
+            'quote_expires_at' => now()->addMinutes(5), 'challenge_expires_at' => now()->addMinutes(5),
+            'status' => PayoutTransaction::STATUS_PENDING_2FA,
+        ]);
+
+        $result = app(CustomerKycEligibilityService::class)->assertEligible($user, $payout);
+
+        $this->assertSame('pending_review', $result['risk_status']);
+        $this->assertSame(PayoutTransaction::STATUS_COMPLIANCE_REVIEW, $payout->fresh()->status);
+        $this->assertDatabaseHas('transaction_limit_reservations', [
+            'transaction_type' => 'btc_fiat_payout', 'transaction_reference' => $payout->reference,
+            'status' => TransactionLimitReservation::RESERVED, 'amount' => 30000,
+        ]);
+        $this->assertDatabaseHas('payout_risk_assessments', [
+            'payout_transaction_id' => $payout->id, 'status' => \App\Models\PayoutRiskAssessment::STATUS_PENDING,
+        ]);
+    }
+
     public function test_optional_kyc_payout_fails_closed_without_a_shared_transaction_limit_policy(): void
     {
         Config::set('middleware.market.currency_by_country', ['CM' => 'XAF']);

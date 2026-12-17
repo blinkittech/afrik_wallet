@@ -64,3 +64,18 @@ HAVING COUNT(*) > 1;
 ```
 
 The migration intentionally aborts if duplicates exist. It does not delete or merge financial policy records automatically.
+
+
+## Unified outgoing risk review (Phase 5 completion work)
+
+The risk assessment queue now also supports Bitcoin Layer 1 and Lightning outgoing sends. Their risk amount is reserved in satoshis (`SAT`) and can be configured using `PAYOUT_RISK_MANUAL_REVIEW_THRESHOLDS`, for example `{"CM":{"SAT":1000000}}`. Optional hourly velocity controls can be configured with `CUSTOMER_KYC_RISK_VELOCITY_LIMITS`, for example `{"CM":{"SAT":{"max_transactions_per_hour":5,"max_amount_per_hour":1000000}}}`. Set only thresholds approved by the compliance owner. A zero or omitted velocity threshold disables that particular velocity rule.
+
+All three outgoing transaction types reserve allowance before risk review. A pending review therefore consumes daily/monthly allowance while waiting. Admin clear returns a still-valid pre-authorization transaction to `pending_2fa`; admin block marks it failed and releases its unused allowance. Expired authorizations are expired by the existing rail reconciliation commands and release the allowance. The same underlying records are used by customer and Developer API entry points.
+
+The scheduled `compliance:expire-fiat-review-reservations` command expires fiat payouts held in manual review after their quote or authorization challenge expires, marks the assessment expired, and releases the shared allowance. The existing Bitcoin and Lightning expiry/reconciliation workers perform the equivalent cleanup for their rails. Customer and Developer Bitcoin/Lightning send creation paths use the same risk gate because they converge on the same underlying payment records and authorization services.
+
+The generic admin review queue is available at `/api/admin/compliance/risk-assessments` (list, detail, and `/{assessment}/decision`). The previous `/api/admin/compliance/payout-risk-assessments` URLs remain as compatibility aliases. Cameroon SAT manual-review and hourly velocity controls are also exposed through the audited Admin Runtime Settings API; broader country-specific values can be supplied through deployment configuration until their country-specific settings are added to the runtime allowlist.
+
+Velocity rules for Bitcoin and Lightning are evaluated across both SAT-denominated send rails, not independently per rail. Fiat payout velocity is evaluated in the local currency denomination. The configured maximum count/amount is crossed only when observed usage is greater than the configured maximum.
+
+Hourly velocity rules count all outgoing attempts recorded in the preceding hour, including requests that were later cancelled or released. This prevents repeated create/cancel attempts from evading velocity review. Daily and monthly transaction-limit usage continues to count only reserved and consumed allowances.

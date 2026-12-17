@@ -32,6 +32,11 @@ class RuntimeSettings
             'services.btc_mobile_money.platform_fee_bps' => ['type' => 'integer', 'min' => 0, 'max' => 5000, 'group' => 'btc_fiat_payouts', 'description' => 'Configured platform fee in basis points.'],
             'services.btc_mobile_money.min_payout_xaf' => ['type' => 'integer', 'min' => 1, 'max' => 100000000, 'group' => 'btc_fiat_payouts', 'description' => 'Minimum XAF payout amount. This setting applies only to the existing Cameroon corridor.'],
             'customer_kyc.risk.manual_review_thresholds.CM.XAF' => ['type' => 'integer', 'min' => 1, 'max' => 100000000000, 'group' => 'compliance_risk', 'description' => 'Cameroon XAF payout amount at which a manual compliance review is required, in minor currency units.'],
+            'customer_kyc.risk.manual_review_thresholds.CM.SAT' => ['type' => 'integer', 'min' => 1, 'max' => 2100000000000000, 'group' => 'compliance_risk', 'description' => 'Cameroon Bitcoin Layer 1 or Lightning send amount at which manual review is required, in satoshis.'],
+            'customer_kyc.risk.velocity_limits.CM.XAF.max_transactions_per_hour' => ['type' => 'integer', 'min' => 1, 'max' => 1000, 'group' => 'compliance_risk', 'description' => 'Maximum hourly Cameroon local-fiat payout count before manual review.'],
+            'customer_kyc.risk.velocity_limits.CM.XAF.max_amount_per_hour' => ['type' => 'integer', 'min' => 1, 'max' => 100000000000, 'group' => 'compliance_risk', 'description' => 'Maximum hourly Cameroon local-fiat payout amount before manual review, in XAF minor units.'],
+            'customer_kyc.risk.velocity_limits.CM.SAT.max_transactions_per_hour' => ['type' => 'integer', 'min' => 1, 'max' => 1000, 'group' => 'compliance_risk', 'description' => 'Maximum hourly outgoing Bitcoin/Lightning transaction count before manual review.'],
+            'customer_kyc.risk.velocity_limits.CM.SAT.max_amount_per_hour' => ['type' => 'integer', 'min' => 1, 'max' => 2100000000000000, 'group' => 'compliance_risk', 'description' => 'Maximum hourly outgoing Bitcoin/Lightning amount before manual review, in satoshis.'],
         ];
     }
 

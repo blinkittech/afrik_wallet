@@ -17,6 +17,9 @@ return [
     'risk' => [
         // JSON map: {"CM":{"XAF":500000},"NG":{"NGN":1000000}}
         'manual_review_thresholds' => json_decode((string) env('PAYOUT_RISK_MANUAL_REVIEW_THRESHOLDS', '{}'), true) ?: [],
+        // Optional hourly velocity rules, keyed by country and denomination.
+        // Example: {"CM":{"SAT":{"max_transactions_per_hour":5,"max_amount_per_hour":1000000}}}
+        'velocity_limits' => json_decode((string) env('CUSTOMER_KYC_RISK_VELOCITY_LIMITS', '{}'), true) ?: [],
     ],
     'disk' => env('CUSTOMER_KYC_DISK', 'local'),
     'max_file_size_kb' => (int) env('CUSTOMER_KYC_MAX_FILE_SIZE_KB', 10240),

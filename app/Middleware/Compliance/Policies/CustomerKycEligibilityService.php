@@ -78,8 +78,16 @@ class CustomerKycEligibilityService
             ]);
         }
 
+        // Reserve allowance before manual review so pending submissions count
+        // against the same daily/monthly policy and cannot be used to bypass limits.
+        app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+            ->reserve($user, 'btc_fiat_payout', (string) $payout->reference, $amount, $currency, $country);
+
         $risk = app(\App\Middleware\Compliance\Risk\PayoutRiskAssessmentService::class)
             ->assess($user, $payout);
+        if (in_array(($risk['status'] ?? null), ['expired', 'cancelled'], true)) {
+            throw ValidationException::withMessages(['compliance' => 'This payout authorization is no longer active. Request a new payout quote.']);
+        }
         if (($risk['status'] ?? null) === 'pending_review') {
             if ($payout->status !== ($payout instanceof PayoutTransaction ? PayoutTransaction::STATUS_COMPLIANCE_REVIEW : BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW)) {
                 $payout->forceFill(['status' => $payout instanceof PayoutTransaction ? PayoutTransaction::STATUS_COMPLIANCE_REVIEW : BtcMobileMoneyPayout::STATUS_COMPLIANCE_REVIEW])->save();
@@ -88,12 +96,6 @@ class CustomerKycEligibilityService
                 'kyc_verified' => $verified, 'kyc_status' => $profile?->status ?? 'not_started',
                 'unverified' => ! $verified, 'risk_status' => 'pending_review'];
         }
-
-        // The shared policy engine is the sole source of new verified and
-        // unverified payout allowance reservations. Settlement still understands
-        // historical legacy reservation rows created before this migration.
-        app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
-            ->reserve($user, 'btc_fiat_payout', (string) $payout->reference, $amount, $currency, $country);
 
         return [
             'country_code' => $country,

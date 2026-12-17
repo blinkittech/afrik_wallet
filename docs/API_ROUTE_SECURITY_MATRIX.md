@@ -127,3 +127,13 @@ The administrator capability remains an additional flag on the existing User ide
 Built-in roles are `super_admin`, `administrator`, `operations`, `compliance_officer`, `support`, and `auditor`. The `roles.manage` permission is reserved for the built-in `super_admin` role. Existing administrators are migrated to `administrator`, preserving broad operational access without automatically granting super-admin authority.
 
 Role assignment is available only to a super administrator through the admin API or the controlled CLI. The last super administrator cannot be removed. All role changes are audited. See `docs/PHASE_F_ADMIN_ROLES_PERMISSIONS.md`.
+
+## Unified outgoing risk review
+
+| Route | Purpose | Additional safety |
+|---|---|---|
+| `GET /api/admin/compliance/risk-assessments` | List pending, cleared, blocked, expired and cancelled risk assessments across BTC L1, Lightning and fiat payouts | Requires `payout_risk.read`; pagination and status validation; provider secrets are not exposed |
+| `GET /api/admin/compliance/risk-assessments/{assessment}` | Inspect the associated outgoing transaction and explainable risk reasons | Requires `payout_risk.read`; returns only safe transaction fields |
+| `POST /api/admin/compliance/risk-assessments/{assessment}/decision` | Clear or block a pending manual review | Requires `payout_risk.review`; reason required; subject-user and assessment rows locked; action audited; clear restores only a still-valid pre-authorization record; block releases unused allowance |
+
+The legacy `/api/admin/compliance/payout-risk-assessments` routes remain available as compatibility aliases. Risk thresholds and hourly velocity settings are available through the existing audited Runtime Settings API where explicitly allowlisted.

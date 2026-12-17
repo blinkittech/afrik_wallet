@@ -14,6 +14,7 @@ class LightningPayment extends Model
     public const STATUS_CREATING = 'creating';
     public const STATUS_PENDING = 'pending';
     public const STATUS_PENDING_2FA = 'pending_2fa';
+    public const STATUS_COMPLIANCE_REVIEW = 'compliance_review';
     public const STATUS_IN_FLIGHT = 'in_flight';
     public const STATUS_UNKNOWN = 'unknown';
     public const STATUS_SUCCEEDED = 'succeeded';

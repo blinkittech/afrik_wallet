@@ -164,7 +164,12 @@ class UserBitcoinPayoutController extends Controller
                 ]);
                 app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
                     ->reserve($user, 'btc_layer1_send', $payout->reference, $amountSats + $feeSats, 'SAT');
-                return $payout;
+                $risk = app(\App\Middleware\Compliance\Risk\PayoutRiskAssessmentService::class)
+                    ->assessBitcoinOutgoing($user, $payout, 'btc_layer1_send');
+                if (($risk['status'] ?? null) === 'pending_review') {
+                    $payout->forceFill(['status' => BitcoinPayout::STATUS_COMPLIANCE_REVIEW])->save();
+                }
+                return $payout->fresh();
             }, 3);
         } catch (QueryException $exception) {
             $duplicate = BitcoinPayout::query()->where('idempotency_key', $idempotencyKey)->first();
@@ -259,11 +264,14 @@ class UserBitcoinPayoutController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($record->status !== BitcoinPayout::STATUS_PENDING_2FA) {
+            if (! in_array($record->status, [BitcoinPayout::STATUS_PENDING_2FA, BitcoinPayout::STATUS_COMPLIANCE_REVIEW], true)) {
                 return [false, $record];
             }
 
             $record->forceFill(['status' => BitcoinPayout::STATUS_CANCELLED])->save();
+            \App\Models\PayoutRiskAssessment::query()->where('bitcoin_payout_id', $record->getKey())
+                ->where('status', \App\Models\PayoutRiskAssessment::STATUS_PENDING)
+                ->update(['status' => \App\Models\PayoutRiskAssessment::STATUS_CANCELLED, 'decision' => 'cancelled', 'review_reason' => 'Customer cancelled before authorization.', 'updated_at' => now()]);
             $activity->log(
                 'bitcoin.payout_cancelled',
                 $user,

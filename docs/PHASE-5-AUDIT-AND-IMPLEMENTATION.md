@@ -1,73 +1,54 @@
 # AFRIK Phase 5 source audit and implementation record
 
-## Source baseline
+## Authoritative source baseline
 
-- Audited source: `afrik-wallet-core-phase4-audited.zip`.
-- Phase 4 runtime baseline reported by the user: 453 tests passed, 3,106 assertions, 37.42 seconds.
-- The Phase 4 baseline is historical user-reported verification. This workspace did not contain `vendor/` or `vendor/autoload.php`, so no Laravel test suite could be executed here.
-- Static verification after the Phase 5 changes: PHP syntax validation passed for all 354 PHP files under `app`, `database`, `routes` and `tests`.
+- Source of truth: `afrik-wallet-core(20261217-165909).zip`, supplied 17 December 2026.
+- User-reported regression result for that source before this completion overlay: 467 tests passed, 3,156 assertions, 33.98 seconds.
+- This environment can run PHP syntax checks, but it cannot run PHPUnit: the PHP runtime has no PDO drivers and is missing PHPUnit-required `dom`, `mbstring`, and `xmlwriter` extensions. The reported 467-test result is therefore a historical baseline, not verification of the new completion overlay.
 
-## Acceptance coverage matrix
+## Phase 5 acceptance coverage
 
-| Guide requirement | Audited implementation | Phase 5 change / result |
+| Requirement | Source coverage after completion overlay | Verification still required |
 |---|---|---|
-| Customer KYC submission | Identity profile and document upload APIs existed | Added parent/profile row locking, private file cleanup on database failure, and atomic activity logging |
-| Document review and approval | Admin document review and approval existed | Serialized document review against profile approval and rejected document review outside submitted/review states |
-| Rejection and additional information | Existing admin/customer endpoints | Added lifecycle tests and atomic additional-information submission logging |
-| Suspension, reinstatement and revocation | Existing KYC state transitions | Added lifecycle tests; shared limit checks read the current KYC state on every reservation |
-| Shared limits for BTC L1, Lightning and fiat payout | Existing shared service integrated into all three transaction types | Kept the shared service authoritative and added country/account gates and additional tests |
-| Single, daily and monthly limits | Existing policy and reservation implementation | Existing amount checks retained; test coverage expanded |
-| Currency / denomination and country policies | Existing denomination checks and country-specific policy fallback | Added generic mandatory-country and restricted-country controls, including per-transaction-type restrictions |
-| Account status | No customer account status column existed. A check against `users.status` was ineffective | Added `users.account_status`, audited admin status API and enforcement for outgoing operations |
-| Effective dates and activation | Existing active/effective date checks | Fixed partial policy updates so an `effective_until` update validates against the stored `effective_from` |
-| Duplicate policy scope prevention | Application-level duplicate checks only | Added partial unique database indexes for both country-specific and global scopes, with safe migration refusal if duplicates already exist |
-| Atomic reservations | Existing customer-row locking and per-reference records | Preserved and verified call paths; added account/KYC/country checks before new reservations |
-| Reservation consumption / release | Existing BTC, Lightning and payout settlement paths | Preserved existing financial settlement and reconciliation behavior |
-| Optional-KYC fiat limits | Two independent limit systems were being enforced, shared limits plus legacy country limits | New payouts now use the shared policy engine only. Historical legacy reservations remain settlement-compatible |
-| Suspicious activity and manual review | Existing high-value manual-review workflow is specific to local-fiat payouts | Not yet generalized to BTC Layer 1 and Lightning sends. This remains an open Phase 5 gap |
-| Customer and Developer consistency | Both use shared reservation services for supported BTC L1 and Lightning send operations | Country, account and KYC checks are centralized in the shared limit service. Developer fiat payout is not exposed in the audited source |
-| Inbound receiving | Receiving flows are separate from outgoing reservation logic | No outgoing limit is applied to BTC receiving by these changes |
+| Customer KYC submission and private document handling | Existing customer KYC APIs, encrypted identity fields, private document storage and upload cleanup | Run KYC feature tests on PostgreSQL |
+| Document review, approval and rejection | Existing admin review workflow and review audit records | Run full KYC lifecycle tests |
+| Additional information, suspension, reinstatement and revocation | Existing state transitions and customer response APIs | Run transition and authorization tests |
+| Verified and unverified L1, Lightning and fiat limits | Shared `SharedTransactionLimitService`, policy dimensions include type, country, KYC state and denomination | Verify policy records for every enabled corridor |
+| Single, daily and monthly limits | Integer-base-unit policy checks, customer-row lock serializes reservations | Run concurrency and boundary tests on PostgreSQL |
+| Country restrictions and mandatory KYC | Shared outgoing policy checks country restrictions and mandatory KYC; payout-specific compatibility checks remain | Verify production country/currency mapping and policy configuration |
+| Account suspension and blocking | `users.account_status`, audited admin endpoint, active-account enforcement in shared reservation engine | Run account-state tests and confirm admin permissions |
+| Effective dates and policy activation | Enabled/effective date filtering and partial-update validation | Run policy API tests |
+| Duplicate policy scopes | PostgreSQL partial unique indexes for country-specific and global scopes | Run read-only duplicate query before migration |
+| Atomic allowance reservation and terminal handling | Shared reservation table, row locking, immutable reference context, consume/release terminal guards | Run concurrency and reconciliation tests |
+| Suspicious activity and manual review across all outgoing rails | Unified risk queue now covers BTC L1, Lightning and local-fiat payout. Configurable high-value thresholds and hourly velocity rules are applied. | Run new risk tests and admin decision tests on PostgreSQL; set approved thresholds |
+| Customer and Developer consistency | Customer and Developer BTC L1 paths share the same Bitcoin payout record and authorization service. Customer and Developer Lightning paths share the same Lightning service. Fiat payout flow uses shared compliance and limits. | Exercise customer and Developer API endpoints independently |
+| Pending-review allowance protection | Fiat allowance is reserved before risk assessment; BTC and Lightning reserve before risk assessment. Pending items therefore count against the daily/monthly policy. | Verify reservations remain reserved on pending review and are released on block, cancel or expiry |
+| Stale/expired review recovery | BTC expiry command, Lightning reconciliation expiry, and new scheduled fiat compliance-review expiry command mark assessments terminal and release allowance | Verify scheduler registration and command execution in staging |
+| Inbound BTC receiving | Receiving flows remain outside outgoing transaction-limit and outgoing risk assessment paths | Verify inbound controls remain separate |
 
-## Important implementation decisions
+## Completion overlay
 
-### One source of truth for new transaction limits
+The completion overlay adds:
 
-New optional-KYC payouts no longer require duplicate values in `country_payout_compliance_policies.unverified_*_limit_minor`. The active limit is the matching `transaction_limit_policies` record. The old country-policy columns and `payout_limit_reservations` table remain for backward compatibility with historical data and settlement cleanup. They are marked deprecated in the relevant API response.
+1. `bitcoin_payout_id` and `lightning_payment_id` subjects to the existing risk-assessment table, retaining the historical payout columns and API compatibility.
+2. Shared BTC-denominated high-value and hourly velocity risk checks for BTC L1 and Lightning sends.
+3. Hourly velocity risk checks for local-fiat payouts, using the same reservation ledger and currency denomination.
+4. Customer and Developer BTC L1 integration, plus shared customer/Developer Lightning integration, before authorization or external send.
+5. A generic admin risk-review route at `/api/admin/compliance/risk-assessments`, while preserving `/api/admin/compliance/payout-risk-assessments`.
+6. Audited clear/block decisions. Clear restores only a still-valid pre-authorization transaction to `pending_2fa`. Block marks the transaction failed and releases its unused allowance.
+7. Cancellation and expiry state handling for pending risk assessments.
+8. A scheduled `compliance:expire-fiat-review-reservations` recovery command. Existing Bitcoin and Lightning expiry/reconciliation jobs handle their own rails.
+9. Admin Runtime Settings entries for Cameroon XAF and SAT risk thresholds and hourly velocity settings.
+10. New focused risk-assessment and admin decision tests.
 
-### Account restrictions
+## Operational rules
 
-Customer accounts now have `active`, `suspended` and `blocked` states. Only `active` accounts can create or authorize outgoing transactions. The admin API requires the `users.manage` permission and a reason for every state change. An inactive administrator cannot use admin APIs, and an administrator cannot suspend their own account.
+- The BTC ledger remains authoritative. Risk assessments and transaction-limit reservations do not create or alter BTC balances.
+- A provider response cannot consume a reservation or determine customer BTC balance.
+- Unknown Bitcoin broadcast, Lightning payment, or fiat provider outcomes remain reserved until the relevant rail reconciler proves a terminal outcome.
+- Incoming BTC deposits and incoming Lightning invoices do not inherit outgoing limits or outgoing risk thresholds.
+- Risk thresholds are business/compliance settings. Do not invent or silently enable values. The compliance owner must approve the live thresholds and countries before enabling the relevant rail.
 
-### Country controls
+## Phase 5 status
 
-Deployment configuration supports:
-
-- `CUSTOMER_KYC_MANDATORY_TRANSACTION_COUNTRIES`
-- `CUSTOMER_KYC_RESTRICTED_TRANSACTION_COUNTRIES`
-- `customer_kyc.transaction_policy.restricted_countries_by_type`
-
-The previous payout-only mandatory-country setting remains enforced for fiat payouts. A country without an applicable active limit policy fails closed. A global policy is still a deliberate fallback, so it should not be configured if every country must have a separate policy.
-
-### Policy uniqueness
-
-The new migration creates two unique partial indexes because a normal unique key does not prevent multiple NULL country scopes in PostgreSQL. The migration checks for existing duplicates and aborts without changing policy records if any are found.
-
-## New and expanded tests
-
-Added or expanded tests cover:
-
-- Customer account suspension and reactivation, including audit records and permission checks.
-- KYC additional-information response, rejection, suspension, reinstatement and revocation.
-- Immediate enforcement of KYC suspension, account suspension, mandatory-country KYC and restricted-country controls.
-- Optional-KYC fiat payout eligibility using only the shared transaction-limit policy.
-- Fail-closed behavior when the shared fiat policy is missing.
-- Customer limit snapshot behavior for optional-KYC fiat corridors.
-
-## Remaining blockers before Phase 5 can close
-
-1. Generalize suspicious-transaction assessment and manual-review decisions to BTC Layer 1 and Lightning sends, or obtain an explicit amendment to the guide that limits manual review to local-fiat payouts.
-2. Add runtime tests for the full suite after applying the patch. This workspace lacks Composer dependencies, so syntax validation is not a substitute for the user's full Laravel test run.
-3. Run a read-only duplicate-scope query against the target database before migration. Do not automatically merge or delete duplicate financial policies.
-4. Verify the migration and all tests in a non-production environment. Do not run the test suite or financial operations on the production VPS.
-
-**Phase 5 status: in progress, not closed.**
+**Implementation overlay prepared. Phase 5 is not yet release-verified.** The source-level changes pass PHP syntax validation, but PHPUnit cannot execute in this build environment. Do not close Phase 5 or enable live financial execution until the new migration, focused tests, complete regression suite, policy configuration, scheduler checks and release gates in `AFRIK-PHASE-5-GO-LIVE-AUDIT.md` pass in an isolated PostgreSQL staging environment.
