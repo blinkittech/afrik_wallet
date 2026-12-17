@@ -1,4 +1,4 @@
-# Middleware payout provider registry
+# AFRIK provider integration and routing
 
 ## Ownership
 

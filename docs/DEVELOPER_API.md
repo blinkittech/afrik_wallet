@@ -72,7 +72,7 @@ Each API key is limited to its assigned scopes.
 | `lightning:read` | Read Lightning payment status and history |
 | `lightning:receive` | Create incoming Lightning invoices |
 | `lightning:pay` | Prepare and authorize outgoing Lightning payments |
-| `mobile_money:quote` | Create Cameroon BTC-to-XAF Mobile Money quotes |
+| `mobile_money:quote` | Create Cameroon BTC-to-XAF local-fiat quotes |
 | `mobile_money:read` | Read Mobile Money payout status and history |
 | `mobile_money:authorize` | Authorize Mobile Money payout workflows |
 
@@ -637,7 +637,7 @@ Provision, rotate, and revoke keys through the authenticated User API. Use the D
 For access or integration issues, contact AFRIK support through the support channel provided by your account.
 ## Cameroon Mobile Money API
 
-The Developer API exposes Cameroon BTC-to-XAF Mobile Money payouts for MTN and Orange Cameroon. This release supports internal AFRIK wallet funding from either the configured on-chain Bitcoin wallet or the configured Lightning wallet. External user-funded address/invoice collection is not exposed through this API.
+The Developer API exposes Cameroon BTC-to-XAF local-fiat payouts for MTN and Orange Cameroon. This release supports internal AFRIK wallet funding from either the configured on-chain Bitcoin wallet or the configured Lightning wallet. External user-funded address/invoice collection is not exposed through this API.
 
 All endpoints are relative to `/api/v1`:
 
@@ -712,6 +712,6 @@ Use the nested app routes for key and webhook management. Keys are issued per ap
 
 App webhook endpoints are managed under `/api/developer/apps/{app}/webhooks`. Their signing secret is unique to the endpoint and encrypted at rest. Delivery retries reuse the original event ID. The receiver should deduplicate on `AFRIK-Webhook-ID`.
 
-To verify a webhook, calculate HMAC-SHA256 over `AFRIK-Webhook-Timestamp + "." + raw_request_body` using the endpoint signing secret. Compare the result to the `v1=` value in `AFRIK-Webhook-Signature` using a constant-time comparison. The complete endpoint list, request fields, and example signature calculation are in `PHASE_5_6_IMPLEMENTATION.md`.
+To verify a webhook, calculate HMAC-SHA256 over `AFRIK-Webhook-Timestamp + "." + raw_request_body` using the endpoint signing secret. Compare the result to the `v1=` value in `AFRIK-Webhook-Signature` using a constant-time comparison. See [Provider integration](PROVIDER_INTEGRATION.md) and this guide's webhook section for the maintained provider and webhook integration guidance. The [API reference](API_REFERENCE.md) lists the registered callback route.
 
 Legacy account-level keys and webhooks are retained for backwards compatibility. Newly created apps do not inherit legacy credentials or webhook endpoints.

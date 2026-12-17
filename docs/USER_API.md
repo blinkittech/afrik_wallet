@@ -5,7 +5,7 @@ The user-facing API is stateless and JSON-only. It uses the existing `App\\Model
 ## Identity and database
 
 - `users.id` is a UUID primary key.
-- Every user reference in wallet, profile, ledger, transaction, payout, Lightning, Mobile Money, Developer API, activity, and compliance tables is a UUID foreign key to `users.id`.
+- Every user reference in wallet, profile, ledger, transaction, payout, Lightning, local-fiat payout, Developer API, activity, and compliance tables is a UUID foreign key to `users.id`.
 - User attribution fields such as `reviewed_by`, `uploaded_by`, `blocked_by`, `suspended_by`, and `live_reviewed_by` are UUID foreign keys.
 - Existing table names and `user_id` column names are retained where applicable.
 - API bearer tokens and authentication challenges are stored as hashes on the existing `users` row. No token or challenge tables are created.
@@ -131,7 +131,7 @@ The password-reset email action uses `APP_PASSWORD_RESET_URL`, defaulting to `af
 
 ## Wallet access requirements
 
-All wallet, Bitcoin, Lightning, and Mobile Money endpoints require:
+All wallet, Bitcoin, Lightning, and local-fiat payout endpoints require:
 
 1. A valid, unexpired API bearer token.
 2. Verified email.
@@ -147,7 +147,7 @@ All wallet, Bitcoin, Lightning, and Mobile Money endpoints require:
 | `POST` | `/api/wallet/address` | Get or create receiving address through Bitcoin Core |
 | `GET` | `/api/bitcoin/deposits` | List the authenticated customer's Layer 1 deposits |
 | `GET` | `/api/bitcoin/deposits/{id}` | Retrieve one Layer 1 deposit |
-| `GET` | `/api/transactions` | Combined on-chain, Lightning, and Mobile Money history |
+| `GET` | `/api/transactions` | Combined on-chain, Lightning, and local-fiat payout history |
 
 Deposit listing accepts `status`, `txid`, and `per_page` (1 to 100). Deposit detail and listing are restricted to the authenticated customer and the configured Bitcoin network. Responses omit internal metadata and wallet secrets. A credited deposit may later enter `reorg_review`; this does not automatically reverse the ledger credit.
 
@@ -218,16 +218,16 @@ Authorize payload:
 
 Outgoing payments require a fresh TOTP time step and reserve the maximum permitted fee before submission. Unknown outcomes remain reserved for reconciliation. Check the payment status before retrying.
 
-## Cameroon BTC-to-XAF Mobile Money endpoints
+## Cameroon BTC-to-XAF local-fiat payout endpoints
 
-The implemented Mobile Money corridor is Cameroon BTC-to-XAF. These endpoints do not imply other African corridors are implemented.
+The implemented local-fiat payout corridor is Cameroon BTC-to-XAF. These endpoints do not imply other African corridors are implemented.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/api/mobile-money/rates` | Current BTC/USD and USD/XAF rate snapshot |
 | `POST` | `/api/mobile-money/quotes/preview` | Non-persistent amount preview |
 | `POST` | `/api/mobile-money/quotes` | Create an immutable quote |
-| `GET` | `/api/mobile-money/payouts` | List the user's Mobile Money transfers |
+| `GET` | `/api/mobile-money/payouts` | List the user's local-fiat payout transfers |
 | `GET` | `/api/mobile-money/payouts/{id}` | Read transfer and funding status |
 | `POST` | `/api/mobile-money/payouts/{id}/authorize` | Authorize funding or payout with TOTP |
 
@@ -256,9 +256,9 @@ Provider callbacks, settlement, and reconciliation determine final status. An ac
 
 ## Canonical provider-neutral local-fiat payouts
 
-The canonical payout API stores the payout lifecycle in `PayoutTransaction` and does not require a legacy `BtcMobileMoneyPayout` projection. It currently accepts only the enabled Cameroon/XAF/Mobile Money corridor, with internal BTC wallet funding. External funding remains on the legacy `/api/mobile-money/*` flow until its funding evidence and recovery lifecycle are migrated.
+The canonical payout API stores the payout lifecycle in `PayoutTransaction` and does not require a legacy `BtcMobileMoneyPayout` projection. It currently accepts only the enabled Cameroon/XAF/local-fiat payout corridor, with internal BTC wallet funding. External funding remains on the legacy `/api/mobile-money/*` flow until its funding evidence and recovery lifecycle are migrated.
 
-See [Canonical Fiat Payout API](PHASE_7_CANONICAL_API.md) for request schemas, idempotency rules, quote/authorization steps, and uncertain-provider handling. The customer endpoints are `POST /api/payouts/quotes`, `GET /api/payouts`, `GET /api/payouts/{id}`, and `POST /api/payouts/{id}/authorize`.
+See [API reference](API_REFERENCE.md) and [Production operations](PRODUCTION_OPERATIONS.md) for the canonical local-fiat payout route inventory, lifecycle, idempotency, and uncertain-provider handling. The customer endpoints are `POST /api/payouts/quotes`, `GET /api/payouts`, `GET /api/payouts/{id}`, and `POST /api/payouts/{id}/authorize`.
 
 ## Provider webhook
 
@@ -299,4 +299,4 @@ Administrator review and IP-block operations are documented in [Administrator AP
 
 ## Testing safety
 
-Use the isolated PostgreSQL test database configured in `phpunit.xml`. Mock Bitcoin Core, LND, market-rate, and Mobile Money provider calls in automated tests. Never use production credentials, live funds, or production RPC endpoints in tests.
+Use the isolated PostgreSQL test database configured in `phpunit.xml`. Mock Bitcoin Core, LND, market-rate, and local-fiat payout provider calls in automated tests. Never use production credentials, live funds, or production RPC endpoints in tests.

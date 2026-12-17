@@ -70,12 +70,13 @@ php artisan schedule:list
 ## API documentation
 
 - [User Authentication and Custodial Wallet API](USER_API.md)
-- [Canonical Fiat Payout API](PHASE_7_CANONICAL_API.md)
-- [Phase 7 completion gate](PHASE_7_COMPLETION_GATE.md)
+- [Complete API route reference](API_REFERENCE.md)
+- [Administrator API](ADMIN_API.md)
+- [Provider integration](PROVIDER_INTEGRATION.md)
 - [Developer API](DEVELOPER_API.md)
 - [API testing](API_TESTING.md)
 - [Architecture](ARCHITECTURE.md)
 - [Core and Middleware boundaries](CORE_MIDDLEWARE_BOUNDARIES.md)
 - [Product readiness](PRODUCT_READINESS.md)
 
-Do not place production credentials in local test environments. Use mocks for external providers and an isolated Bitcoin regtest/testnet node for node-level integration tests.
+Do not place production credentials in local test environments. Do not run test suites or integration experiments against production. AFRIK already has an established Bitcoin Core RPC integration in its configured environment. This documentation refresh does not require offline RPC testing, node replacement, wallet recreation, or changes to the existing Bitcoin node configuration.

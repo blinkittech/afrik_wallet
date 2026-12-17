@@ -181,4 +181,4 @@ Bootstrap or promote a super administrator only through the controlled CLI after
 php artisan afrik:admin:role USER_UUID super_admin --force
 ```
 
-See `docs/PHASE_F_ADMIN_ROLES_PERMISSIONS.md` for the full permission matrix and request examples.
+See [API route security matrix](API_ROUTE_SECURITY_MATRIX.md) for route-level permission requirements.
