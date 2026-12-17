@@ -46,6 +46,11 @@ class ReleaseHygieneTests(unittest.TestCase):
         self.assertEqual(baseline["route_count"], 183)
         self.assertEqual(len(baseline["routes"]), 183)
         self.assertEqual(sum(1 for route in baseline["routes"] if route["uri"].startswith("api/")), 180)
+        provider_webhook = next(
+            route for route in baseline["routes"]
+            if route["uri"] == "api/webhooks/{providerIdentifier}/btc-mobile-money"
+        )
+        self.assertIn("throttle:300,1", provider_webhook["middleware"])
 
 class ApplicationSecurityTests(unittest.TestCase):
     def test_current_source_has_targeted_authentication_rate_limits(self):

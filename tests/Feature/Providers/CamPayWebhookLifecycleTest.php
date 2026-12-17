@@ -28,7 +28,7 @@ class CamPayWebhookLifecycleTest extends TestCase
         [$payout] = $this->createInternalPayout();
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
-        $payout->forceFill(['provider' => 'campay'])->save();
+        $this->assignProviderReference($payout, 'CAMPAY-LIFECYCLE-SUCCESS-1');
 
         $this->registerCamPayEvent($this->event($payout, 'SUCCESSFUL', 'CAMPAY-LIFECYCLE-SUCCESS-1'));
 
@@ -54,7 +54,7 @@ class CamPayWebhookLifecycleTest extends TestCase
         [$payout, $userAccount] = $this->createInternalPayout();
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
-        $payout->forceFill(['provider' => 'campay'])->save();
+        $this->assignProviderReference($payout, 'CAMPAY-LIFECYCLE-FAILED-1');
 
         $this->registerCamPayEvent($this->event($payout, 'FAILED', 'CAMPAY-LIFECYCLE-FAILED-1'));
 
@@ -104,7 +104,7 @@ class CamPayWebhookLifecycleTest extends TestCase
     {
         [$payout] = $this->createInternalPayout();
         app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
-        $payout->forceFill(['provider' => 'campay'])->save();
+        $this->assignProviderReference($payout, 'CAMPAY-CANONICAL-MISMATCH-1');
         // Simulate out-of-band database corruption while respecting the model's
         // application-level immutability guard.
         DB::table('btc_mobile_money_payouts')
@@ -130,7 +130,7 @@ class CamPayWebhookLifecycleTest extends TestCase
         [$payout] = $this->createInternalPayout();
         $settlement = app(BtcMobileMoneySettlementService::class);
         $settlement->debitForDispatch($payout);
-        $payout->forceFill(['provider' => 'campay'])->save();
+        $this->assignProviderReference($payout, 'CAMPAY-LIFECYCLE-ORDERED-1');
 
         $this->registerCamPayEvent($this->event($payout, 'SUCCESSFUL', 'CAMPAY-LIFECYCLE-ORDERED-1'));
         $this->postJson('/api/webhooks/campay/btc-mobile-money', ['signature' => 'valid'])
@@ -147,17 +147,114 @@ class CamPayWebhookLifecycleTest extends TestCase
         $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
     }
 
-    private function registerCamPayEvent(array $event): void
+    public function test_callback_status_must_match_independently_queried_provider_status(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+        $providerReference = 'CAMPAY-AUTHORITATIVE-STATUS-1';
+        $this->assignProviderReference($payout, $providerReference);
+
+        $callback = $this->event($payout, 'FAILED', $providerReference);
+        $providerStatus = $this->event($payout, 'SUCCESSFUL', $providerReference);
+        $this->registerCamPayEvent($callback, $providerStatus);
+
+        $this->postJson('/api/webhooks/campay/btc-mobile-money', ['signature' => 'valid'])
+            ->assertStatus(409)
+            ->assertJsonPath('ok', false);
+
+        $canonical = PayoutTransaction::query()->where('reference', $payout->reference)->firstOrFail();
+        $this->assertSame(PayoutTransaction::STATUS_PROCESSING, $canonical->status);
+        $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+        $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
+    }
+
+    public function test_callback_amount_must_match_independently_queried_provider_amount(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+        $providerReference = 'CAMPAY-AUTHORITATIVE-AMOUNT-1';
+        $this->assignProviderReference($payout, $providerReference);
+
+        $callback = $this->event($payout, 'SUCCESSFUL', $providerReference);
+        $callback['amount'] = '1';
+        $providerStatus = $this->event($payout, 'SUCCESSFUL', $providerReference);
+        $this->registerCamPayEvent($callback, $providerStatus);
+
+        $this->postJson('/api/webhooks/campay/btc-mobile-money', ['signature' => 'valid'])
+            ->assertStatus(409)
+            ->assertJsonPath('ok', false);
+
+        $canonical = PayoutTransaction::query()->where('reference', $payout->reference)->firstOrFail();
+        $this->assertSame(PayoutTransaction::STATUS_PROCESSING, $canonical->status);
+        $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+        $this->assertSame(1, LedgerTransaction::query()->where('type', 'btc_mobile_money_payout')->count());
+    }
+
+    public function test_provider_status_lookup_failure_does_not_advance_payout(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+        $providerReference = 'CAMPAY-STATUS-UNAVAILABLE-1';
+        $this->assignProviderReference($payout, $providerReference);
+        $this->registerCamPayEvent(
+            $this->event($payout, 'SUCCESSFUL', $providerReference),
+            null,
+            true
+        );
+
+        $this->postJson('/api/webhooks/campay/btc-mobile-money', ['signature' => 'valid'])
+            ->assertStatus(503)
+            ->assertJsonPath('ok', false);
+
+        $canonical = PayoutTransaction::query()->where('reference', $payout->reference)->firstOrFail();
+        $this->assertSame(PayoutTransaction::STATUS_PROCESSING, $canonical->status);
+        $this->assertNull($canonical->settled_at);
+        $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+    }
+
+    public function test_callback_cannot_attach_an_unconfirmed_provider_reference(): void
+    {
+        [$payout] = $this->createInternalPayout();
+        app(BtcMobileMoneySettlementService::class)->debitForDispatch($payout);
+        $payout->forceFill(['provider' => 'campay'])->save();
+
+        $providerReference = 'CAMPAY-UNCONFIRMED-REFERENCE';
+        $this->registerCamPayEvent($this->event($payout, 'SUCCESSFUL', $providerReference));
+
+        $this->postJson('/api/webhooks/campay/btc-mobile-money', ['signature' => 'valid'])
+            ->assertStatus(409)
+            ->assertJsonPath('ok', false);
+
+        $canonical = PayoutTransaction::query()->where('reference', $payout->reference)->firstOrFail();
+        $this->assertNull($canonical->provider_reference);
+        $this->assertSame(PayoutTransaction::STATUS_PROCESSING, $canonical->status);
+        $this->assertSame(0, LedgerTransaction::query()->where('type', 'btc_mobile_money_refund')->count());
+    }
+
+    private function registerCamPayEvent(array $event, ?array $verifiedStatus = null, bool $statusUnavailable = false): void
     {
         $provider = Mockery::mock(PayoutProvider::class . ', ' . PayoutWebhookHandler::class);
         $provider->shouldReceive('identifier')->andReturn('campay');
         $provider->shouldReceive('verifyWebhook')->andReturn(true);
         $provider->shouldReceive('normalizeWebhook')->andReturn($event);
+        if ($statusUnavailable) {
+            $provider->shouldReceive('status')->andThrow(new \RuntimeException('Provider status lookup unavailable.'));
+        } else {
+            $provider->shouldReceive('status')->andReturn($verifiedStatus ?? $event);
+        }
         $provider->shouldReceive('countries')->andReturn(['CM']);
         $provider->shouldReceive('currencies')->andReturn(['XAF']);
         $provider->shouldReceive('operators')->andReturn(['MTN', 'ORANGE']);
 
         app(PayoutProviderRegistry::class)->register($provider, replace: true);
+    }
+
+    private function assignProviderReference(BtcMobileMoneyPayout $payout, string $providerReference): void
+    {
+        $payout->forceFill([
+            'provider' => 'campay',
+            'provider_reference' => $providerReference,
+        ])->save();
     }
 
     private function event(BtcMobileMoneyPayout $payout, string $status, string $providerReference): array

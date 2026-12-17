@@ -210,7 +210,7 @@ This matrix is generated from the registered route table in this source snapshot
 
 | Method | Endpoint | Required access |
 |---|---|---|
-| `POST` | `/api/webhooks/{providerIdentifier}/btc-mobile-money` | Provider callback, signature/authentication handled by webhook controller |
+| `POST` | `/api/webhooks/{providerIdentifier}/btc-mobile-money` | Provider signature verification, canonical provider-reference match, authenticated provider status lookup, 300/min source-IP throttle |
 
 ## Important distinctions
 
@@ -218,4 +218,4 @@ This matrix is generated from the registered route table in this source snapshot
 - Developer API keys are associated with an existing user and an application where configured. Sandbox/test keys and mainnet/live keys are network-bound.
 - Mainnet Developer API access requires explicit live-compliance approval.
 - Administrator access is not a separate login identity. It is an elevated capability on an existing user account and is further restricted by permission middleware.
-- Provider webhooks are not customer or developer endpoints. Verify the provider signature/authentication rules in the webhook controller and provider adapter before exposing a callback URL.
+- Provider webhooks are not customer or developer endpoints. The callback handler verifies the provider signature, requires the previously recorded canonical provider reference, queries the provider status API, and refuses to change payout state when the provider lookup is unavailable or disagrees with the callback. The route is throttled at 300 requests per minute per source IP.

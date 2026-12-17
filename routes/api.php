@@ -290,6 +290,7 @@ Route::post(
     '/webhooks/{providerIdentifier}/btc-mobile-money',
     FiatPayoutWebhookController::class
 )->where('providerIdentifier', '[a-z0-9_-]+')
+  ->middleware('throttle:300,1')
   ->name('webhooks.fiat-payouts.btc-mobile-money');
 
 /*

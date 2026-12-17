@@ -197,7 +197,14 @@ class DeveloperComplianceController extends Controller
 
         $data = $request->validate([
             'document_type' => ['required', 'string', Rule::in(self::DOCUMENT_TYPES)],
-            'document' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'mimetypes:application/pdf,image/jpeg,image/png', 'max:'.(int) config('developer_compliance.max_file_size_kb', 10240)],
+            'document' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'mimetypes:application/pdf,image/jpeg,image/png',
+                function ($attribute, $value, $fail): void {
+                    $detectedMime = (new \finfo(FILEINFO_MIME_TYPE))->file($value->getRealPath());
+                    if (! in_array($detectedMime, ['application/pdf', 'image/jpeg', 'image/png'], true)) {
+                        $fail('The uploaded document content must be a valid PDF, JPEG or PNG file.');
+                    }
+                },
+                'max:'.(int) config('developer_compliance.max_file_size_kb', 10240)],
         ]);
 
         $file = $data['document'];

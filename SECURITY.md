@@ -198,15 +198,19 @@ External payment providers must be treated as independent systems whose response
 
 The application must:
 
-- Authenticate and validate incoming provider webhooks.
-- Reject invalid or unauthenticated notifications.
-- Verify transaction references and amounts.
-- Prevent duplicate processing of provider events.
-- Validate transaction status before applying financial settlement.
+- Authenticate incoming provider webhook signature tokens and reject invalid notifications.
+- Treat callback fields separately from the signature token. Do not rely on the token alone as proof that every callback field is authentic.
+- Resolve callbacks only against an already-recorded canonical provider reference. A callback must not attach an unconfirmed provider reference to a payout.
+- Independently query the provider transaction-status endpoint before accepting a payout status transition.
+- Require the provider lookup to agree on provider transaction reference, status, currency, operator where supplied, and the authorized recipient amount for final success or failure states.
+- If provider status cannot be independently verified, defer processing and return a retryable failure. Do not settle, refund, release reservations, or change payout state.
+- Prevent duplicate financial processing through canonical payout state checks and idempotent ledger settlement.
 - Maintain traceability between internal transactions and provider references.
-- Handle delayed, duplicated, missing, and out-of-order notifications safely.
+- Rate-limit the public provider callback endpoint and handle delayed, duplicated, missing, and out-of-order notifications safely.
 
-A provider notification must not independently authorize an arbitrary customer balance adjustment.
+The current CamPay callback signature is a signed JWT token supplied separately from the callback fields. AFRIK therefore verifies the signature and then checks the transaction through CamPay's authenticated status API before allowing a financial state transition. A provider notification must not independently authorize an arbitrary customer balance adjustment.
+
+Developer webhook deliveries are signed with HMAC-SHA256 over the timestamp and exact serialized request body. The event ID remains stable across retries so receivers can deduplicate at-least-once delivery. Delivery destinations must use HTTPS and pass public-address validation with the resolved address pinned for the outbound request.
 
 ## 10. Audit Logging and Monitoring
 

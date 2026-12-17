@@ -1,5 +1,5 @@
 {
-  "description": "API and application route contract captured from authoritative AFRIK source archive 2026-12-17, updated for dedicated 2FA enrollment confirmation throttling.",
+  "description": "API and application route contract captured from AFRIK source archive 2026-12-17, updated for dedicated 2FA and provider webhook throttling.",
   "route_count": 183,
   "routes": [
     {
@@ -2436,7 +2436,8 @@
       "name": "webhooks.fiat-payouts.btc-mobile-money",
       "action": "App\\Http\\Controllers\\Webhooks\\FiatPayoutWebhookController",
       "middleware": [
-        "api"
+        "api",
+        "throttle:300,1"
       ]
     },
     {

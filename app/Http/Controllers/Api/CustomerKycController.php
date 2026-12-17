@@ -50,6 +50,12 @@ class CustomerKycController extends Controller
                 'file',
                 'mimes:jpg,jpeg,png,pdf',
                 'mimetypes:image/jpeg,image/png,application/pdf',
+                function ($attribute, $value, $fail): void {
+                    $detectedMime = (new \finfo(FILEINFO_MIME_TYPE))->file($value->getRealPath());
+                    if (! in_array($detectedMime, ['image/jpeg', 'image/png', 'application/pdf'], true)) {
+                        $fail('The uploaded document content must be a valid JPEG, PNG or PDF file.');
+                    }
+                },
                 'max:'.(int) config('customer_kyc.max_file_size_kb', 10240),
             ],
         ]);

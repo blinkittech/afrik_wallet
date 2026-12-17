@@ -58,14 +58,84 @@ class PayoutWebhookOrchestrator
         $supportedCurrencies = array_map('strtoupper', $provider->currencies());
         $supportedOperators = array_map('strtoupper', $provider->operators());
         if ($externalReference === ''
+            || $providerReference === ''
             || ! in_array($status, ['PENDING', 'PROCESSING', 'SUCCESSFUL', 'FAILED'], true)
             || ! in_array($currency, $supportedCurrencies, true)
             || ($supportedOperators !== [] && ! in_array($operator, $supportedOperators, true))) {
             return response()->json(['ok' => false, 'message' => 'Invalid callback data.'], 422);
         }
 
+        /*
+         * CamPay's JWT authenticates the signature token, but the callback
+         * fields are supplied separately. Resolve the callback against the already-recorded
+         * provider reference, then read the transaction state from the provider
+         * API before allowing any payout lifecycle transition.
+         */
+        $canonicalSnapshot = PayoutTransaction::query()
+            ->where('reference', $externalReference)
+            ->first();
+
+        if (! $canonicalSnapshot) {
+            $legacyExists = \App\Models\BtcMobileMoneyPayout::query()
+                ->where('reference', $externalReference)
+                ->exists();
+
+            return response()->json([
+                'ok' => false,
+                'message' => $legacyExists
+                    ? 'Legacy payout has no canonical financial record and cannot be settled.'
+                    : 'Unknown transfer reference.',
+            ], $legacyExists ? 409 : 404);
+        }
+
+        $assignedProvider = strtolower(trim((string) $canonicalSnapshot->provider));
+        if ($assignedProvider === '' || ! hash_equals($assignedProvider, $providerIdentifier)) {
+            return response()->json(['ok' => false, 'message' => 'Provider does not match this transfer.'], 409);
+        }
+
+        if (! is_string($canonicalSnapshot->provider_reference)
+            || trim($canonicalSnapshot->provider_reference) === ''
+            || ! hash_equals((string) $canonicalSnapshot->provider_reference, $providerReference)) {
+            return response()->json(['ok' => false, 'message' => 'Provider reference has not been confirmed for this transfer.'], 409);
+        }
+
         try {
-            $state = DB::transaction(function () use ($externalReference, $providerIdentifier, $providerReference, $status, $currency, $operator, $event): array {
+            $providerResult = $provider->status($providerReference);
+        } catch (Throwable $exception) {
+            report($exception);
+            Log::warning('Fiat payout webhook deferred because provider status could not be independently verified.', [
+                'provider' => $providerIdentifier,
+                'transfer_reference' => $externalReference,
+                'provider_reference' => $providerReference,
+            ]);
+
+            return response()->json(['ok' => false, 'message' => 'Provider status verification is temporarily unavailable.'], 503);
+        }
+
+        $verifiedEvent = $this->verifiedProviderEvent(
+            $event,
+            $providerResult,
+            $canonicalSnapshot,
+            $providerIdentifier,
+            $providerReference
+        );
+
+        if ($verifiedEvent === null) {
+            Log::warning('Fiat payout webhook rejected because callback data did not match provider status.', [
+                'provider' => $providerIdentifier,
+                'transfer_reference' => $externalReference,
+                'provider_reference' => $providerReference,
+            ]);
+
+            return response()->json(['ok' => false, 'message' => 'Callback does not match the provider transaction status.'], 409);
+        }
+
+        $status = strtoupper(trim((string) $verifiedEvent['status']));
+        $currency = strtoupper(trim((string) $verifiedEvent['currency']));
+        $operator = strtoupper(trim((string) ($verifiedEvent['operator'] ?? '')));
+
+        try {
+            $state = DB::transaction(function () use ($externalReference, $providerIdentifier, $providerReference, $status, $currency, $operator, $verifiedEvent): array {
                 $canonical = PayoutTransaction::query()->where('reference', $externalReference)->lockForUpdate()->first();
                 if (! $canonical) {
                     // A legacy payout without its canonical financial record is
@@ -92,20 +162,17 @@ class PayoutWebhookOrchestrator
                 $recipient = is_array($canonical->recipient_details)
                     ? (string) ($canonical->recipient_details['phone'] ?? $canonical->recipient_reference ?? '')
                     : (string) $canonical->recipient_reference;
-                $callbackRecipient = $event['to'] ?? $event['recipient'] ?? null;
+                $callbackRecipient = $verifiedEvent['to'] ?? $verifiedEvent['recipient'] ?? null;
                 if (is_string($callbackRecipient) && $callbackRecipient !== '' && $recipient !== '') {
                     $normalize = static fn (string $value): string => preg_replace('/\D+/', '', $value) ?? '';
                     if ($normalize($callbackRecipient) !== $normalize($recipient)) {
                         return ['error' => 'recipient'];
                     }
                 }
-                if ($providerReference !== '') {
-                    if ($canonical->provider_reference !== null && ! hash_equals((string) $canonical->provider_reference, $providerReference)) {
-                        return ['error' => 'reference'];
-                    }
-                    if (PayoutTransaction::query()->where('provider_reference', $providerReference)->whereKeyNot($canonical->getKey())->exists()) {
-                        return ['error' => 'reference'];
-                    }
+                if (! is_string($canonical->provider_reference)
+                    || ! hash_equals((string) $canonical->provider_reference, $providerReference)
+                    || PayoutTransaction::query()->where('provider_reference', $providerReference)->whereKeyNot($canonical->getKey())->exists()) {
+                    return ['error' => 'reference'];
                 }
                 if ($canonical->provider_status === 'SUCCESSFUL' && $status !== 'SUCCESSFUL') {
                     return ['ignored' => true, 'canonical' => $canonical];
@@ -120,11 +187,8 @@ class PayoutWebhookOrchestrator
                 $updates = [
                     'provider_status' => $status,
                     'provider_checked_at' => now(),
-                    'provider_response' => $event,
+                    'provider_response' => $verifiedEvent,
                 ];
-                if ($providerReference !== '') {
-                    $updates['provider_reference'] = $providerReference;
-                }
                 if (in_array($status, ['PENDING', 'PROCESSING'], true)
                     && $canonical->status === PayoutTransaction::STATUS_PROVIDER_UNKNOWN) {
                     $updates['status'] = PayoutTransaction::STATUS_PROCESSING;
@@ -159,9 +223,9 @@ class PayoutWebhookOrchestrator
         $canonical = $state['canonical'];
         try {
             if ($status === 'SUCCESSFUL') {
-                $this->settlement->settle($canonical->fresh(), app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($canonical->fresh(), $event));
+                $this->settlement->settle($canonical->fresh(), app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($canonical->fresh(), $verifiedEvent));
             } elseif ($status === 'FAILED') {
-                $this->settlement->fail($canonical->fresh(), app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($canonical->fresh(), $event));
+                $this->settlement->fail($canonical->fresh(), app(PayoutExecutionOutcomeFactory::class)->fromProviderResult($canonical->fresh(), $verifiedEvent));
             }
             return response()->json([
                 'ok' => true,
@@ -177,5 +241,104 @@ class PayoutWebhookOrchestrator
             ]);
             return response()->json(['ok' => false, 'message' => 'Settlement processing failed.'], 500);
         }
+    }
+
+    /**
+     * Require the callback to agree with an authenticated provider status
+     * lookup. The provider API response, not the callback body, supplies the
+     * status and amount used by the payout settlement contract.
+     *
+     * @param array<string, mixed> $callback
+     * @param array<string, mixed> $providerResult
+     * @return array<string, mixed>|null
+     */
+    private function verifiedProviderEvent(
+        array $callback,
+        array $providerResult,
+        PayoutTransaction $canonical,
+        string $providerIdentifier,
+        string $providerReference
+    ): ?array {
+        $providerStatus = strtoupper(trim((string) ($providerResult['status'] ?? '')));
+        $callbackStatus = strtoupper(trim((string) ($callback['status'] ?? '')));
+        $providerCurrency = strtoupper(trim((string) ($providerResult['currency'] ?? '')));
+        $callbackCurrency = strtoupper(trim((string) ($callback['currency'] ?? '')));
+        $providerTransactionReference = trim((string) ($providerResult['reference'] ?? ''));
+
+        if ($providerTransactionReference === ''
+            || ! hash_equals($providerReference, $providerTransactionReference)
+            || $providerStatus === ''
+            || ! hash_equals($callbackStatus, $providerStatus)
+            || ! hash_equals($callbackCurrency, $providerCurrency)
+            || ! hash_equals(strtoupper((string) $canonical->currency_code), $providerCurrency)) {
+            return null;
+        }
+
+        $providerIdentity = strtolower(trim((string) ($providerResult['provider'] ?? $providerIdentifier)));
+        if (! hash_equals($providerIdentifier, $providerIdentity)) {
+            return null;
+        }
+
+        $providerExternalReference = trim((string) ($providerResult['external_reference'] ?? ''));
+        if ($providerExternalReference !== ''
+            && ! hash_equals((string) $canonical->reference, $providerExternalReference)) {
+            return null;
+        }
+
+        $providerOperator = strtoupper(trim((string) ($providerResult['operator'] ?? '')));
+        $expectedOperator = strtoupper(trim((string) $canonical->operator));
+        $callbackOperator = strtoupper(trim((string) ($callback['operator'] ?? '')));
+        if (($expectedOperator !== '' && $providerOperator !== '' && $providerOperator !== $expectedOperator)
+            || ($expectedOperator !== '' && $callbackOperator !== '' && $callbackOperator !== $expectedOperator)
+            || ($callbackOperator !== '' && $providerOperator !== '' && $callbackOperator !== $providerOperator)) {
+            return null;
+        }
+
+        $providerAmount = $this->wholeAmount($providerResult['amount'] ?? null);
+        $callbackAmountValue = $callback['amount'] ?? null;
+        $callbackAmount = $callbackAmountValue === null
+            ? null
+            : $this->wholeAmount($callbackAmountValue);
+
+        if (in_array($providerStatus, ['SUCCESSFUL', 'FAILED'], true)
+            && ($providerAmount === null || $providerAmount !== (int) $canonical->recipient_amount_minor)) {
+            return null;
+        }
+
+        if ($callbackAmountValue !== null
+            && ($callbackAmount === null || ($providerAmount !== null && $callbackAmount !== $providerAmount))) {
+            return null;
+        }
+
+        $providerRecipient = $providerResult['to'] ?? $providerResult['recipient'] ?? null;
+        $canonicalRecipient = is_array($canonical->recipient_details)
+            ? (string) ($canonical->recipient_details['phone'] ?? $canonical->recipient_reference ?? '')
+            : (string) $canonical->recipient_reference;
+        if (is_string($providerRecipient) && $providerRecipient !== '' && $canonicalRecipient !== '') {
+            $normalize = static fn (string $value): string => preg_replace('/\\D+/', '', $value) ?? '';
+            if ($normalize($providerRecipient) !== $normalize($canonicalRecipient)) {
+                return null;
+            }
+        }
+
+        $verified = $providerResult;
+        $verified['provider'] = $providerIdentifier;
+        $verified['external_reference'] = (string) $canonical->reference;
+        if ($providerOperator === '' && $expectedOperator !== '') {
+            $verified['operator'] = $expectedOperator;
+        }
+
+        return $verified;
+    }
+
+    private function wholeAmount(mixed $value): ?int
+    {
+        if (! is_string($value) && ! is_int($value) && ! is_float($value)) {
+            return null;
+        }
+
+        $value = trim((string) $value);
+
+        return preg_match('/^\\d+(?:\\.0+)?$/', $value) ? (int) $value : null;
     }
 }

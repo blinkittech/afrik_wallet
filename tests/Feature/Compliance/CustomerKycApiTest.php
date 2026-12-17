@@ -28,10 +28,10 @@ class CustomerKycApiTest extends TestCase
         ])->assertOk()->assertJsonPath('data.kyc.status', 'draft');
 
         $this->withToken($token)->post('/api/auth/kyc/documents', [
-            'document_type' => 'national_id', 'document' => UploadedFile::fake()->create('id-front.jpg', 100, 'image/jpeg'),
+            'document_type' => 'national_id', 'document' => $this->validPngUpload('id-front.png'),
         ])->assertCreated();
         $this->withToken($token)->post('/api/auth/kyc/documents', [
-            'document_type' => 'proof_of_address', 'document' => UploadedFile::fake()->create('address.jpg', 100, 'image/jpeg'),
+            'document_type' => 'proof_of_address', 'document' => $this->validPngUpload('address.png'),
         ])->assertCreated();
 
         $this->withToken($token)->postJson('/api/auth/kyc/submit')
@@ -66,10 +66,10 @@ class CustomerKycApiTest extends TestCase
             'identity_document_type' => 'national_id', 'identity_document_number' => 'CNI-987654',
         ])->assertOk();
         $this->withToken($customerToken)->post('/api/auth/kyc/documents', [
-            'document_type' => 'national_id', 'document' => UploadedFile::fake()->create('identity.jpg', 100, 'image/jpeg'),
+            'document_type' => 'national_id', 'document' => $this->validPngUpload('identity.png'),
         ])->assertCreated();
         $this->withToken($customerToken)->post('/api/auth/kyc/documents', [
-            'document_type' => 'proof_of_address', 'document' => UploadedFile::fake()->create('address.jpg', 100, 'image/jpeg'),
+            'document_type' => 'proof_of_address', 'document' => $this->validPngUpload('address.png'),
         ])->assertCreated();
         $this->withToken($customerToken)->postJson('/api/auth/kyc/submit')->assertOk();
 
@@ -135,10 +135,10 @@ class CustomerKycApiTest extends TestCase
             'identity_document_type' => 'national_id', 'identity_document_number' => 'CNI-ADD-12345',
         ])->assertOk();
         $this->withToken($customerToken)->post('/api/auth/kyc/documents', [
-            'document_type' => 'national_id', 'document' => UploadedFile::fake()->create('identity.jpg', 100, 'image/jpeg'),
+            'document_type' => 'national_id', 'document' => $this->validPngUpload('identity.png'),
         ])->assertCreated();
         $this->withToken($customerToken)->post('/api/auth/kyc/documents', [
-            'document_type' => 'proof_of_address', 'document' => UploadedFile::fake()->create('address.jpg', 100, 'image/jpeg'),
+            'document_type' => 'proof_of_address', 'document' => $this->validPngUpload('address.png'),
         ])->assertCreated();
         $this->withToken($customerToken)->postJson('/api/auth/kyc/submit')->assertOk();
 
@@ -232,7 +232,7 @@ class CustomerKycApiTest extends TestCase
 
         $response = $this->withToken($this->issueToken($user))->post('/api/auth/kyc/documents', [
             'document_type' => 'national_id',
-            'document' => UploadedFile::fake()->create('identity.jpg', 100, 'image/jpeg'),
+            'document' => $this->validPngUpload('identity.png'),
         ], ['Accept' => 'application/json']);
 
         $response->assertStatus(500)->assertJsonPath('error.code', 'private_storage_required');
@@ -273,13 +273,26 @@ class CustomerKycApiTest extends TestCase
 
         $response->assertOk()
             ->assertHeader('X-Content-Type-Options', 'nosniff')
-            ->assertHeader('Cache-Control', 'private, no-store, max-age=0')
             ->assertHeader('Pragma', 'no-cache');
+
+        $cacheDirectives = array_map(
+            'trim',
+            explode(',', strtolower((string) $response->headers->get('Cache-Control')))
+        );
+        $this->assertEqualsCanonicalizing(['private', 'no-store', 'max-age=0'], $cacheDirectives);
 
         $this->assertDatabaseHas('activity_logs', [
             'user_id' => $admin->getKey(),
             'event' => 'customer_kyc.document_downloaded',
         ]);
+    }
+
+    private function validPngUpload(string $filename): UploadedFile
+    {
+        $contents = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=', true);
+        $this->assertNotFalse($contents);
+
+        return UploadedFile::fake()->createWithContent($filename, $contents);
     }
 
     private function adminUser(): User

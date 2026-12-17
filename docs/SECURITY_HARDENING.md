@@ -17,6 +17,8 @@ The route contract captured in `security/route_baseline.json` contains 183 regis
 
 The supplied source has existing controls for hashed customer tokens, hashed developer API secrets, developer scopes, TOTP replay prevention, administrator permissions, API throttling, IP blocks, provider webhook signature verification, and ledger-backed settlement.
 
+Inbound payout callbacks now require an authenticated provider status lookup to agree with the callback before the canonical payout can advance. The callback cannot create or replace the canonical provider reference, and provider lookup failures are retryable without changing payout or ledger state. The public callback route has an explicit source-IP rate limit. Outbound Developer webhook delivery retains encrypted endpoint secrets, HMAC signatures, stable event identifiers, retry deduplication, HTTPS-only destinations, public DNS validation, address pinning, TLS verification, and redirect blocking.
+
 The source audit also identified items that need attention before production release:
 
 | Priority | Finding | Required action |
