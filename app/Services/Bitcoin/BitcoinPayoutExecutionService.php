@@ -213,12 +213,6 @@ class BitcoinPayoutExecutionService
         return $payout->fresh();
     }
 
-   /**
-     * Post the user liability debit and custody asset credit.
-     *
-     * This is safe to retry because the ledger reference is unique.
-     * Existing journals are accepted only after strict validation.
-     */
     /**
      * Verify both the configured payout network and the actual Bitcoin Core
      * chain before signing, recovery or reconciliation.
@@ -244,98 +238,6 @@ class BitcoinPayoutExecutionService
                 'The connected Bitcoin Core node is on a different network. Payout processing has been stopped.'
             );
         }
-    }
-
-    /**
-     * Bitcoin Core uses RPC error -5 when getmempoolentry cannot find a
-     * transaction in the mempool. Other RPC failures must not be interpreted
-     * as proof that the transaction was dropped.
-     */
-    private function isTransactionNotInMempool(Throwable $exception): bool
-    {
-        return preg_match(
-            '/Bitcoin RPC error \\(-5\\):.*(?:not in mempool|not found)/i',
-            $exception->getMessage()
-        ) === 1;
-    }
-
-    /**
-     * Persist a reconciliation warning without releasing funds or changing
-     * the payout's broadcast/confirmed lifecycle state.
-     */
-    private function persistPayoutReview(
-        BitcoinPayout $payout,
-        string $reviewKey,
-        string $event,
-        string $message,
-        int $reportedConfirmations
-    ): BitcoinPayout {
-        $updated = DB::transaction(function () use (
-            $payout,
-            $reviewKey,
-            $reportedConfirmations
-        ) {
-            $locked = BitcoinPayout::query()
-                ->whereKey($payout->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if (! in_array($locked->status, [
-                BitcoinPayout::STATUS_BROADCAST_UNKNOWN,
-                BitcoinPayout::STATUS_BROADCAST,
-                BitcoinPayout::STATUS_CONFIRMED,
-            ], true)) {
-                return [$locked->fresh(), false];
-            }
-
-            $metadata = is_array($locked->metadata)
-                ? $locked->metadata
-                : [];
-
-            $existingReview = is_array($metadata[$reviewKey] ?? null)
-                ? $metadata[$reviewKey]
-                : [];
-
-            $firstDetection = empty($existingReview['requires_manual_review']);
-
-            $metadata[$reviewKey] = [
-                'detected_at' => $existingReview['detected_at']
-                    ?? now()->toIso8601String(),
-                'reported_confirmations' => $reportedConfirmations,
-                'previous_confirmed_at' => $locked->confirmed_at?->toIso8601String(),
-                'requires_manual_review' => true,
-            ];
-
-            $changes = ['metadata' => $metadata];
-
-            // The database column is unsigned, so negative conflict counts
-            // are retained only in metadata.
-            if ($reportedConfirmations >= 0) {
-                $changes['confirmations'] = $reportedConfirmations;
-            }
-
-            $locked->update($changes);
-
-            return [$locked->fresh(), $firstDetection];
-        }, 3);
-
-        [$updatedPayout, $firstDetection] = $updated;
-
-        if ($firstDetection) {
-            $this->activityLogger->log(
-                $event,
-                $updatedPayout->user,
-                $message,
-                [
-                    'payout_reference' => $updatedPayout->reference,
-                    'txid' => $updatedPayout->txid,
-                    'confirmations' => $reportedConfirmations,
-                    'review_key' => $reviewKey,
-                ]
-            );
-        }
-
-        return $updatedPayout;
     }
 
     /**
@@ -417,96 +319,21 @@ class BitcoinPayoutExecutionService
         string $reason,
         bool $allowPreparedTransaction = false
     ): void {
-        $failed = DB::transaction(function () use (
+        $this->failureHandler()->failBeforeBroadcast(
             $payout,
             $reason,
             $allowPreparedTransaction
-        ) {
-            $locked = BitcoinPayout::query()
-                ->whereKey($payout->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            /*
-            * Never release a reservation after a broadcast attempt.
-            * The transaction may already exist on the Bitcoin network.
-            */
-            if (
-                $locked->broadcast_attempted_at !== null
-                || in_array($locked->status, [
-                    BitcoinPayout::STATUS_BROADCAST_UNKNOWN,
-                    BitcoinPayout::STATUS_BROADCAST,
-                    BitcoinPayout::STATUS_CONFIRMED,
-                ], true)
-            ) {
-                return false;
-            }
-
-            /*
-            * A persisted signed transaction must remain recoverable.
-            * Generic exceptions must never release its reservation.
-            *
-            * Only an explicit Bitcoin Core mempool rejection may
-            * authorize releasing a prepared transaction.
-            */
-            if (
-                ! $allowPreparedTransaction
-                && (
-                    $locked->txid !== null
-                    || $locked->signed_transaction_hex !== null
-                    || $locked->transaction_prepared_at !== null
-                )
-            ) {
-                return false;
-            }
-
-            /*
-            * Do not rewrite an already terminal payout.
-            */
-            if (! in_array($locked->status, [
-                BitcoinPayout::STATUS_PENDING_2FA,
-                BitcoinPayout::STATUS_AUTHORIZED,
-                BitcoinPayout::STATUS_QUEUED,
-            ], true)) {
-                return false;
-            }
-
-            $locked->update([
-                'status' => BitcoinPayout::STATUS_FAILED,
-                'failure_reason' => mb_substr($reason, 0, 1000),
-                'reservation_released_at' => $locked->reserved_at
-                    ? now()
-                    : null,
-            ]);
-
-            $this->webhookDispatcher->dispatchBitcoinPayoutFailed(
-                $locked->fresh()
-            );
-
-            return true;
-        }, 3);
-
-        /*
-        * Only log an actual state transition.
-        */
-        if (! $failed) {
-            return;
-        }
-
-        app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
-            ->release('btc_layer1_send', $payout->reference, 'Bitcoin Core confirmed failure before broadcast.');
-
-        $this->activityLogger->log(
-            'bitcoin.payout_failed',
-            $payout->user,
-            'A Bitcoin payout failed before broadcast.',
-            [
-                'payout_reference' => $payout->reference,
-                'reason' => mb_substr($reason, 0, 500),
-            ]
         );
     }
 
+
+    private function failureHandler(): BitcoinPayoutFailureHandler
+    {
+        return new BitcoinPayoutFailureHandler(
+            $this->activityLogger,
+            $this->webhookDispatcher
+        );
+    }
 
     private function broadcastCoordinator(): BitcoinPayoutBroadcastCoordinator
     {
