@@ -99,6 +99,39 @@ class CustomerFinancialApiIsolationTest extends TestCase
         $this->assertCount(1, $response->json('data.data'));
     }
 
+    public function test_bitcoin_withdrawal_creation_requires_an_idempotency_key(): void
+    {
+        $owner = $this->customer();
+
+        $this->withToken($this->token($owner))
+            ->postJson('/api/bitcoin/payouts', [
+                'recipient_address' => 'tb1qexamplecustomerwithdrawaladdress0000000000',
+                'amount_btc' => '0.00125000',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['idempotency_key']);
+
+        $this->assertSame(0, BitcoinPayout::query()->count());
+    }
+
+    public function test_bitcoin_withdrawal_creation_rejects_short_or_malformed_idempotency_keys(): void
+    {
+        $owner = $this->customer();
+
+        foreach (['short', 'invalid key with spaces'] as $key) {
+            $this->withToken($this->token($owner))
+                ->withHeader('Idempotency-Key', $key)
+                ->postJson('/api/bitcoin/payouts', [
+                    'recipient_address' => 'tb1qexamplecustomerwithdrawaladdress0000000000',
+                    'amount_btc' => '0.00125000',
+                ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['idempotency_key']);
+        }
+
+        $this->assertSame(0, BitcoinPayout::query()->count());
+    }
+
     public function test_bitcoin_withdrawal_idempotency_replays_the_existing_request_for_the_owner(): void
     {
         $owner = $this->customer();

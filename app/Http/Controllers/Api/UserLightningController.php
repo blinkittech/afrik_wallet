@@ -121,6 +121,27 @@ class UserLightningController extends Controller
         return response()->json(['success' => true, 'message' => 'Lightning payment authorization processed. Check status for final settlement.', 'data' => $this->present($updated)], 202);
     }
 
+    public function cancelPayment(Request $request, int $payment, LightningWalletService $lightning): JsonResponse
+    {
+        try {
+            $record = $lightning->cancelOutgoingPayment($request->user(), $payment, $request);
+        } catch (ValidationException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            Log::warning('User Lightning payment cancellation failed.', [
+                'user_id' => $request->user()->getKey(),
+                'payment_id' => $payment,
+                'exception' => $exception::class,
+            ]);
+            return response()->json([
+                'success' => false,
+                'error' => ['code' => 'lightning_payment_cancel_unavailable', 'message' => 'The Lightning payment could not be cancelled. Refresh its status before retrying.'],
+            ], 503);
+        }
+
+        return response()->json(['success' => true, 'data' => $this->present($record)]);
+    }
+
     public function refresh(Request $request, int $payment, LightningWalletService $lightning): JsonResponse
     {
         $record = LightningPayment::query()->where('user_id', $request->user()->getKey())->whereKey($payment)->firstOrFail();
@@ -163,6 +184,8 @@ class UserLightningController extends Controller
             'payment_hash' => str_starts_with((string) $payment->payment_request, 'pending://') ? null : $payment->payment_hash,
             'payment_request' => str_starts_with((string) $payment->payment_request, 'pending://') ? null : $payment->payment_request,
             'amount_sats' => (int) $payment->amount_sats,
+            'fee_limit_sats' => (int) $payment->fee_limit_sats,
+            'estimated_fee_sats' => data_get($payment->metadata, 'fee_estimate.estimated_fee_sats'),
             'fee_sats' => (int) $payment->fee_sats,
             'total_debit_sats' => (int) $payment->total_debit_sats,
             'status' => $payment->status,

@@ -104,6 +104,7 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     Route::post('/lightning/payments', [UserLightningController::class, 'preparePayment']);
     Route::get('/lightning/payments/{payment}', [UserLightningController::class, 'show'])->whereNumber('payment');
     Route::post('/lightning/payments/{payment}/authorize', [UserLightningController::class, 'authorizePayment'])->whereNumber('payment');
+    Route::post('/lightning/payments/{payment}/cancel', [UserLightningController::class, 'cancelPayment'])->whereNumber('payment');
     Route::post('/lightning/payments/{payment}/refresh', [UserLightningController::class, 'refresh'])->whereNumber('payment');
     Route::post('/lightning/invoices/{payment}/cancel', [UserLightningController::class, 'cancelInvoice'])->whereNumber('payment');
 
@@ -425,6 +426,10 @@ Route::prefix('v1')
             ->middleware(EnsureDeveloperApiScope::class . ':lightning:pay');
 
         Route::post('/lightning/payments/{payment}/authorize', [DeveloperLightningController::class, 'authorizePayment'])
+            ->whereNumber('payment')
+            ->middleware(EnsureDeveloperApiScope::class . ':lightning:pay');
+
+        Route::post('/lightning/payments/{payment}/cancel', [DeveloperLightningController::class, 'cancelPayment'])
             ->whereNumber('payment')
             ->middleware(EnsureDeveloperApiScope::class . ':lightning:pay');
 

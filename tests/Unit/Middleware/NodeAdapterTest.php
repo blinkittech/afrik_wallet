@@ -29,6 +29,20 @@ class NodeAdapterTest extends TestCase
         $this->assertSame(['chain' => 'testnet4', 'blocks' => 123], $adapter->getBlockchainInfo());
     }
 
+    public function test_lnd_adapter_delegates_payment_fee_estimation_to_the_local_node_client(): void
+    {
+        $lnd = Mockery::mock(LndRestClient::class);
+        $lnd->shouldReceive('estimatePaymentFee')->once()->with('lnbc-estimate-invoice', 10)
+            ->andReturn(['routing_fee_msat' => '1200']);
+
+        $adapter = new LndNodeAdapter($lnd);
+
+        $this->assertSame(
+            ['routing_fee_msat' => '1200'],
+            $adapter->estimatePaymentFee('lnbc-estimate-invoice', 10)
+        );
+    }
+
     public function test_lnd_adapter_delegates_invoice_tracking_to_the_local_node_client(): void
     {
         $lnd = Mockery::mock(LndRestClient::class);

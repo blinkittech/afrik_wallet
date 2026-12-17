@@ -4,6 +4,8 @@ namespace Tests\Feature\Api;
 
 use App\Models\User;
 use App\Models\Wallet;
+use App\Models\LightningPayment;
+use App\Services\Lightning\LightningWalletService;
 use App\Notifications\UserVerifyEmailNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -306,6 +308,53 @@ class UserAuthenticationApiTest extends TestCase
         $this->withToken($token)->postJson('/api/lightning/payments', [
             'payment_request' => 'lnbc1invalid',
         ])->assertUnprocessable()->assertJsonValidationErrors('idempotency_key');
+    }
+
+    public function test_customer_can_cancel_an_outgoing_lightning_payment_before_authorization(): void
+    {
+        $user = User::factory()->create([
+            'email_verified_at' => now(),
+            'profile_completed_at' => now(),
+            'two_factor_enabled_at' => now(),
+        ]);
+        $token = $this->issueToken($user);
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(),
+            'asset' => 'BTC',
+            'network' => 'testnet4',
+            'status' => 'active',
+        ]);
+        $payment = LightningPayment::query()->create([
+            'user_id' => $user->getKey(),
+            'wallet_id' => $wallet->id,
+            'reference' => 'LN-CUSTOMER-CANCEL-'.strtoupper(bin2hex(random_bytes(4))),
+            'network' => 'testnet4',
+            'direction' => LightningPayment::DIRECTION_OUTGOING,
+            'payment_hash' => bin2hex(random_bytes(32)),
+            'payment_request' => 'lntb-customer-cancel-test-invoice',
+            'amount_sats' => 10000,
+            'amount_msat' => 10000000,
+            'fee_limit_sats' => 100,
+            'fee_sats' => 0,
+            'total_debit_sats' => 0,
+            'status' => LightningPayment::STATUS_CANCELLED,
+            'expires_at' => now()->addHour(),
+            'challenge_expires_at' => now()->addMinutes(5),
+            'failure_reason' => 'The outgoing Lightning payment was cancelled before authorization.',
+            'metadata' => ['source' => 'user_api'],
+        ]);
+
+        $this->mock(LightningWalletService::class, function ($mock) use ($user, $payment) {
+            $mock->shouldReceive('cancelOutgoingPayment')->once()->withArgs(function ($owner, $paymentId, $request) use ($user, $payment): bool {
+                return $owner->is($user) && $paymentId === $payment->id && $request instanceof \Illuminate\Http\Request;
+            })->andReturn($payment);
+        });
+
+        $this->withToken($token)->postJson('/api/lightning/payments/'.$payment->id.'/cancel')
+            ->assertOk()
+            ->assertJsonPath('data.id', $payment->id)
+            ->assertJsonPath('data.direction', LightningPayment::DIRECTION_OUTGOING)
+            ->assertJsonPath('data.status', LightningPayment::STATUS_CANCELLED);
     }
 
     public function test_existing_wallet_ownership_relationships_use_the_user_uuid(): void

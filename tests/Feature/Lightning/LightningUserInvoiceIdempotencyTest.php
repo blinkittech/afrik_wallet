@@ -4,12 +4,16 @@ namespace Tests\Feature\Lightning;
 
 use App\Models\LightningPayment;
 use App\Models\User;
+use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinRpcClient;
 use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Ledger\LedgerService;
 use App\Services\Lightning\LightningWalletService;
 use App\Services\Lightning\LndRestClient;
+use App\Services\Lightning\LndInvoiceNotFoundException;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Str;
 use App\Services\Security\TwoFactorService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -62,7 +66,7 @@ class LightningUserInvoiceIdempotencyTest extends TestCase
             $activity,
         );
 
-        $key = (string) \Illuminate\Support\Str::uuid();
+        $key = (string) Str::uuid();
         $first = $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], $key);
         $second = $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], $key);
 
@@ -113,7 +117,7 @@ class LightningUserInvoiceIdempotencyTest extends TestCase
             $activity,
         );
 
-        $key = (string) \Illuminate\Support\Str::uuid();
+        $key = (string) Str::uuid();
         $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], $key);
 
         try {
@@ -170,7 +174,7 @@ class LightningUserInvoiceIdempotencyTest extends TestCase
             $activity,
         );
 
-        $key = (string) \Illuminate\Support\Str::uuid();
+        $key = (string) Str::uuid();
         $unknown = $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], $key);
         $this->assertSame(LightningPayment::STATUS_UNKNOWN, $unknown->status);
 
@@ -197,7 +201,7 @@ class LightningUserInvoiceIdempotencyTest extends TestCase
             'chains' => [['network' => 'testnet']], 'synced_to_chain' => true,
         ]);
         $lnd->shouldReceive('createInvoiceWithPreimage')->once()->andThrow(new RuntimeException('initial request failed'));
-        $lnd->shouldReceive('lookupInvoice')->once()->andThrow(new \App\Services\Lightning\LndInvoiceNotFoundException());
+        $lnd->shouldReceive('lookupInvoice')->once()->andThrow(new LndInvoiceNotFoundException());
         $lnd->shouldReceive('lookupInvoice')->once()->andReturnUsing(function (string $hash): array {
             return ['state' => 'OPEN', 'r_hash' => base64_encode(hex2bin($hash)), 'payment_request' => 'lntb-recreated-invoice', 'value_msat' => '10000000'];
         });
@@ -229,7 +233,7 @@ class LightningUserInvoiceIdempotencyTest extends TestCase
             $activity,
         );
 
-        $key = (string) \Illuminate\Support\Str::uuid();
+        $key = (string) Str::uuid();
         $unknown = $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], $key);
         $persistedHex = \Illuminate\Support\Facades\Crypt::decryptString(data_get($unknown->metadata, 'invoice_creation.preimage_encrypted'));
         $persistedPreimage = hex2bin($persistedHex);
@@ -238,6 +242,109 @@ class LightningUserInvoiceIdempotencyTest extends TestCase
         $this->assertSame($persistedPreimage, $expectedPreimage);
         $this->assertSame(LightningPayment::STATUS_PENDING, $unknown->fresh()->status);
         $this->assertSame('lntb-recreated-invoice', $unknown->fresh()->payment_request);
+    }
+
+    public function test_interrupted_creating_claim_is_recovered_after_restart_with_its_original_preimage(): void
+    {
+        config([
+            'bitcoin.enabled' => true,
+            'bitcoin.network' => 'testnet4',
+            'bitcoin.lightning.enabled' => true,
+            'bitcoin.lightning.network' => 'testnet',
+            'bitcoin.lightning.max_invoice_sats' => 100000000,
+        ]);
+
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(),
+            'asset' => 'BTC',
+            'network' => 'testnet',
+            'status' => 'active',
+        ]);
+        $preimage = random_bytes(32);
+        $paymentHash = hash('sha256', $preimage);
+        $payment = LightningPayment::query()->create([
+            'user_id' => $user->getKey(),
+            'wallet_id' => $wallet->getKey(),
+            'reference' => 'LN-INTERRUPTED-CREATE-'.strtoupper(bin2hex(random_bytes(4))),
+            'idempotency_key' => (string) Str::uuid(),
+            'network' => 'testnet',
+            'direction' => LightningPayment::DIRECTION_INCOMING,
+            'payment_hash' => $paymentHash,
+            'payment_request' => 'pending://afrik-lightning-invoice/interrupted',
+            'amount_sats' => 10000,
+            'amount_msat' => 10000000,
+            'fee_limit_sats' => 0,
+            'fee_sats' => 0,
+            'total_debit_sats' => 0,
+            'status' => LightningPayment::STATUS_CREATING,
+            'expires_at' => now()->subMinutes(6),
+            'metadata' => [
+                'source' => 'user_api',
+                'memo' => 'Restart recovery deposit',
+                'invoice_creation' => [
+                    'preimage_encrypted' => Crypt::encryptString(bin2hex($preimage)),
+                    'expiry_seconds' => 3600,
+                ],
+            ],
+        ]);
+
+        // created_at and updated_at are intentionally not mass assignable on
+        // LightningPayment. Persist the stale timestamps explicitly so this
+        // fixture genuinely represents a process interrupted more than five
+        // minutes ago and enters the reconciliation recovery path.
+        $interruptedAt = now()->subMinutes(6);
+        $payment->forceFill([
+            'created_at' => $interruptedAt,
+            'updated_at' => $interruptedAt,
+        ])->saveQuietly();
+        $this->assertTrue($payment->fresh()->created_at->lte(now()->subMinutes(5)));
+
+        $lnd = Mockery::mock(LndRestClient::class);
+        $lnd->shouldReceive('getInfo')->once()->andReturn([
+            'chains' => [['network' => 'testnet']], 'synced_to_chain' => true,
+        ]);
+        $lnd->shouldReceive('lookupInvoice')->once()->with($paymentHash)
+            ->andThrow(new LndInvoiceNotFoundException());
+        $lnd->shouldReceive('createInvoiceWithPreimage')->once()->withArgs(
+            function ($amount, $memo, $expiry, $persistedPreimage) use ($preimage): bool {
+                return $amount === 10000
+                    && $memo === 'Restart recovery deposit'
+                    && $expiry === 3600
+                    && hash_equals($preimage, $persistedPreimage);
+            }
+        )->andReturn([
+            'r_hash' => base64_encode(hex2bin($paymentHash)),
+            'payment_request' => 'lntb-restarted-invoice',
+        ]);
+        // The same reconciliation pass refreshes the newly recovered pending invoice.
+        $lnd->shouldReceive('lookupInvoice')->once()->with($paymentHash)->andReturn([
+            'state' => 'OPEN',
+            'r_hash' => base64_encode(hex2bin($paymentHash)),
+            'payment_request' => 'lntb-restarted-invoice',
+            'value_msat' => '10000000',
+        ]);
+
+        $bitcoin = Mockery::mock(BitcoinRpcClient::class);
+        $bitcoin->shouldReceive('getBlockchainInfo')->once()->andReturn([
+            'chain' => 'testnet4', 'initialblockdownload' => false,
+        ]);
+        $activity = Mockery::mock(ActivityLogger::class);
+        $activity->shouldReceive('log')->once();
+
+        $service = new LightningWalletService(
+            $lnd,
+            Mockery::mock(LedgerService::class),
+            Mockery::mock(BitcoinUserBalanceService::class),
+            $bitcoin,
+            Mockery::mock(TwoFactorService::class),
+            $activity,
+        );
+
+        $this->assertGreaterThanOrEqual(1, $service->reconcile(50));
+        $this->assertSame(LightningPayment::STATUS_PENDING, $payment->fresh()->status);
+        $this->assertSame('lntb-restarted-invoice', $payment->fresh()->payment_request);
+        $this->assertNull(data_get($payment->fresh()->metadata, 'invoice_creation.preimage_encrypted'));
     }
 
     public function test_recovered_settled_invoice_is_credited_once_after_exact_amount_verification(): void
@@ -286,7 +393,7 @@ class LightningUserInvoiceIdempotencyTest extends TestCase
             Mockery::mock(TwoFactorService::class), $activity,
         );
 
-        $payment = $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], (string) \Illuminate\Support\Str::uuid());
+        $payment = $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], (string) Str::uuid());
         $this->assertSame(LightningPayment::STATUS_UNKNOWN, $payment->status);
         $this->assertSame(1, $service->reconcile(50));
 
@@ -333,7 +440,7 @@ class LightningUserInvoiceIdempotencyTest extends TestCase
             $bitcoin, Mockery::mock(TwoFactorService::class), $activity,
         );
 
-        $payment = $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], (string) \Illuminate\Support\Str::uuid());
+        $payment = $service->createReceiveInvoice($user, 10000, 'Test deposit', ['source' => 'user_api'], (string) Str::uuid());
         $this->assertSame(0, $service->reconcile(50));
         $this->assertSame(LightningPayment::STATUS_UNKNOWN, $payment->fresh()->status);
         $this->assertStringStartsWith('pending://', $payment->fresh()->payment_request);

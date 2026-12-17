@@ -63,9 +63,15 @@ class UserBitcoinPayoutController extends Controller
 
         $user = $request->user();
         $network = (string) config('bitcoin.network', 'testnet4');
-        $idempotencyKey = trim((string) ($request->header('Idempotency-Key') ?: Str::uuid()));
-        if (strlen($idempotencyKey) > 100) {
-            throw ValidationException::withMessages(['idempotency_key' => 'The Idempotency-Key header must not exceed 100 characters.']);
+        $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
+        if (
+            strlen($idempotencyKey) < 8
+            || strlen($idempotencyKey) > 100
+            || ! preg_match('/^[A-Za-z0-9._:-]+$/', $idempotencyKey)
+        ) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'Provide an Idempotency-Key header containing 8 to 100 letters, numbers, dots, underscores, colons or hyphens.',
+            ]);
         }
         $amountSats = $this->btcToSatoshis($data['amount_btc']);
         if ($amountSats <= 0) {

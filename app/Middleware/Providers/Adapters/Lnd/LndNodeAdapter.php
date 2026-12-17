@@ -18,6 +18,7 @@ class LndNodeAdapter implements LightningNode
     public function lookupInvoice(string $paymentHashHex): array { return $this->lnd->lookupInvoice($paymentHashHex); }
     public function cancelInvoice(string $paymentHashHex): array { return $this->lnd->cancelInvoice($paymentHashHex); }
     public function decodePaymentRequest(string $paymentRequest): array { return $this->lnd->decodePaymentRequest($paymentRequest); }
+    public function estimatePaymentFee(string $paymentRequest, int $timeoutSeconds = 15): array { return $this->lnd->estimatePaymentFee($paymentRequest, $timeoutSeconds); }
     public function sendPayment(string $paymentRequest, int $feeLimitSats, int $timeoutSeconds = 30): array { return $this->lnd->sendPayment($paymentRequest, $feeLimitSats, $timeoutSeconds); }
     public function trackPayment(string $paymentHashHex): array { return $this->lnd->trackPayment($paymentHashHex); }
 }

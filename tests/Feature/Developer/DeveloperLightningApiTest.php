@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Lightning\LightningWalletService;
+use App\Services\Developer\DeveloperLightningApiService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -222,6 +223,78 @@ class DeveloperLightningApiTest extends TestCase
             'code' => '123456',
         ])->assertStatus(202)
             ->assertJsonPath('data.status', LightningPayment::STATUS_UNKNOWN);
+    }
+
+    public function test_send_payment_retry_recovers_payment_created_before_request_claim_was_linked(): void
+    {
+        $user = $this->readyUser();
+        [$apiKey, $token] = $this->createKey($user, ['lightning:pay']);
+        $account = DeveloperAccount::query()->where('user_id', $user->getKey())->firstOrFail();
+        $idempotencyKey = 'lightning-send-restart-1001';
+        $requestHash = hash('sha256', 'lnbc-restart-recovery-invoice');
+        $claim = DeveloperLightningApiRequest::query()->create([
+            'developer_account_id' => $account->id,
+            'developer_app_id' => $apiKey->developer_app_id,
+            'network' => $apiKey->network,
+            'user_id' => $user->getKey(),
+            'api_key_id' => $apiKey->id,
+            'operation' => 'send_payment',
+            'idempotency_hash' => hash('sha256', $idempotencyKey),
+            'request_hash' => $requestHash,
+            'reference' => (string) Str::uuid(),
+            'status' => DeveloperLightningApiRequest::STATUS_INITIATING,
+        ]);
+        $payment = $this->createLightningPayment($user, 'outgoing', LightningPayment::STATUS_PENDING_2FA);
+        $payment->forceFill([
+            'idempotency_key' => $claim->reference,
+            'metadata' => [
+                'source' => 'developer_api',
+                'developer_api' => [
+                    'developer_account_id' => $account->id,
+                    'api_key_id' => $apiKey->id,
+                    'developer_app_id' => $apiKey->developer_app_id,
+                    'request_id' => $claim->reference,
+                    'operation' => 'send_payment',
+                ],
+            ],
+        ])->save();
+
+        $this->mock(LightningWalletService::class, function ($mock) {
+            $mock->shouldNotReceive('prepareOutgoing');
+        });
+
+        $this->withToken($token)->postJson('/api/v1/lightning/payments', [
+            'payment_request' => 'lnbc-restart-recovery-invoice',
+        ], ['Idempotency-Key' => $idempotencyKey])
+            ->assertOk()
+            ->assertJsonPath('data.id', $payment->id)
+            ->assertJsonPath('data.status', LightningPayment::STATUS_PENDING_2FA);
+
+        $this->assertSame($payment->id, $claim->fresh()->lightning_payment_id);
+        $this->assertSame(DeveloperLightningApiRequest::STATUS_READY, $claim->fresh()->status);
+        $this->assertDatabaseCount('lightning_payments', 1);
+    }
+
+    public function test_developer_can_cancel_an_outgoing_payment_before_authorization(): void
+    {
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:pay']);
+        $payment = $this->createLightningPayment($user, 'outgoing', LightningPayment::STATUS_CANCELLED);
+
+        $this->mock(DeveloperLightningApiService::class, function ($mock) use ($user, $payment) {
+            $mock->shouldReceive('assertAccess')->once();
+            $mock->shouldReceive('cancelPayment')->once()->withArgs(function ($owner, $apiKey, $paymentId, $request) use ($user, $payment): bool {
+                return $owner->is($user)
+                    && $paymentId === $payment->id
+                    && $request instanceof \Illuminate\Http\Request;
+            })->andReturn($payment);
+        });
+
+        $this->withToken($token)->postJson('/api/v1/lightning/payments/'.$payment->id.'/cancel')
+            ->assertOk()
+            ->assertJsonPath('data.id', $payment->id)
+            ->assertJsonPath('data.direction', LightningPayment::DIRECTION_OUTGOING)
+            ->assertJsonPath('data.status', LightningPayment::STATUS_CANCELLED);
     }
 
     public function test_lightning_mainnet_cannot_be_accessed_with_a_test_api_key(): void

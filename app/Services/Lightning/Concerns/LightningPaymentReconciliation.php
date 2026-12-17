@@ -7,6 +7,7 @@ use App\Models\BitcoinPayout;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\LedgerAccount;
 use App\Models\LightningPayment;
+use App\Models\TransactionLimitReservation;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
@@ -115,6 +116,10 @@ public function reconcile(int $limit = 50): int
         }
     }
 
+    // Repair the small crash window between a terminal payment transition and
+    // consuming/releasing its separate compliance allowance reservation.
+    $processed += $this->reconcileTerminalOutgoingLimitReservations($network, $limit);
+
     return $processed;
 }
 
@@ -177,8 +182,14 @@ private function expirePendingOutgoingAuthorizations(string $network, int $limit
         if ($didExpire) {
             $expiredRecord = LightningPayment::query()->find($candidate->getKey());
             if ($expiredRecord) {
-                app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
-                    ->release('lightning_send', $expiredRecord->reference, 'Authorization or invoice expired before the Lightning payment was sent.');
+                try {
+                    app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                        ->release('lightning_send', $expiredRecord->reference, 'Authorization or invoice expired before the Lightning payment was sent.');
+                } catch (Throwable $exception) {
+                    // The terminal payment state is durable. A later reconciliation
+                    // pass repairs the still-reserved allowance without sending BTC.
+                    report($exception);
+                }
             }
             $expired++;
         }
@@ -187,6 +198,62 @@ private function expirePendingOutgoingAuthorizations(string $network, int $limit
     return $expired;
 }
 
+
+private function reconcileTerminalOutgoingLimitReservations(string $network, int $limit): int
+{
+    $payments = LightningPayment::query()
+        ->where('network', $network)
+        ->where('direction', LightningPayment::DIRECTION_OUTGOING)
+        ->where(function ($query) {
+            $query->whereIn('status', [LightningPayment::STATUS_FAILED, LightningPayment::STATUS_EXPIRED])
+                ->orWhere(function ($success) {
+                    $success->where('status', LightningPayment::STATUS_SUCCEEDED)
+                        ->whereNotNull('ledger_posted_at');
+                });
+        })
+        ->whereExists(function ($query) {
+            $query->selectRaw('1')
+                ->from('transaction_limit_reservations')
+                ->whereColumn('transaction_limit_reservations.transaction_reference', 'lightning_payments.reference')
+                ->where('transaction_limit_reservations.transaction_type', 'lightning_send')
+                ->where('transaction_limit_reservations.status', TransactionLimitReservation::RESERVED);
+        })
+        ->orderBy('id')
+        ->limit(max(1, min($limit, 250)))
+        ->get();
+
+    $repaired = 0;
+    foreach ($payments as $payment) {
+        try {
+            if ($payment->status === LightningPayment::STATUS_SUCCEEDED) {
+                app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                    ->consume('lightning_send', $payment->reference);
+            } else {
+                app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                    ->release('lightning_send', $payment->reference, 'LND confirmed that the outgoing Lightning payment did not settle.');
+            }
+            $repaired++;
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    return $repaired;
+}
+
+private function isValidLightningPaymentResultInteger(mixed $value): bool
+{
+    if (is_int($value)) {
+        return $value >= 0;
+    }
+    if (! is_string($value) || ! preg_match('/^(0|[1-9][0-9]*)$/', $value)) {
+        return false;
+    }
+
+    $maximum = (string) PHP_INT_MAX;
+    return strlen($value) < strlen($maximum)
+        || (strlen($value) === strlen($maximum) && strcmp($value, $maximum) <= 0);
+}
 
 private function applyOutgoingUpdate(LightningPayment $payment, array $result, ?User $user): LightningPayment
 {
@@ -215,10 +282,12 @@ private function applyOutgoingUpdate(LightningPayment $payment, array $result, ?
         }
 
         if ($state === 'SUCCEEDED') {
-            if (! array_key_exists('value_sat', $result) || ! array_key_exists('fee_sat', $result)) {
+            if (! array_key_exists('value_sat', $result) || ! array_key_exists('fee_sat', $result)
+                || ! $this->isValidLightningPaymentResultInteger($result['value_sat'])
+                || ! $this->isValidLightningPaymentResultInteger($result['fee_sat'])) {
                 $record->forceFill([
                     'status' => LightningPayment::STATUS_UNKNOWN,
-                    'failure_reason' => 'LND omitted the settled amount or actual fee. Manual reconciliation is required.',
+                    'failure_reason' => 'LND omitted or returned malformed settled amount or actual fee values. Manual reconciliation is required.',
                 ])->save();
                 return $record->fresh();
             }

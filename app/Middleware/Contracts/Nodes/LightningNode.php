@@ -18,6 +18,9 @@ interface LightningNode
 
     public function decodePaymentRequest(string $paymentRequest): array;
 
+    /** Estimate the lower-bound route fee for a fixed-amount BOLT11 payment request. */
+    public function estimatePaymentFee(string $paymentRequest, int $timeoutSeconds = 15): array;
+
     public function sendPayment(string $paymentRequest, int $feeLimitSats, int $timeoutSeconds = 30): array;
 
     public function trackPayment(string $paymentHashHex): array;

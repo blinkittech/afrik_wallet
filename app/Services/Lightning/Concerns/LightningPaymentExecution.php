@@ -27,6 +27,61 @@ trait LightningPaymentExecution
 {
 
 
+public function cancelOutgoingPayment(User $user, int $paymentId, Request $request): LightningPayment
+{
+    return DB::transaction(function () use ($user, $paymentId, $request): LightningPayment {
+        // Keep the same user -> payment lock order as authorization and expiry.
+        $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+        $record = LightningPayment::query()
+            ->where('user_id', $lockedUser->getKey())
+            ->whereKey($paymentId)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        if ($record->direction !== LightningPayment::DIRECTION_OUTGOING) {
+            throw ValidationException::withMessages(['payment' => 'Only outgoing Lightning payments can be cancelled here.']);
+        }
+
+        if ($record->status === LightningPayment::STATUS_CANCELLED) {
+            app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+                ->release('lightning_send', $record->reference, 'Outgoing Lightning payment cancelled before authorization.');
+            return $record->fresh();
+        }
+
+        if ($record->status !== LightningPayment::STATUS_PENDING_2FA
+            || $record->reserved_at !== null
+            || $record->authorized_at !== null) {
+            throw ValidationException::withMessages([
+                'payment' => 'A Lightning payment can only be cancelled before authorization and execution have started.',
+            ]);
+        }
+
+        $record->forceFill([
+            'status' => LightningPayment::STATUS_CANCELLED,
+            'failure_reason' => 'The outgoing Lightning payment was cancelled before authorization.',
+        ])->save();
+
+        // This is a database-backed allowance reservation. Releasing it inside
+        // the same transaction makes cancellation and allowance release atomic.
+        app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
+            ->release('lightning_send', $record->reference, 'Outgoing Lightning payment cancelled before authorization.');
+
+        $this->activityLogger->log(
+            'lightning.wallet.payment_cancelled',
+            $lockedUser,
+            'An outgoing Lightning payment was cancelled before authorization and execution.',
+            [
+                'reference' => $record->reference,
+                'payment_hash' => $record->payment_hash,
+                'network' => $record->network,
+            ],
+            $request
+        );
+
+        return $record->fresh();
+    }, 3);
+}
+
 public function authorizeAndSend(User $user, int $paymentId, string $code, Request $request): LightningPayment
 {
     $this->assertNetworkReady();

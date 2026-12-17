@@ -116,6 +116,23 @@ class LndRestClient implements LightningNode
 
 
     /**
+     * Estimate the lower-bound route fee for a fixed-amount BOLT11 invoice.
+     * LND's EstimateRouteFee accepts payment_request plus a probe timeout.
+     */
+    public function estimatePaymentFee(string $paymentRequest, int $timeoutSeconds = 15): array
+    {
+        if ($paymentRequest === '' || strlen($paymentRequest) > 5000
+            || $timeoutSeconds < 1 || $timeoutSeconds > 60) {
+            throw new RuntimeException('Invalid Lightning payment request or fee-estimation timeout.');
+        }
+
+        return $this->send('POST', '/v2/router/route/estimatefee', [
+            'payment_request' => $paymentRequest,
+            'timeout' => $timeoutSeconds,
+        ]);
+    }
+
+    /**
      * Send a Lightning payment and return the final update from LND's
      * newline-delimited streaming response.
      */

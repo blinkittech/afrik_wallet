@@ -122,6 +122,27 @@ class LndRestClientTest extends TestCase
         );
     }
 
+    public function test_it_estimates_route_fee_for_a_payment_request(): void
+    {
+        Http::fake([
+            'https://127.0.0.1:8080/v2/router/route/estimatefee' => Http::response([
+                'routing_fee_msat' => '2500',
+                'time_lock_delay' => '40',
+                'failure_reason' => 'FAILURE_REASON_NONE',
+            ]),
+        ]);
+
+        $estimate = (new LndRestClient())->estimatePaymentFee('lnbc-valid-estimate-invoice', 12);
+
+        $this->assertSame('2500', $estimate['routing_fee_msat']);
+        Http::assertSent(fn ($request): bool =>
+            $request->method() === 'POST'
+            && $request->url() === 'https://127.0.0.1:8080/v2/router/route/estimatefee'
+            && $request['payment_request'] === 'lnbc-valid-estimate-invoice'
+            && (int) $request['timeout'] === 12
+        );
+    }
+
     public function test_it_parses_the_final_update_from_the_lnd_send_payment_stream(): void
     {
         Http::fake([

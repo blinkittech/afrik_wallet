@@ -130,7 +130,18 @@ class DeveloperLightningController extends Controller
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);
-            return $this->error('payment_preparation_failed', 'The Lightning payment could not be prepared.', 503);
+            $reference = $this->requestReference($request, 'send_payment');
+            if ($reference === null) {
+                return $this->error('payment_preparation_failed', 'The Lightning payment could not be prepared.', 503);
+            }
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'payment_preparation_outcome_unknown',
+                    'message' => 'The payment preparation result is uncertain. Check this request reference before retrying.',
+                    'request_reference' => $reference,
+                ],
+            ], 503);
         }
     }
 
@@ -213,6 +224,25 @@ class DeveloperLightningController extends Controller
         } catch (Throwable $exception) {
             report($exception);
             return $this->error('lightning_request_status_unavailable', 'The Lightning request status is temporarily unavailable.', 503);
+        }
+    }
+
+    public function cancelPayment(Request $request, int $payment, DeveloperLightningApiService $service): JsonResponse
+    {
+        try {
+            $apiKey = $this->apiKey($request);
+            $service->assertAccess($request->user(), $apiKey);
+            $record = $service->cancelPayment($request->user(), $apiKey, $payment, $request);
+            return response()->json(['success' => true, 'data' => $this->formatPayment($record)]);
+        } catch (ValidationException $exception) {
+            return $this->validationError($exception);
+        } catch (ModelNotFoundException) {
+            return $this->error('lightning_payment_not_found', 'The Lightning payment could not be found.', 404);
+        } catch (ForbiddenHttpException $exception) {
+            return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
+        } catch (Throwable $exception) {
+            report($exception);
+            return $this->error('lightning_payment_cancel_unavailable', 'The Lightning payment could not be cancelled. Refresh its status before retrying.', 503);
         }
     }
 
@@ -320,11 +350,16 @@ class DeveloperLightningController extends Controller
             return null;
         }
 
-        return DeveloperLightningApiRequest::query()
+        $query = DeveloperLightningApiRequest::query()
             ->where('user_id', $request->user()->getKey())
             ->where('operation', $operation)
-            ->where('idempotency_hash', hash('sha256', $key))
-            ->value('reference');
+            ->where('idempotency_hash', hash('sha256', $key));
+        $apiKey = $request->attributes->get('developer_api_key');
+        if ($apiKey instanceof DeveloperApiKey) {
+            $query->where('developer_app_id', $apiKey->developer_app_id)
+                ->where('network', $apiKey->network);
+        }
+        return $query->value('reference');
     }
 
     private function apiKey(Request $request): DeveloperApiKey
@@ -356,6 +391,7 @@ class DeveloperLightningController extends Controller
             'amount_sats' => (int) $payment->amount_sats,
             'amount_btc' => $this->formatBtc((int) $payment->amount_sats),
             'fee_limit_sats' => (int) $payment->fee_limit_sats,
+            'estimated_fee_sats' => data_get($payment->metadata, 'fee_estimate.estimated_fee_sats'),
             'fee_sats' => (int) $payment->fee_sats,
             'total_debit_sats' => (int) $payment->total_debit_sats,
             'status' => $payment->status,

@@ -54,13 +54,18 @@ public function prepareOutgoing(
     $hash = strtolower((string) ($decoded['payment_hash'] ?? ''));
     $amountMsatRaw = $decoded['num_msat'] ?? null;
     if ($amountMsatRaw === null) {
-        $satoshisRaw = $decoded['num_satoshis'] ?? 0;
-        $amountMsatRaw = is_numeric($satoshisRaw) ? ((int) $satoshisRaw * 1000) : 0;
+        $satoshisRaw = $decoded['num_satoshis'] ?? null;
+        if (! $this->isValidLightningUnsignedInteger($satoshisRaw)
+            || (int) $satoshisRaw > intdiv(PHP_INT_MAX, 1000)) {
+            throw ValidationException::withMessages(['payment_request' => 'The Lightning invoice amount is invalid or too large.']);
+        }
+        $amountMsat = (int) $satoshisRaw * 1000;
+    } else {
+        if (! $this->isValidLightningUnsignedInteger($amountMsatRaw)) {
+            throw ValidationException::withMessages(['payment_request' => 'The Lightning invoice amount is invalid or too large.']);
+        }
+        $amountMsat = (int) $amountMsatRaw;
     }
-    if (! is_numeric($amountMsatRaw) || (float) $amountMsatRaw > PHP_INT_MAX) {
-        throw ValidationException::withMessages(['payment_request' => 'The Lightning invoice amount is invalid or too large.']);
-    }
-    $amountMsat = (int) $amountMsatRaw;
     $createdAt = (int) ($decoded['timestamp'] ?? 0);
     $expirySeconds = (int) ($decoded['expiry'] ?? 0);
 
@@ -87,7 +92,25 @@ public function prepareOutgoing(
         throw ValidationException::withMessages(['payment_request' => 'The invoice amount is too large.']);
     }
 
-    $payment = DB::transaction(function () use ($user, $paymentRequest, $hash, $amountMsat, $createdAt, $expirySeconds, $network, $amountSats, $feeLimit, $sourceMetadata, $idempotencyKey, $requestHash): LightningPayment {
+    // Estimate before creating a local payment or reserving allowance. This is
+    // a lower-bound route estimate, not a guarantee of the final routing fee.
+    $feeEstimate = $this->lnd->estimatePaymentFee(
+        $paymentRequest,
+        max(1, min(60, (int) config('bitcoin.lightning.payment_fee_estimate_timeout_seconds', 15)))
+    );
+    $estimatedFeeMsatRaw = $feeEstimate['routing_fee_msat'] ?? null;
+    $failureReason = strtoupper((string) ($feeEstimate['failure_reason'] ?? ''));
+    if (! $this->isValidLightningUnsignedInteger($estimatedFeeMsatRaw)
+        || ! in_array($failureReason, ['', '0', 'FAILURE_REASON_NONE'], true)) {
+        throw ValidationException::withMessages(['payment_request' => 'AFRIK could not obtain a valid Lightning route fee estimate for this invoice.']);
+    }
+    $estimatedFeeMsat = (int) $estimatedFeeMsatRaw;
+    $estimatedFeeSats = intdiv($estimatedFeeMsat, 1000) + (($estimatedFeeMsat % 1000) > 0 ? 1 : 0);
+    if ($estimatedFeeSats > $feeLimit) {
+        throw ValidationException::withMessages(['payment_request' => 'The estimated Lightning routing fee exceeds AFRIK maximum permitted fee.']);
+    }
+
+    $payment = DB::transaction(function () use ($user, $paymentRequest, $hash, $amountMsat, $createdAt, $expirySeconds, $network, $amountSats, $feeLimit, $estimatedFeeMsat, $estimatedFeeSats, $feeEstimate, $sourceMetadata, $idempotencyKey, $requestHash): LightningPayment {
         $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
         if ($idempotencyKey !== null) {
             $existing = LightningPayment::query()->where('idempotency_key', $idempotencyKey)->first();
@@ -117,6 +140,15 @@ public function prepareOutgoing(
             'source' => 'user_wallet_send',
             'lightning_network' => $network,
         ], $sourceMetadata);
+        $metadata['fee_estimate'] = [
+            'source' => 'lnd_estimate_route_fee',
+            'estimated_fee_msat' => $estimatedFeeMsat,
+            'estimated_fee_sats' => $estimatedFeeSats,
+            'time_lock_delay' => isset($feeEstimate['time_lock_delay']) && $this->isValidLightningUnsignedInteger($feeEstimate['time_lock_delay'])
+                ? (int) $feeEstimate['time_lock_delay']
+                : null,
+            'estimated_at' => now()->toIso8601String(),
+        ];
         if ($idempotencyKey !== null) {
             $metadata['user_api'] = ['request_hash' => $requestHash];
         }
@@ -155,5 +187,19 @@ public function prepareOutgoing(
         ]);
 
     return $payment;
+}
+
+private function isValidLightningUnsignedInteger(mixed $value): bool
+{
+    if (is_int($value)) {
+        return $value >= 0;
+    }
+    if (! is_string($value) || ! preg_match('/^(0|[1-9][0-9]*)$/', $value)) {
+        return false;
+    }
+
+    $maximum = (string) PHP_INT_MAX;
+    return strlen($value) < strlen($maximum)
+        || (strlen($value) === strlen($maximum) && strcmp($value, $maximum) <= 0);
 }
 }

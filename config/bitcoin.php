@@ -97,6 +97,7 @@ return [
         'max_payment_fee_sats' => (int) env('LND_MAX_PAYMENT_FEE_SATS', 5000),
         'max_payment_sats' => (int) env('LND_MAX_PAYMENT_SATS', 100000000),
         'payment_timeout_seconds' => (int) env('LND_PAYMENT_TIMEOUT_SECONDS', 60),
+        'payment_fee_estimate_timeout_seconds' => (int) env('LND_PAYMENT_FEE_ESTIMATE_TIMEOUT_SECONDS', 15),
 
     ],
 

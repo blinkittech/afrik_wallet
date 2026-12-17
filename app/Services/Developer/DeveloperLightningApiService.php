@@ -258,10 +258,11 @@ class DeveloperLightningApiService
                 ['developer_api' => [
                     'developer_account_id' => $claim->developer_account_id,
                     'api_key_id' => $apiKey->id,
-                'developer_app_id' => $apiKey->developer_app_id,
+                    'developer_app_id' => $apiKey->developer_app_id,
                     'request_id' => $claim->reference,
                     'operation' => 'send_payment',
-                ]]
+                ]],
+                $claim->reference
             );
 
             $claim->forceFill([
@@ -292,7 +293,10 @@ class DeveloperLightningApiService
             $payment = LightningPayment::query()
                 ->where('user_id', $user->getKey())
                 ->where('direction', LightningPayment::DIRECTION_OUTGOING)
-                ->where('metadata->developer_api->request_id', $claim->reference)
+                ->where(function ($query) use ($claim) {
+                    $query->where('idempotency_key', $claim->reference)
+                        ->orWhere('metadata->developer_api->request_id', $claim->reference);
+                })
                 ->first();
 
             if ($payment) {
@@ -346,6 +350,16 @@ class DeveloperLightningApiService
         );
 
         return $updated;
+    }
+
+    public function cancelPayment(User $user, DeveloperApiKey $apiKey, int $paymentId, Request $request): LightningPayment
+    {
+        $payment = $this->ownedPayment($user, $apiKey, $paymentId);
+        if ($payment->direction !== LightningPayment::DIRECTION_OUTGOING) {
+            throw ValidationException::withMessages(['payment' => 'Only outgoing Lightning payments can be cancelled here.']);
+        }
+
+        return $this->lightning->cancelOutgoingPayment($user, $payment->id, $request);
     }
 
     public function payment(User $user, DeveloperApiKey $apiKey, int $paymentId, bool $refresh = true): LightningPayment
@@ -481,6 +495,29 @@ class DeveloperLightningApiService
                     if ($payment) {
                         return [$existing, $payment];
                     }
+                }
+
+                // Recover a payment created just before the process stopped,
+                // when the request claim had not yet stored its payment ID.
+                $direction = $operation === 'send_payment'
+                    ? LightningPayment::DIRECTION_OUTGOING
+                    : LightningPayment::DIRECTION_INCOMING;
+                $payment = LightningPayment::query()
+                    ->where('user_id', $user->getKey())
+                    ->where('direction', $direction)
+                    ->where(function ($query) use ($existing) {
+                        $query->where('idempotency_key', $existing->reference)
+                            ->orWhere('metadata->developer_api->request_id', $existing->reference);
+                    })
+                    ->first();
+                if ($payment) {
+                    $unknown = in_array($payment->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true);
+                    $existing->forceFill([
+                        'status' => $unknown ? DeveloperLightningApiRequest::STATUS_UNKNOWN : DeveloperLightningApiRequest::STATUS_READY,
+                        'lightning_payment_id' => $payment->id,
+                        'failure_code' => $unknown ? $existing->failure_code : null,
+                    ])->save();
+                    return [$existing->fresh(), $payment];
                 }
 
                 throw new ConflictHttpException(
