@@ -202,7 +202,7 @@ class DeveloperComplianceController extends Controller
 
         $file = $data['document'];
         $disk = (string) config('developer_compliance.disk', 'local');
-        if ($disk === 'public') {
+        if ($disk === 'public' || config("filesystems.disks.{$disk}.visibility") === 'public') {
             return response()->json(['success' => false, 'error' => ['code' => 'private_storage_required', 'message' => 'Compliance documents must use private storage.']], 500);
         }
 
@@ -224,7 +224,7 @@ class DeveloperComplianceController extends Controller
                     'application_id' => $lockedApplication->getKey(),
                     'uploaded_by' => $user->getKey(),
                     'document_type' => $data['document_type'],
-                    'original_filename' => substr(basename($file->getClientOriginalName()), 0, 255),
+                    'original_filename' => $this->safeOriginalFilename($file->getClientOriginalName()),
                     'storage_disk' => $disk,
                     'storage_path' => $storagePath,
                     'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
@@ -254,7 +254,11 @@ class DeveloperComplianceController extends Controller
     {
         $document->loadMissing('application.developerAccount');
         abort_unless((string) $document->application->developerAccount->user_id === (string) $request->user()->getKey(), 403);
-        abort_if($document->storage_disk === 'public', 404);
+        abort_if(
+            $document->storage_disk === 'public'
+                || config("filesystems.disks.{$document->storage_disk}.visibility") === 'public',
+            404
+        );
         abort_unless(Storage::disk($document->storage_disk)->exists($document->storage_path), 404);
 
         $activity->log('developer.compliance.document_downloaded', $request->user(), 'Downloaded a compliance document.', [
@@ -269,6 +273,15 @@ class DeveloperComplianceController extends Controller
             'Cache-Control' => 'private, no-store, max-age=0',
             'Pragma' => 'no-cache',
         ]);
+    }
+
+    private function safeOriginalFilename(string $filename): string
+    {
+        $filename = basename(str_replace('\\', '/', $filename));
+        $filename = preg_replace('/[\\x00-\\x1F\\x7F]/u', '', $filename) ?? '';
+        $filename = trim($filename);
+
+        return mb_substr($filename !== '' ? $filename : 'document', 0, 255);
     }
 
     private function presentApplication(DeveloperComplianceApplication $application): array

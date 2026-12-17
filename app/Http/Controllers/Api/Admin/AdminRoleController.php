@@ -201,6 +201,14 @@ class AdminRoleController extends Controller
         }
 
         $result = DB::transaction(function () use ($request, $user, $data, $actor) {
+            // Use the same administrator lock order as account-status changes so
+            // concurrent role changes cannot race the last-admin safeguard.
+            User::query()
+                ->where('is_admin', true)
+                ->orderBy('uuid')
+                ->lockForUpdate()
+                ->get(['uuid']);
+
             $target = User::query()->whereKey($user)->lockForUpdate()->firstOrFail();
             $before = $target->adminRoles()->pluck('slug')->all();
             $requested = array_values($data['roles']);

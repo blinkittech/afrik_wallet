@@ -97,6 +97,31 @@ class CustomerKycApiTest extends TestCase
         $this->assertTrue($customer->fresh()->kycProfile->isVerified());
     }
 
+    public function test_admin_cannot_start_review_of_their_own_kyc_profile(): void
+    {
+        $admin = $this->adminUser();
+        $profile = $admin->kycProfile()->create([
+            'legal_name' => 'Administrator Applicant',
+            'date_of_birth' => '1990-01-01',
+            'nationality' => 'CM',
+            'residence_country' => 'CM',
+            'identity_document_type' => 'national_id',
+            'identity_document_number' => 'ADMIN-CNI-001',
+            'status' => CustomerKycProfile::STATUS_SUBMITTED,
+            'submitted_at' => now(),
+        ]);
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson("/api/admin/kyc/applications/{$profile->id}/start-review")
+            ->assertForbidden();
+
+        $this->assertSame(CustomerKycProfile::STATUS_SUBMITTED, $profile->fresh()->status);
+        $this->assertDatabaseMissing('customer_kyc_reviews', [
+            'kyc_profile_id' => $profile->id,
+            'reviewed_by' => $admin->getKey(),
+        ]);
+    }
+
     public function test_customer_can_respond_to_additional_information_request_and_then_be_rejected(): void
     {
         Storage::fake('local');
@@ -164,6 +189,97 @@ class CustomerKycApiTest extends TestCase
         ])->assertOk()->assertJsonPath('data.status', 'verified');
 
         $this->assertTrue($customer->fresh()->kycProfile->isVerified());
+    }
+
+    public function test_customer_kyc_upload_rejects_content_that_does_not_match_an_allowed_document_type(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create(['email_verified_at' => now(), 'profile_completed_at' => now()]);
+        $user->kycProfile()->create([
+            'legal_name' => 'MIME Validation Customer',
+            'date_of_birth' => '1990-01-01',
+            'nationality' => 'CM',
+            'residence_country' => 'CM',
+            'identity_document_type' => 'national_id',
+            'identity_document_number' => 'MIME-VALIDATION-001',
+        ]);
+
+        $response = $this->withToken($this->issueToken($user))->post('/api/auth/kyc/documents', [
+            'document_type' => 'national_id',
+            'document' => UploadedFile::fake()->createWithContent('identity.jpg', 'This is plain text, not an image.'),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertUnprocessable();
+        $this->assertDatabaseCount('customer_kyc_documents', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_customer_kyc_upload_rejects_public_storage(): void
+    {
+        Storage::fake('public');
+        config(['customer_kyc.disk' => 'public']);
+
+        $user = User::factory()->create(['email_verified_at' => now(), 'profile_completed_at' => now()]);
+        $user->kycProfile()->create([
+            'legal_name' => 'Private Storage Customer',
+            'date_of_birth' => '1990-01-01',
+            'nationality' => 'CM',
+            'residence_country' => 'CM',
+            'identity_document_type' => 'national_id',
+            'identity_document_number' => 'PRIVATE-STORE-001',
+        ]);
+
+        $response = $this->withToken($this->issueToken($user))->post('/api/auth/kyc/documents', [
+            'document_type' => 'national_id',
+            'document' => UploadedFile::fake()->create('identity.jpg', 100, 'image/jpeg'),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertStatus(500)->assertJsonPath('error.code', 'private_storage_required');
+        $this->assertDatabaseCount('customer_kyc_documents', 0);
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_admin_kyc_document_download_is_audited_and_sent_with_private_headers(): void
+    {
+        Storage::fake('local');
+
+        $customer = User::factory()->create();
+        $profile = $customer->kycProfile()->create([
+            'legal_name' => 'Download Test Customer',
+            'date_of_birth' => '1990-01-01',
+            'nationality' => 'CM',
+            'residence_country' => 'CM',
+            'identity_document_type' => 'national_id',
+            'identity_document_number' => 'DOWNLOAD-001',
+        ]);
+        $path = 'customer-kyc/'.$customer->getKey().'/'.$profile->reference.'/identity.pdf';
+        Storage::disk('local')->put($path, "%PDF-1.4\nAFRIK test document\n%%EOF");
+        $document = $profile->documents()->create([
+            'uploaded_by' => $customer->getKey(),
+            'document_type' => 'national_id',
+            'original_filename' => 'identity.pdf',
+            'storage_disk' => 'local',
+            'storage_path' => $path,
+            'mime_type' => 'application/pdf',
+            'size_bytes' => Storage::disk('local')->size($path),
+            'sha256' => hash('sha256', Storage::disk('local')->get($path)),
+            'verification_status' => 'pending',
+        ]);
+
+        $admin = $this->adminUser();
+        $response = $this->withToken($this->issueToken($admin))
+            ->get("/api/admin/kyc/applications/{$profile->getKey()}/documents/{$document->getKey()}/download");
+
+        $response->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Cache-Control', 'private, no-store, max-age=0')
+            ->assertHeader('Pragma', 'no-cache');
+
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $admin->getKey(),
+            'event' => 'customer_kyc.document_downloaded',
+        ]);
     }
 
     private function adminUser(): User

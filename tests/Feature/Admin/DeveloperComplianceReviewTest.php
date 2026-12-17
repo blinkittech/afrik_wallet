@@ -24,6 +24,20 @@ class DeveloperComplianceReviewTest extends TestCase
             ->assertJsonPath('error.code', 'admin_access_required');
     }
 
+    public function test_admin_cannot_review_their_own_developer_compliance_application(): void
+    {
+        $admin = $this->createReadyUser(['is_admin' => true]);
+        ['account' => $account, 'application' => $application] = $this->createComplianceApplication([], $admin);
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson("/api/admin/developer/compliance/applications/{$application->id}/start-review")
+            ->assertForbidden();
+
+        $this->assertSame(DeveloperComplianceApplication::STATUS_SUBMITTED, $application->fresh()->status);
+        $this->assertSame(DeveloperAccount::LIVE_PENDING, $account->fresh()->live_access_status);
+        $this->assertNull($application->fresh()->reviewed_by);
+    }
+
     public function test_admin_can_move_submitted_application_into_review(): void
     {
         $admin = $this->createReadyUser(['is_admin' => true]);

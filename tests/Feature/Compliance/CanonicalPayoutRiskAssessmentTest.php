@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Compliance;
 
+use Illuminate\Support\Str;
+
 use App\Middleware\Compliance\Risk\PayoutRiskAssessmentService;
 use App\Models\PayoutRiskAssessment;
 use App\Models\PayoutTransaction;
@@ -13,6 +15,46 @@ use Tests\TestCase;
 class CanonicalPayoutRiskAssessmentTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_admin_cannot_decide_a_risk_assessment_for_their_own_transaction(): void
+    {
+        $admin = User::factory()->create([
+            'email_verified_at' => now(),
+            'profile_completed_at' => now(),
+            'two_factor_enabled_at' => now(),
+            'is_admin' => true,
+        ]);
+        $token = Str::random(80);
+        $admin->forceFill([
+            'api_token_hash' => hash('sha256', $token),
+            'api_token_expires_at' => now()->addDay(),
+        ])->save();
+
+        $assessment = PayoutRiskAssessment::query()->create([
+            'payout_id' => null,
+            'payout_transaction_id' => null,
+            'bitcoin_payout_id' => null,
+            'lightning_payment_id' => null,
+            'user_id' => $admin->getKey(),
+            'country_code' => 'CM',
+            'currency_code' => 'XAF',
+            'amount_minor' => 1000,
+            'risk_score' => 90,
+            'decision' => 'manual_review',
+            'status' => PayoutRiskAssessment::STATUS_PENDING,
+            'reasons' => ['self-review regression test'],
+        ]);
+
+        $this->withToken($token)
+            ->postJson("/api/admin/compliance/payout-risk-assessments/{$assessment->id}/decision", [
+                'decision' => 'clear',
+                'reason' => 'Attempt to clear a risk assessment belonging to the reviewer.',
+            ])
+            ->assertForbidden();
+
+        $this->assertSame(PayoutRiskAssessment::STATUS_PENDING, $assessment->fresh()->status);
+        $this->assertNull($assessment->fresh()->reviewed_by);
+    }
 
     public function test_high_value_canonical_payout_creates_risk_assessment_without_legacy_row(): void
     {

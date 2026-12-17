@@ -107,6 +107,11 @@ class PayoutRiskAssessmentController extends Controller
             $preview = PayoutRiskAssessment::query()->findOrFail($assessment);
             \App\Models\User::query()->whereKey($preview->user_id)->lockForUpdate()->firstOrFail();
             $record = PayoutRiskAssessment::query()->whereKey($assessment)->lockForUpdate()->firstOrFail();
+            abort_if(
+                (string) $record->user_id === (string) $request->user()->getKey(),
+                403,
+                'Administrators cannot decide risk assessments for their own transactions.'
+            );
             abort_unless($record->status === PayoutRiskAssessment::STATUS_PENDING, 409, 'This risk assessment has already been reviewed.');
             $status = $data['decision'] === 'clear' ? PayoutRiskAssessment::STATUS_CLEARED : PayoutRiskAssessment::STATUS_BLOCKED;
             $record->forceFill([

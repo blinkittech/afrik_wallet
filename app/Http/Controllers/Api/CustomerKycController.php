@@ -45,10 +45,25 @@ class CustomerKycController extends Controller
     {
         $data = $request->validate([
             'document_type' => ['required', Rule::in(config('customer_kyc.document_types', ['national_id', 'passport', 'proof_of_address']))],
-            'document' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.(int) config('customer_kyc.max_file_size_kb', 10240)],
+            'document' => [
+                'required',
+                'file',
+                'mimes:jpg,jpeg,png,pdf',
+                'mimetypes:image/jpeg,image/png,application/pdf',
+                'max:'.(int) config('customer_kyc.max_file_size_kb', 10240),
+            ],
         ]);
         $file = $data['document'];
         $disk = (string) config('customer_kyc.disk', 'local');
+        if ($disk === 'public' || config("filesystems.disks.{$disk}.visibility") === 'public') {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'private_storage_required',
+                    'message' => 'KYC documents must use private storage.',
+                ],
+            ], 500);
+        }
         $path = null;
 
         try {
@@ -63,7 +78,7 @@ class CustomerKycController extends Controller
                 $document = $profile->documents()->create([
                     'uploaded_by' => $request->user()->getKey(),
                     'document_type' => $data['document_type'],
-                    'original_filename' => mb_substr($file->getClientOriginalName(), 0, 255),
+                    'original_filename' => $this->safeOriginalFilename($file->getClientOriginalName()),
                     'storage_disk' => $disk,
                     'storage_path' => $path,
                     'mime_type' => $file->getMimeType(),
@@ -117,6 +132,15 @@ class CustomerKycController extends Controller
             return $profile;
         }, 3);
         return response()->json(['success' => true, 'message' => 'KYC submitted for review.', 'data' => ['kyc' => $this->present($profile)]]);
+    }
+
+    private function safeOriginalFilename(string $filename): string
+    {
+        $filename = basename(str_replace('\\', '/', $filename));
+        $filename = preg_replace('/[\\x00-\\x1F\\x7F]/u', '', $filename) ?? '';
+        $filename = trim($filename);
+
+        return mb_substr($filename !== '' ? $filename : 'document', 0, 255);
     }
 
     private function present(?CustomerKycProfile $profile): array

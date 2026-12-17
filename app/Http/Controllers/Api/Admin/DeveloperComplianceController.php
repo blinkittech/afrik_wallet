@@ -80,6 +80,7 @@ class DeveloperComplianceController extends Controller
             $locked = DeveloperComplianceApplication::query()->whereKey($application)->lockForUpdate()->firstOrFail();
             abort_unless($locked->status === DeveloperComplianceApplication::STATUS_SUBMITTED, 409, 'Only submitted applications can be moved into review.');
             $account = DeveloperAccount::query()->whereKey($locked->developer_account_id)->lockForUpdate()->firstOrFail();
+            $this->assertNotOwnApplication($request, $account);
             $before = ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status];
 
             $locked->forceFill(['status' => DeveloperComplianceApplication::STATUS_UNDER_REVIEW])->save();
@@ -110,6 +111,7 @@ class DeveloperComplianceController extends Controller
             ], true), 409, 'This application is no longer awaiting compliance review.');
 
             $account = DeveloperAccount::query()->whereKey($locked->developer_account_id)->lockForUpdate()->firstOrFail();
+            $this->assertNotOwnApplication($request, $account);
             $before = ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status];
             $locked->forceFill([
                 'status' => DeveloperComplianceApplication::STATUS_ADDITIONAL_INFORMATION_REQUIRED,
@@ -149,6 +151,7 @@ class DeveloperComplianceController extends Controller
             abort_if($rejectedDocuments, 409, 'The application contains rejected documents. Request replacement documents before approval.');
 
             $account = DeveloperAccount::query()->whereKey($locked->developer_account_id)->lockForUpdate()->firstOrFail();
+            $this->assertNotOwnApplication($request, $account);
             abort_unless($account->isActive(), 409, 'A suspended Developer Mode account cannot receive live API approval.');
             $before = ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status];
 
@@ -198,6 +201,7 @@ class DeveloperComplianceController extends Controller
             ], true), 409, 'This application can no longer be rejected.');
 
             $account = DeveloperAccount::query()->whereKey($locked->developer_account_id)->lockForUpdate()->firstOrFail();
+            $this->assertNotOwnApplication($request, $account);
             $before = ['application_status' => $locked->status, 'live_access_status' => $account->live_access_status];
             $locked->forceFill([
                 'status' => DeveloperComplianceApplication::STATUS_REJECTED,
@@ -238,6 +242,8 @@ class DeveloperComplianceController extends Controller
 
         $updated = DB::transaction(function () use ($request, $application, $document, $activity, $data): DeveloperComplianceDocument {
             $lockedApplication = DeveloperComplianceApplication::query()->whereKey($application)->lockForUpdate()->firstOrFail();
+            $account = DeveloperAccount::query()->whereKey($lockedApplication->developer_account_id)->lockForUpdate()->firstOrFail();
+            $this->assertNotOwnApplication($request, $account);
             abort_unless($lockedApplication->isPending(), 409, 'Documents can only be reviewed while the application is pending.');
             $lockedDocument = DeveloperComplianceDocument::query()->whereKey($document)->where('application_id', $lockedApplication->getKey())->lockForUpdate()->firstOrFail();
             $before = ['verification_status' => $lockedDocument->verification_status];
@@ -267,7 +273,11 @@ class DeveloperComplianceController extends Controller
     public function downloadDocument(Request $request, int $application, int $document, ActivityLogger $activity): StreamedResponse
     {
         $record = DeveloperComplianceDocument::query()->where('application_id', $application)->whereKey($document)->firstOrFail();
-        abort_if($record->storage_disk === 'public', 404);
+        abort_if(
+            $record->storage_disk === 'public'
+                || config("filesystems.disks.{$record->storage_disk}.visibility") === 'public',
+            404
+        );
         abort_unless(Storage::disk($record->storage_disk)->exists($record->storage_path), 404);
         $activity->log('developer.compliance.document_downloaded', $request->user(), 'Administrator downloaded a compliance document.', [
             'application_id' => $application,
@@ -281,6 +291,15 @@ class DeveloperComplianceController extends Controller
             'Cache-Control' => 'private, no-store, max-age=0',
             'Pragma' => 'no-cache',
         ]);
+    }
+
+    private function assertNotOwnApplication(Request $request, DeveloperAccount $account): void
+    {
+        abort_if(
+            (string) $account->user_id === (string) $request->user()->getKey(),
+            403,
+            'Administrators cannot review their own Developer compliance application.'
+        );
     }
 
     private function present(DeveloperComplianceApplication $application, bool $detailed = false): array

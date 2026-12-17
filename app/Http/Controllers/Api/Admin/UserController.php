@@ -101,6 +101,15 @@ class UserController extends Controller
         ]);
 
         $record = DB::transaction(function () use ($request, $user, $data, $activity): User {
+            // Serialize administrator status changes. Locking all administrator rows
+            // in a stable order prevents two concurrent requests from each
+            // observing the other administrator as still active.
+            User::query()
+                ->where('is_admin', true)
+                ->orderBy('uuid')
+                ->lockForUpdate()
+                ->get(['uuid']);
+
             $target = User::query()->whereKey($user)->lockForUpdate()->firstOrFail();
             $nextStatus = $data['account_status'];
             $previousStatus = $target->account_status ?? User::ACCOUNT_ACTIVE;

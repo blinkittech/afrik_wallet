@@ -4,6 +4,7 @@ namespace Tests\Feature\Developer;
 
 use App\Models\DeveloperAccount;
 use App\Models\DeveloperComplianceApplication;
+use App\Models\DeveloperComplianceDocument;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -65,6 +66,75 @@ class DeveloperComplianceApiTest extends TestCase
         ]);
         $document = \App\Models\DeveloperComplianceDocument::query()->firstOrFail();
         Storage::disk('local')->assertExists($document->storage_path);
+    }
+
+    public function test_developer_compliance_upload_rejects_content_that_does_not_match_its_extension(): void
+    {
+        Storage::fake('local');
+        config(['developer_compliance.disk' => 'local']);
+
+        $user = $this->readyUserWithDeveloperAccount();
+        $token = $this->issueToken($user);
+        $this->withToken($token)->postJson('/api/developer/compliance/applications', $this->applicationPayload())->assertCreated();
+
+        $response = $this->withToken($token)->post('/api/developer/compliance/documents', [
+            'document_type' => 'business_registration',
+            'document' => UploadedFile::fake()->createWithContent('registration.pdf', 'This is plain text, not a PDF.'),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertUnprocessable();
+        $this->assertDatabaseCount('developer_compliance_documents', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_developer_compliance_upload_rejects_public_storage(): void
+    {
+        Storage::fake('public');
+        config(['developer_compliance.disk' => 'public']);
+
+        $user = $this->readyUserWithDeveloperAccount();
+        $token = $this->issueToken($user);
+        $this->withToken($token)->postJson('/api/developer/compliance/applications', $this->applicationPayload())->assertCreated();
+
+        $response = $this->withToken($token)->post('/api/developer/compliance/documents', [
+            'document_type' => 'business_registration',
+            'document' => UploadedFile::fake()->createWithContent('registration.pdf', "%PDF-1.4\nAFRIK test document\n%%EOF"),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertStatus(500)->assertJsonPath('error.code', 'private_storage_required');
+        $this->assertDatabaseCount('developer_compliance_documents', 0);
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_developer_cannot_download_another_accounts_compliance_document(): void
+    {
+        Storage::fake('local');
+
+        $owner = $this->readyUserWithDeveloperAccount();
+        $ownerToken = $this->issueToken($owner);
+        $this->withToken($ownerToken)->postJson('/api/developer/compliance/applications', $this->applicationPayload())->assertCreated();
+        $application = DeveloperComplianceApplication::query()->firstOrFail();
+        $path = 'developer-compliance/'.$application->reference.'/registration.pdf';
+        Storage::disk('local')->put($path, "%PDF-1.4\nAFRIK test document\n%%EOF");
+        $document = DeveloperComplianceDocument::query()->create([
+            'application_id' => $application->getKey(),
+            'uploaded_by' => $owner->getKey(),
+            'document_type' => 'business_registration',
+            'original_filename' => 'registration.pdf',
+            'storage_disk' => 'local',
+            'storage_path' => $path,
+            'mime_type' => 'application/pdf',
+            'size_bytes' => Storage::disk('local')->size($path),
+            'sha256' => hash('sha256', Storage::disk('local')->get($path)),
+            'verification_status' => 'pending',
+        ]);
+
+        $otherUser = $this->readyUserWithDeveloperAccount();
+        $otherToken = $this->issueToken($otherUser);
+
+        $this->withToken($otherToken)
+            ->get("/api/developer/compliance/documents/{$document->getKey()}/download")
+            ->assertForbidden();
     }
 
     private function readyUserWithDeveloperAccount(): User
