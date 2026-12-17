@@ -95,286 +95,9 @@ class BitcoinPayoutExecutionService
         });
     }
 
-    /**
-     * Reconcile a broadcast whose RPC response was uncertain.
-     *
-     * Never releases a reservation just because a transaction cannot
-     * immediately be found.
-     */
-    private function reconcileLocked(BitcoinPayout $payout): BitcoinPayout
-    {
-        $payout->refresh();
-
-        if (! in_array($payout->status, [
-            BitcoinPayout::STATUS_BROADCAST_UNKNOWN,
-            BitcoinPayout::STATUS_BROADCAST,
-            BitcoinPayout::STATUS_CONFIRMED,
-        ], true) || ! is_string($payout->txid) || ! preg_match('/^[a-f0-9]{64}$/i', $payout->txid)) {
-            throw new RuntimeException(
-                'This payout does not have valid data for broadcast reconciliation.'
-            );
-        }
-
-        $this->assertConfiguredNodeNetwork($payout->network);
-
-        if (! $payout->reserved_at || $payout->reservation_released_at !== null) {
-            throw new RuntimeException(
-                'The payout reservation state is inconsistent. Manual review is required.'
-            );
-        }
-
-        $rawTransaction = $payout->signed_transaction_hex;
-        if (
-            ! is_string($rawTransaction)
-            || $rawTransaction === ''
-            || strlen($rawTransaction) % 2 !== 0
-            || ! ctype_xdigit($rawTransaction)
-        ) {
-            throw new RuntimeException(
-                'The persisted signed transaction is invalid. Manual review is required.'
-            );
-        }
-
-        $metadata = $payout->metadata ?? [];
-        if (
-            ! is_array($metadata)
-            || ! is_string($metadata['finalized_txid'] ?? null)
-            || ! hash_equals(strtolower($payout->txid), strtolower($metadata['finalized_txid']))
-            || (int) ($metadata['actual_fee_sats'] ?? -1) !== (int) $payout->fee_sats
-            || (int) $payout->amount_sats <= 0
-            || (int) $payout->fee_sats < 0
-            || (int) $payout->amount_sats > PHP_INT_MAX - (int) $payout->fee_sats
-            || (int) $payout->total_debit_sats !== (int) $payout->amount_sats + (int) $payout->fee_sats
-        ) {
-            throw new RuntimeException(
-                'Persisted payout transaction or accounting metadata is inconsistent. Manual review is required.'
-            );
-        }
-
-        $decoded = $this->rpc->call('decoderawtransaction', [$rawTransaction]);
-        if (
-            ! is_array($decoded)
-            || ! is_string($decoded['txid'] ?? null)
-            || ! hash_equals(strtolower($payout->txid), strtolower($decoded['txid']))
-        ) {
-            throw new RuntimeException(
-                'The persisted signed transaction does not match the payout transaction ID.'
-            );
-        }
-
-        $this->verifyFinalizedTransaction($decoded, $payout, (int) $payout->amount_sats);
-
-        try {
-            $transaction = $this->rpc->call('gettransaction', [$payout->txid, true], true);
-        } catch (Throwable $exception) {
-            report($exception);
-            return $payout->fresh();
-        }
-
-        if (
-            ! is_array($transaction)
-            || ! is_string($transaction['txid'] ?? null)
-            || ! hash_equals(strtolower($payout->txid), strtolower($transaction['txid']))
-            || ! array_key_exists('confirmations', $transaction)
-            || ! is_int($transaction['confirmations'])
-        ) {
-            return $payout->fresh();
-        }
-
-        $confirmations = $transaction['confirmations'];
-        if ($confirmations < 0) {
-            return $this->persistPayoutReview(
-                $payout,
-                'broadcast_conflict_review',
-                'bitcoin.payout_reconciliation_review',
-                'A Bitcoin payout has a negative confirmation count and requires manual review.',
-                $confirmations
-            );
-        }
-
-
-        /*
-        * Zero confirmations do not prove that a transaction
-        * is currently in the node's mempool.
-        *
-        * Verify actual mempool presence before treating it as
-        * broadcast or posting its ledger settlement.
-        */
-        if ($confirmations === 0) {
-            try {
-                $mempoolEntry = $this->rpc->call(
-                    'getmempoolentry',
-                    [$payout->txid]
-                );
-            } catch (Throwable $exception) {
-                if ($this->isTransactionNotInMempool($exception)) {
-                    if ($payout->status === BitcoinPayout::STATUS_CONFIRMED) {
-                        return $this->persistPayoutReview(
-                            $payout,
-                            'confirmation_reorg_review',
-                            'bitcoin.payout_confirmation_reorg_review',
-                            'A previously confirmed Bitcoin payout is no longer in the mempool and requires manual review.',
-                            0
-                        );
-                    }
-
-                    if ($payout->status === BitcoinPayout::STATUS_BROADCAST) {
-                        return $this->persistPayoutReview(
-                            $payout,
-                            'broadcast_mempool_absence_review',
-                            'bitcoin.payout_mempool_absence_review',
-                            'A broadcast Bitcoin payout is no longer in the mempool and requires manual review.',
-                            0
-                        );
-                    }
-
-                    // An uncertain payout remains reserved until its outcome is known.
-                    return $payout->fresh();
-                }
-
-                report($exception);
-
-                // An unavailable node is not evidence of a reorganisation.
-                // Keep the existing payout state and reservation.
-                return $payout->fresh();
-            }
-
-            if (
-                ! is_array($mempoolEntry)
-                || ! isset($mempoolEntry['vsize'])
-                || ! is_numeric($mempoolEntry['vsize'])
-                || (int) $mempoolEntry['vsize'] <= 0
-            ) {
-                return $payout->fresh();
-            }
-        }
-
-
-        $minimumConfirmations = max(1, (int) config('bitcoin.payouts.min_confirmations', 1));
-        $result = DB::transaction(function () use ($payout, $confirmations, $minimumConfirmations) {
-            $locked = BitcoinPayout::query()->whereKey($payout->id)->lockForUpdate()->firstOrFail();
-
-            if (! in_array($locked->status, [
-                BitcoinPayout::STATUS_BROADCAST_UNKNOWN,
-                BitcoinPayout::STATUS_BROADCAST,
-                BitcoinPayout::STATUS_CONFIRMED,
-            ], true)) {
-                return ['payout' => $locked, 'reorg_review_detected' => false];
-            }
-
-            if (! $locked->reserved_at || $locked->reservation_released_at !== null) {
-                throw new RuntimeException('The payout reservation state is inconsistent. Manual review is required.');
-            }
-
-            $wasConfirmed = $locked->status === BitcoinPayout::STATUS_CONFIRMED;
-            $metadata = $locked->metadata ?? [];
-
-            if (
-                $wasConfirmed
-                && (
-                    $confirmations < $minimumConfirmations
-                    || $confirmations < (int) $locked->confirmations
-                )
-            ) {
-                $previousReview = is_array($metadata['confirmation_reorg_review'] ?? null)
-                    ? $metadata['confirmation_reorg_review']
-                    : [];
-
-                $metadata['confirmation_reorg_review'] = [
-                    'detected_at' => $previousReview['detected_at'] ?? now()->toIso8601String(),
-                    'reported_confirmations' => $confirmations,
-                    'previous_confirmed_at' => $locked->confirmed_at?->toIso8601String(),
-                    'requires_manual_review' => true,
-                ];
-                $locked->update(['confirmations' => $confirmations, 'metadata' => $metadata]);
-                return ['payout' => $locked->fresh(), 'reorg_review_detected' => true];
-            }
-
-            // A historical reorg warning does not block future reconciliation
-            // forever. Its manual-review flag remains intact for an operator.
-
-            $newStatus = $confirmations >= $minimumConfirmations
-                ? BitcoinPayout::STATUS_CONFIRMED
-                : BitcoinPayout::STATUS_BROADCAST;
-
-            // Capture the previous state before changing broadcast_at.
-            $broadcastWasEstablished = $locked->broadcast_at !== null;
-
-            $locked->update([
-                'status' => $wasConfirmed
-                    ? BitcoinPayout::STATUS_CONFIRMED
-                    : $newStatus,
-                'broadcast_at' => $locked->broadcast_at ?? now(),
-                'confirmations' => $confirmations,
-                'confirmed_at' => $newStatus === BitcoinPayout::STATUS_CONFIRMED
-                    ? ($locked->confirmed_at ?? now())
-                    : null,
-                'metadata' => $metadata,
-            ]);
-
-            $updatedPayout = $locked->fresh();
-
-            // A transaction first discovered during reconciliation must emit
-            // its broadcast event before its confirmation event.
-            if (! $broadcastWasEstablished) {
-                $this->webhookDispatcher->dispatchBitcoinPayoutBroadcast(
-                    $updatedPayout
-                );
-            }
-
-            // Emit confirmation only on the first transition into confirmed.
-            if (
-                ! $wasConfirmed
-                && $newStatus === BitcoinPayout::STATUS_CONFIRMED
-            ) {
-                $this->webhookDispatcher->dispatchBitcoinPayoutConfirmed(
-                    $updatedPayout
-                );
-            }
-
-            return [
-                'payout' => $updatedPayout,
-                'reorg_review_detected' => false,
-            ];
-        }, 3);
-
-        $payout = $result['payout'];
-        if ($result['reorg_review_detected']) {
-            $this->activityLogger->log(
-                'bitcoin.payout_confirmation_reorg_review',
-                $payout->user,
-                'A previously confirmed Bitcoin payout has a lower confirmation count and requires manual review.',
-                [
-                    'payout_reference' => $payout->reference,
-                    'txid' => $payout->txid,
-                    'confirmations' => $confirmations,
-                ]
-            );
-            return $payout->fresh();
-        }
-
-        $this->settleLedger($payout);
-        $this->activityLogger->log(
-            'bitcoin_payout_reconciled',
-            $payout->user,
-            'Bitcoin payout status reconciled.',
-            [
-                'payout_id' => $payout->id,
-                'reference' => $payout->reference,
-                'txid' => $payout->txid,
-                'confirmations' => $confirmations,
-                'status' => $payout->status,
-            ]
-        );
-
-        return $payout->fresh();
-    }
-
     public function reconcile(BitcoinPayout $payout): BitcoinPayout
     {
-        return $this->withWalletLock(function () use ($payout) {
-            return $this->reconcileLocked($payout);
-        });
+        return $this->reconciliationService()->reconcile($payout);
     }
 
     /**
@@ -392,143 +115,18 @@ class BitcoinPayoutExecutionService
         ): BitcoinPayout {
         $this->assertConfiguredNodeNetwork($payout->network);
 
-        $addressCheck = $this->rpc->call(
-            'validateaddress',
-            [$payout->recipient_address],
-            true
+        // Keep every Bitcoin RPC operation on the same injected node client.
+        // Resolving the builder from the container here can silently create a
+        // second BitcoinNode instance, bypassing the caller's test double and,
+        // more importantly, splitting network identity across one execution.
+        $builder = new BitcoinPayoutTransactionBuilder(
+            $this->rpc,
+            new BitcoinFinalizedTransactionVerifier($this->rpc)
         );
-
-        if (
-            ! is_array($addressCheck)
-            || ($addressCheck['isvalid'] ?? null) !== true
-        ) {
-            throw new RuntimeException('The recipient address is invalid.');
-        }
-
-        $amountBtc = (float) $this->satoshisToBtc(
-            (int) $payout->amount_sats
-        );
-
-        if (! is_finite($amountBtc) || $amountBtc <= 0) {
-            throw new RuntimeException(
-                'The Bitcoin payout amount is invalid.'
-            );
-        }
-
-       // Bitcoin Core's fee_rate option expects sat/vB.
-        $feeRateSatPerVbyte = (float) $payout->fee_rate_sat_vbyte;
-
-        $created = $this->rpc->call(
-            'walletcreatefundedpsbt',
-            [
-                [],
-                [
-                    $payout->recipient_address => $amountBtc,
-                ],
-                0,
-                [
-                    'add_inputs' => true,
-                    'lockUnspents' => false,
-                    'fee_rate' => $feeRateSatPerVbyte,
-                ],
-                true,
-            ],
-            true
-        );
-
-        if (
-            ! is_array($created)
-            || empty($created['psbt'])
-            || ! isset($created['fee'])
-        ) {
-            throw new RuntimeException(
-                'Bitcoin Core did not return a valid funded PSBT.'
-            );
-        }
-
-        $actualFeeSats = $this->btcAmountToSatoshis($created['fee']);
-
-        if ($actualFeeSats < 0) {
-            throw new RuntimeException('Bitcoin Core returned an invalid fee.');
-        }
-
-        $maximumFee = max(
-            0,
-            (int) config('bitcoin.payouts.max_fee_sats', 50000)
-        );
-
-        if ($actualFeeSats > $maximumFee) {
-            throw new RuntimeException(
-                'The network fee exceeds the configured maximum payout fee.'
-            );
-        }
-
-        // Never charge more than the fee approved by the user.
-        if ($actualFeeSats > $payout->fee_sats) {
-            throw new RuntimeException(
-                'The actual network fee exceeds the approved payout fee.'
-            );
-        }
-
-        $processed = $this->rpc->call(
-            'walletprocesspsbt',
-            [
-                $created['psbt'],
-                true,
-                'ALL',
-                true,
-            ],
-            true
-        );
-
-        if (
-            ! is_array($processed)
-            || ! is_string($processed['psbt'] ?? null)
-            || $processed['psbt'] === ''
-            || ($processed['complete'] ?? null) !== true
-        ) {
-            throw new RuntimeException(
-                'The configured Bitcoin wallet could not completely sign the payout.'
-            );
-        }
-
-        $finalized = $this->rpc->call(
-            'finalizepsbt',
-            [$processed['psbt'], true],
-            true
-        );
-
-        if (
-            ! is_array($finalized)
-            || ($finalized['complete'] ?? null) !== true
-            || ! is_string($finalized['hex'] ?? null)
-            || $finalized['hex'] === ''
-            || strlen($finalized['hex']) % 2 !== 0
-            || ! ctype_xdigit($finalized['hex'])
-        ) {
-            throw new RuntimeException(
-                'Bitcoin Core could not finalize the signed transaction.'
-            );
-        }
-
-        $decoded = $this->rpc->call(
-            'decoderawtransaction',
-            [$finalized['hex']]
-        );
-
-        if (! is_array($decoded) || empty($decoded['txid'])) {
-            throw new RuntimeException(
-                'Bitcoin Core could not decode the finalized transaction.'
-            );
-        }
-
-        $this->verifyFinalizedTransaction(
-            $decoded,
-            $payout,
-            (int) $payout->amount_sats
-        );
-
-        $txid = $decoded['txid'];
+        $prepared = $builder->build($payout);
+        $actualFeeSats = $prepared['fee_sats'];
+        $txid = $prepared['txid'];
+        $finalized = ['hex' => $prepared['hex']];
 
         /*
          * Persist the exact fee and txid before attempting broadcast.
@@ -1259,154 +857,39 @@ class BitcoinPayoutExecutionService
     }
 
 
-    private function satoshisToBtc(int $satoshis): string
+    private function transactionVerifier(): BitcoinFinalizedTransactionVerifier
     {
-        return sprintf(
-            '%d.%08d',
-            intdiv($satoshis, 100000000),
-            $satoshis % 100000000
-        );
+        return new BitcoinFinalizedTransactionVerifier($this->rpc);
     }
 
-    private function btcAmountToSatoshis(mixed $amount): int
-    {
-        if (is_float($amount)) {
-            if (! is_finite($amount) || $amount < 0 || $amount > 21000000) {
-                throw new RuntimeException('Bitcoin Core returned an invalid BTC amount.');
-            }
-
-            // Bitcoin Core JSON decimals are decoded by Laravel as PHP floats.
-            // At the 21-million-BTC supply bound, double precision remains
-            // sufficiently fine to round a satoshi-denominated value safely.
-            $value = sprintf('%.8F', $amount);
-        } elseif (is_int($amount) || is_string($amount)) {
-            $value = (string) $amount;
-        } else {
-            throw new RuntimeException('Bitcoin Core returned an invalid BTC amount.');
-        }
-
-        if (! preg_match('/^(0|[1-9][0-9]*)(?:\.([0-9]{1,8}))?$/', $value, $matches)) {
-            throw new RuntimeException('Bitcoin Core returned an invalid BTC amount.');
-        }
-
-        $whole = $matches[1];
-        $fraction = str_pad($matches[2] ?? '', 8, '0');
-        $maximumWhole = 21000000;
-
-        if ((int) $whole > $maximumWhole || ((int) $whole === $maximumWhole && (int) $fraction > 0)) {
-            throw new RuntimeException('Bitcoin Core returned an amount outside the Bitcoin supply range.');
-        }
-
-        return ((int) $whole * 100000000) + (int) $fraction;
-    }
-
-        private function verifyFinalizedTransaction(
+    private function verifyFinalizedTransaction(
         array $decoded,
         BitcoinPayout $payout,
         int $expectedAmountSats
-        ): void {
-        if (
-            empty($decoded['txid'])
-            || ! preg_match('/^[a-f0-9]{64}$/i', $decoded['txid'])
-        ) {
-            throw new RuntimeException(
-                'The finalized transaction has an invalid transaction ID.'
-            );
-        }
-
-        if (
-            empty($decoded['vout'])
-            || ! is_array($decoded['vout'])
-        ) {
-            throw new RuntimeException(
-                'The finalized transaction has no valid outputs.'
-            );
-        }
-
-        $recipientMatches = 0;
-
-        foreach ($decoded['vout'] as $output) {
-            if (
-                ! is_array($output)
-                || ! isset($output['value'])
-                || ! is_array($output['scriptPubKey'] ?? null)
-            ) {
-                throw new RuntimeException(
-                    'The finalized transaction contains an invalid output.'
-                );
-            }
-
-            $outputSats = $this->btcAmountToSatoshis(
-                $output['value']
-            );
-
-            $script = $output['scriptPubKey'];
-
-            $addresses = [];
-
-            if (! empty($script['address']) && is_string($script['address'])) {
-                $addresses[] = $script['address'];
-            }
-
-            if (! empty($script['addresses']) && is_array($script['addresses'])) {
-                foreach ($script['addresses'] as $address) {
-                    if (is_string($address)) {
-                        $addresses[] = $address;
-                    }
-                }
-            }
-
-            $addresses = array_values(array_unique($addresses));
-
-            if (in_array($payout->recipient_address, $addresses, true)) {
-                $recipientMatches++;
-
-                if ($outputSats !== $expectedAmountSats) {
-                    throw new RuntimeException(
-                        'The finalized transaction recipient amount does not match the approved payout.'
-                    );
-                }
-
-                continue;
-            }
-
-            /*
-            * Every additional output must be change owned by this wallet.
-            * Unknown scripts and external outputs are rejected.
-            */
-            if (count($addresses) !== 1) {
-                throw new RuntimeException(
-                    'The finalized transaction contains an unrecognized non-recipient output.'
-                );
-            }
-
-            $changeAddress = $addresses[0];
-
-            $addressInfo = $this->rpc->call(
-                'getaddressinfo',
-                [$changeAddress],
-                true
-            );
-
-            if (
-                ! is_array($addressInfo)
-                || ! array_key_exists('ismine', $addressInfo)
-                || $addressInfo['ismine'] !== true
-            ) {
-                throw new RuntimeException(
-                    'The finalized transaction contains an output that is not owned by the custody wallet.'
-                );
-            }
-        }
-
-        if ($recipientMatches !== 1) {
-            throw new RuntimeException(
-                'The finalized transaction must contain exactly one output to the approved recipient.'
-            );
-        }
+    ): void {
+        $this->transactionVerifier()->verifyFinalizedTransaction(
+            $decoded,
+            $payout,
+            $expectedAmountSats
+        );
     }
 
 
+    /**
+     * Build the reconciliation collaborator with this execution's exact node
+     * instance and existing verification and ledger-settlement implementations.
+     */
+    private function reconciliationService(): BitcoinPayoutReconciliationService
+    {
+        return new BitcoinPayoutReconciliationService(
+            $this->rpc,
+            $this->activityLogger,
+            $this->webhookDispatcher,
+            fn (BitcoinPayout $payout): mixed => $this->settleLedger($payout),
+            fn (array $decoded, BitcoinPayout $payout, int $amount): mixed =>
+                $this->verifyFinalizedTransaction($decoded, $payout, $amount)
+        );
+    }
 
     /**
      * Run a payout operation under the shared Mainnet wallet lock.
@@ -1524,7 +1007,7 @@ class BitcoinPayoutExecutionService
             * is already known to the wallet.
             */
             if ($wasUncertain) {
-                $reconciled = $this->reconcileLocked($payout);
+                $reconciled = $this->reconciliationService()->reconcileWithinLock($payout);
 
                 if (in_array($reconciled->status, [
                     BitcoinPayout::STATUS_BROADCAST,
