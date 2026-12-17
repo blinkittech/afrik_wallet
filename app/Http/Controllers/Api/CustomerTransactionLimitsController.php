@@ -61,6 +61,7 @@ class CustomerTransactionLimitsController extends Controller
                 'unverified_single_limit_minor' => $countryPolicy?->unverified_single_limit_minor,
                 'unverified_daily_limit_minor' => $countryPolicy?->unverified_daily_limit_minor,
                 'unverified_monthly_limit_minor' => $countryPolicy?->unverified_monthly_limit_minor,
+                'legacy_limit_fields_deprecated' => true,
             ];
             $fiat['operational_availability'] = [
                 'enabled' => $fiatPayoutsEnabled,
@@ -76,14 +77,6 @@ class CustomerTransactionLimitsController extends Controller
             } elseif ($kycRequired && ! $verified) {
                 $fiat['eligible'] = false;
                 $fiat['blocked_reason'] = 'kyc_verification_required';
-            } elseif (! $verified && (
-                ! $countryPolicy
-                || ! $countryPolicy->unverified_single_limit_minor
-                || ! $countryPolicy->unverified_daily_limit_minor
-                || ! $countryPolicy->unverified_monthly_limit_minor
-            )) {
-                $fiat['eligible'] = false;
-                $fiat['blocked_reason'] = 'unverified_country_limits_not_configured';
             }
 
             $items[] = $fiat;
@@ -94,6 +87,7 @@ class CustomerTransactionLimitsController extends Controller
             'data' => [
                 'country_code' => $country,
                 'kyc_status' => $kyc?->status ?? 'not_started',
+                'account_status' => $user->account_status ?? \App\Models\User::ACCOUNT_ACTIVE,
                 'kyc_verified' => $verified,
                 'transaction_limits' => $items,
                 'authorization_rechecked' => true,

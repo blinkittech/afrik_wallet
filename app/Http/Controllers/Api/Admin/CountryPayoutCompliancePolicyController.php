@@ -49,16 +49,15 @@ class CountryPayoutCompliancePolicyController extends Controller
         if (in_array($country, $mandatory, true) && ! $data['kyc_required']) {
             return response()->json(['success' => false, 'message' => 'KYC is mandatory for this country and cannot be disabled by an administrator.'], 422);
         }
-        if (! $data['kyc_required']) {
-            foreach (['unverified_single_limit_minor', 'unverified_daily_limit_minor', 'unverified_monthly_limit_minor'] as $field) {
-                if (empty($data[$field])) {
-                    return response()->json(['success' => false, 'message' => 'All three unverified payout limits are required when KYC is optional.', 'errors' => [$field => ['This limit is required when KYC is optional.']]], 422);
-                }
-            }
-            if ($data['unverified_daily_limit_minor'] < $data['unverified_single_limit_minor']
-                || $data['unverified_monthly_limit_minor'] < $data['unverified_daily_limit_minor']) {
-                return response()->json(['success' => false, 'message' => 'Limits must satisfy single transaction ≤ daily ≤ monthly.'], 422);
-            }
+        $legacyLimitFields = ['unverified_single_limit_minor', 'unverified_daily_limit_minor', 'unverified_monthly_limit_minor'];
+        $providedLegacyLimits = array_filter($legacyLimitFields, fn (string $field): bool => array_key_exists($field, $data) && $data[$field] !== null);
+        if ($providedLegacyLimits !== [] && count($providedLegacyLimits) !== count($legacyLimitFields)) {
+            return response()->json(['success' => false, 'message' => 'Legacy payout limit fields must either all be supplied or all be omitted. Configure current transaction limits through the shared transaction-limit policy API.'], 422);
+        }
+        if (count($providedLegacyLimits) === count($legacyLimitFields)
+            && ($data['unverified_daily_limit_minor'] < $data['unverified_single_limit_minor']
+                || $data['unverified_monthly_limit_minor'] < $data['unverified_daily_limit_minor'])) {
+            return response()->json(['success' => false, 'message' => 'Limits must satisfy single transaction ≤ daily ≤ monthly.'], 422);
         }
 
         $result = DB::transaction(function () use ($country, $currency, $data, $request, $activity): array {
@@ -80,9 +79,9 @@ class CountryPayoutCompliancePolicyController extends Controller
                 [
                     'currency_code' => $currency,
                     'kyc_required' => (bool) $data['kyc_required'],
-                    'unverified_single_limit_minor' => $data['kyc_required'] ? null : $data['unverified_single_limit_minor'],
-                    'unverified_daily_limit_minor' => $data['kyc_required'] ? null : $data['unverified_daily_limit_minor'],
-                    'unverified_monthly_limit_minor' => $data['kyc_required'] ? null : $data['unverified_monthly_limit_minor'],
+                    'unverified_single_limit_minor' => $data['kyc_required'] ? null : ($data['unverified_single_limit_minor'] ?? null),
+                    'unverified_daily_limit_minor' => $data['kyc_required'] ? null : ($data['unverified_daily_limit_minor'] ?? null),
+                    'unverified_monthly_limit_minor' => $data['kyc_required'] ? null : ($data['unverified_monthly_limit_minor'] ?? null),
                     'updated_by' => $request->user()->getKey(),
                     'change_reason' => $data['reason'],
                 ]
@@ -127,7 +126,7 @@ class CountryPayoutCompliancePolicyController extends Controller
             'unverified_single_limit_minor' => $single,
             'unverified_daily_limit_minor' => $daily,
             'unverified_monthly_limit_minor' => $monthly,
-            'amount_unit' => 'minor', 'updated_at' => $updatedAt,
+            'amount_unit' => 'minor', 'legacy_limit_fields_deprecated' => true, 'updated_at' => $updatedAt,
             'updated_by' => $updatedBy, 'change_reason' => $reason,
             'mandatory_by_deployment_config' => in_array($country, array_map('strtoupper', (array) config('customer_kyc.payout_policy.mandatory_countries', [])), true),
         ];

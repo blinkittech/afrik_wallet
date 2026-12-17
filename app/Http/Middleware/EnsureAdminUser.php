@@ -12,12 +12,12 @@ class EnsureAdminUser
     {
         $user = $request->user();
 
-        if (! $user || ! $user->isAdmin()) {
+        if (! $user || ! $user->isAdmin() || ! $user->isAccountActive()) {
             return response()->json([
                 'success' => false,
                 'error' => [
                     'code' => 'admin_access_required',
-                    'message' => 'Administrator access is required for this operation.',
+                    'message' => 'An active administrator account is required for this operation.',
                 ],
             ], 403);
         }

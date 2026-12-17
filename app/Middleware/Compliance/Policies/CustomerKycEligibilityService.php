@@ -10,16 +10,28 @@ use App\Models\User;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Evaluates country-specific customer KYC policy and unverified payout limits.
+ * Evaluates country-specific KYC requirements before the shared transaction-limit engine.
  * This is called inside the payout authorization transaction, before any
  * TOTP consumption, Core wallet reservation, debit, address generation or invoice.
- * Optional-KYC allowance reservations are persisted here after risk clearance.
+ * The shared transaction-limit engine is the sole source of new payout
+ * allowance reservations. Legacy payout reservations remain settlement-compatible.
  */
 class CustomerKycEligibilityService
 {
     public function assertEligible(User $user, BtcMobileMoneyPayout|PayoutTransaction $payout): array
     {
         $country = strtoupper((string) ($payout->country_code ?: config('customer_kyc.country', 'CM')));
+        if (! $user->isAccountActive()) {
+            throw ValidationException::withMessages(['compliance' => 'This customer account is suspended or blocked from outgoing transactions.']);
+        }
+
+        $restrictedCountries = array_map('strtoupper', (array) config('customer_kyc.transaction_policy.restricted_countries', []));
+        $restrictedByType = (array) config('customer_kyc.transaction_policy.restricted_countries_by_type', []);
+        $restrictedPayoutCountries = array_map('strtoupper', (array) ($restrictedByType['btc_fiat_payout'] ?? []));
+        if (in_array($country, $restrictedCountries, true) || in_array($country, $restrictedPayoutCountries, true)) {
+            throw ValidationException::withMessages(['compliance' => 'Outgoing transactions are not permitted from this country.']);
+        }
+
         $policy = CountryPayoutCompliancePolicy::query()->where('country_code', $country)->first();
         $kycRequired = $policy?->kyc_required
             ?? (bool) config('customer_kyc.payout_policy.kyc_required', true);
@@ -27,7 +39,8 @@ class CustomerKycEligibilityService
         // Deployments can explicitly declare a country where KYC is mandatory.
         // An administrator cannot switch that country to optional in the UI.
         $mandatoryCountries = array_map('strtoupper', (array) config('customer_kyc.payout_policy.mandatory_countries', []));
-        if (in_array($country, $mandatoryCountries, true)) {
+        $mandatoryTransactionCountries = array_map('strtoupper', (array) config('customer_kyc.transaction_policy.mandatory_countries', []));
+        if (in_array($country, $mandatoryCountries, true) || in_array($country, $mandatoryTransactionCountries, true)) {
             $kycRequired = true;
         }
 
@@ -65,18 +78,6 @@ class CustomerKycEligibilityService
             ]);
         }
 
-        if (! $verified) {
-            $single = $policy?->unverified_single_limit_minor;
-            $daily = $policy?->unverified_daily_limit_minor;
-            $monthly = $policy?->unverified_monthly_limit_minor;
-            if ($single === null || $daily === null || $monthly === null
-                || $single < 1 || $daily < 1 || $monthly < 1) {
-                throw ValidationException::withMessages([
-                    'compliance' => 'Payouts without KYC are not enabled for this country until all unverified limits are configured.',
-                ]);
-            }
-        }
-
         $risk = app(\App\Middleware\Compliance\Risk\PayoutRiskAssessmentService::class)
             ->assess($user, $payout);
         if (($risk['status'] ?? null) === 'pending_review') {
@@ -88,16 +89,11 @@ class CustomerKycEligibilityService
                 'unverified' => ! $verified, 'risk_status' => 'pending_review'];
         }
 
-        // Shared policy engine applies to both verified and unverified customers.
-        // Keep the legacy country-specific reservation during the compatibility
-        // period for unverified payouts, so existing reconciliation remains intact.
+        // The shared policy engine is the sole source of new verified and
+        // unverified payout allowance reservations. Settlement still understands
+        // historical legacy reservation rows created before this migration.
         app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
             ->reserve($user, 'btc_fiat_payout', (string) $payout->reference, $amount, $currency, $country);
-
-        if (! $verified) {
-            app(\App\Middleware\Compliance\Limits\PayoutLimitReservationService::class)
-                ->reserve($user, $payout, $country, $currency, $amount, (int) $single, (int) $daily, (int) $monthly);
-        }
 
         return [
             'country_code' => $country,

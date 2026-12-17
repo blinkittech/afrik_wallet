@@ -12,7 +12,9 @@ class CustomerKycService
     public function saveIdentity(User $user, array $data): CustomerKycProfile
     {
         return DB::transaction(function () use ($user, $data): CustomerKycProfile {
-            $profile = CustomerKycProfile::query()->firstOrNew(['user_id' => $user->getKey()]);
+            User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            $profile = CustomerKycProfile::query()->where('user_id', $user->getKey())->lockForUpdate()->first()
+                ?? new CustomerKycProfile(['user_id' => $user->getKey()]);
             $previousStatus = $profile->status;
             if ($profile->exists && $profile->status === CustomerKycProfile::STATUS_VERIFIED) {
                 throw ValidationException::withMessages(['kyc' => 'A verified identity profile cannot be edited. Contact support to request a correction.']);
@@ -33,6 +35,7 @@ class CustomerKycService
     public function submit(User $user): CustomerKycProfile
     {
         return DB::transaction(function () use ($user): CustomerKycProfile {
+            User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $profile = CustomerKycProfile::query()->where('user_id', $user->getKey())->lockForUpdate()->firstOrFail();
             if (! $user->hasVerifiedEmail() || ! $user->hasCompletedProfile()) {
                 throw ValidationException::withMessages(['account' => 'Verify your email and complete your account profile before submitting KYC.']);

@@ -32,9 +32,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
     'api_auth_challenge_expires_at',
     'api_auth_challenge_attempts',
     'two_factor_setup_secret',
+    'account_status_changed_by',
+    'account_status_reason',
 ])]
 class User extends Authenticatable implements MustVerifyEmail
 {
+    public const ACCOUNT_ACTIVE = 'active';
+    public const ACCOUNT_SUSPENDED = 'suspended';
+    public const ACCOUNT_BLOCKED = 'blocked';
+
     protected $primaryKey = 'uuid';
 
     protected $keyType = 'string';
@@ -47,6 +53,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'account_status_changed_at' => 'datetime',
             'password' => 'hashed',
             'profile_completed_at' => 'datetime',
             'two_factor_secret' => 'encrypted',
@@ -90,6 +97,11 @@ class User extends Authenticatable implements MustVerifyEmail
     public function hasCompletedProfile(): bool
     {
         return $this->profile_completed_at !== null;
+    }
+
+    public function isAccountActive(): bool
+    {
+        return ($this->account_status ?? self::ACCOUNT_ACTIVE) === self::ACCOUNT_ACTIVE;
     }
 
     public function hasTwoFactorEnabled(): bool

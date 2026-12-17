@@ -2,6 +2,14 @@
 
 return [
     'country' => env('CUSTOMER_KYC_BASE_COUNTRY', 'CM'),
+    'transaction_policy' => [
+        // These controls apply to BTC Layer 1 sends, Lightning sends and
+        // BTC-to-local-fiat payouts. A missing unverified limit policy also
+        // fails closed for a country that is not listed here.
+        'mandatory_countries' => array_filter(array_map('trim', explode(',', env('CUSTOMER_KYC_MANDATORY_TRANSACTION_COUNTRIES', '')))),
+        'restricted_countries' => array_filter(array_map('trim', explode(',', env('CUSTOMER_KYC_RESTRICTED_TRANSACTION_COUNTRIES', '')))),
+        'restricted_countries_by_type' => [],
+    ],
     'payout_policy' => [
         'kyc_required' => (bool) env('CUSTOMER_KYC_PAYOUT_REQUIRED', true),
         'mandatory_countries' => array_filter(array_map('trim', explode(',', env('CUSTOMER_KYC_MANDATORY_COUNTRIES', '')))),

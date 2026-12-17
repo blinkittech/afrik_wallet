@@ -201,6 +201,8 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
             Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
             Route::get('/users/{user}', [AdminUserController::class, 'show'])->whereUuid('user')->name('users.show');
         });
+        Route::patch('/users/{user}/account-status', [AdminUserController::class, 'updateAccountStatus'])
+            ->whereUuid('user')->middleware(['admin.permission:users.manage', 'throttle:10,1'])->name('users.account-status');
 
         Route::middleware('admin.permission:payouts.read')->group(function (): void {
             Route::get('/payout-transactions', [\App\Http\Controllers\Api\Admin\PayoutTransactionController::class, 'index'])->name('payout-transactions.index');

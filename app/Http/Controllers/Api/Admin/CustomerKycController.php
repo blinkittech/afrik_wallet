@@ -152,7 +152,6 @@ class CustomerKycController extends Controller
             abort_unless(in_array($record->status, [CustomerKycProfile::STATUS_VERIFIED, CustomerKycProfile::STATUS_SUSPENDED], true), 409, 'Only verified or suspended KYC profiles can be revoked.');
             $record->forceFill([
                 'status' => CustomerKycProfile::STATUS_REVOKED,
-                'status_before_suspension' => CustomerKycProfile::STATUS_VERIFIED,
                 'revoked_at' => now(),
                 'revoked_by' => $request->user()->getKey(),
                 'revocation_reason' => $data['reason'],
@@ -169,7 +168,9 @@ class CustomerKycController extends Controller
     {
         $data = $request->validate(['decision' => ['required', Rule::in(['accepted', 'rejected'])], 'notes' => ['nullable', 'string', 'max:3000']]);
         $record = DB::transaction(function () use ($request, $profile, $document, $activity, $data): CustomerKycDocument {
-            $item = CustomerKycDocument::query()->where('kyc_profile_id', $profile)->whereKey($document)->lockForUpdate()->firstOrFail();
+            $kycProfile = CustomerKycProfile::query()->whereKey($profile)->lockForUpdate()->firstOrFail();
+            abort_unless(in_array($kycProfile->status, [CustomerKycProfile::STATUS_SUBMITTED, CustomerKycProfile::STATUS_UNDER_REVIEW], true), 409, 'Documents can only be reviewed while the KYC profile is submitted or under review.');
+            $item = CustomerKycDocument::query()->where('kyc_profile_id', $kycProfile->getKey())->whereKey($document)->lockForUpdate()->firstOrFail();
             $item->forceFill(['verification_status' => $data['decision'], 'reviewed_by' => $request->user()->getKey(), 'reviewed_at' => now(), 'review_notes' => $data['notes'] ?? null])->save();
             $this->reviewEvent($item->profile, $request->user(), 'document_'.$data['decision'], $data['notes'], ['document_id' => $item->getKey(), 'document_type' => $item->document_type]);
             $activity->log('customer_kyc.document_reviewed', $request->user(), 'A customer KYC document was reviewed.', ['kyc_reference' => $item->profile->reference, 'document_id' => $item->getKey(), 'decision' => $data['decision']], $request);

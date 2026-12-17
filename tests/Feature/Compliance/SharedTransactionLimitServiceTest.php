@@ -57,4 +57,48 @@ class SharedTransactionLimitServiceTest extends TestCase
   $service->release('btc_layer1_send','terminal-ref','cannot release consumed');
  }
 
+ public function test_suspended_or_blocked_customer_account_cannot_reserve_outgoing_allowance(): void {
+  $user=User::factory()->create();$this->policy();
+  $user->forceFill(['account_status'=>'suspended'])->save();
+  $this->expectException(ValidationException::class);
+  app(SharedTransactionLimitService::class)->reserve($user,'btc_layer1_send','suspended-account',100,'SAT');
+ }
+ public function test_restricted_country_blocks_all_configured_outgoing_transaction_types(): void {
+  $user=User::factory()->create();$this->policy('lightning_send');
+  config(['customer_kyc.transaction_policy.restricted_countries'=>['CM']]);
+  $user->profile()->create(['country_code'=>'CM','city'=>'Douala','address_line_1'=>'Test Road']);
+  $this->expectException(ValidationException::class);
+  app(SharedTransactionLimitService::class)->reserve($user,'lightning_send','restricted-country',100,'SAT');
+ }
+ public function test_country_mandatory_kyc_blocks_unverified_customer_but_verified_policy_can_be_used(): void {
+  $user=User::factory()->create();$user->profile()->create(['country_code'=>'CM','city'=>'Douala','address_line_1'=>'Test Road']);
+  config(['customer_kyc.transaction_policy.mandatory_countries'=>['CM']]);
+  TransactionLimitPolicy::query()->create(['transaction_type'=>'btc_layer1_send','country_code'=>'CM','kyc_status'=>'unverified','denomination'=>'SAT','single_limit'=>1000,'daily_limit'=>1500,'monthly_limit'=>5000,'is_enabled'=>true]);
+  $this->expectException(ValidationException::class);
+  app(SharedTransactionLimitService::class)->reserve($user,'btc_layer1_send','mandatory-kyc-unverified',100,'SAT');
+ }
+ public function test_verified_customer_is_not_blocked_by_mandatory_country_kyc_rule(): void {
+  $user=User::factory()->create();$user->profile()->create(['country_code'=>'CM','city'=>'Douala','address_line_1'=>'Test Road']);
+  $user->kycProfile()->create(['legal_name'=>'Verified Customer','date_of_birth'=>'1990-01-01','nationality'=>'CM','residence_country'=>'CM','identity_document_type'=>'national_id','identity_document_number'=>'VERIFIED-123','status'=>\App\Models\CustomerKycProfile::STATUS_VERIFIED,'verified_at'=>now()]);
+  config(['customer_kyc.transaction_policy.mandatory_countries'=>['CM']]);
+  TransactionLimitPolicy::query()->create(['transaction_type'=>'btc_layer1_send','country_code'=>'CM','kyc_status'=>'verified','denomination'=>'SAT','single_limit'=>1000,'daily_limit'=>1500,'monthly_limit'=>5000,'is_enabled'=>true]);
+  $reservation=app(SharedTransactionLimitService::class)->reserve($user,'btc_layer1_send','mandatory-kyc-verified',100,'SAT');
+  $this->assertSame(TransactionLimitReservation::RESERVED,$reservation->status);
+ }
+ public function test_snapshot_reflects_account_and_country_restrictions(): void {
+  $user=User::factory()->create();$this->policy();$user->profile()->create(['country_code'=>'CM','city'=>'Douala','address_line_1'=>'Test Road']);
+  config(['customer_kyc.transaction_policy.restricted_countries'=>['CM']]);
+  $snapshot=app(SharedTransactionLimitService::class)->snapshot($user,'btc_layer1_send','SAT');
+  $this->assertFalse($snapshot['eligible']);
+  $this->assertSame('country_restricted',$snapshot['blocked_reason']);
+ }
+ public function test_kyc_suspension_takes_effect_on_the_next_reservation(): void {
+  $user=User::factory()->create();$this->policy();
+  $profile=$user->kycProfile()->create(['legal_name'=>'Verified Customer','date_of_birth'=>'1990-01-01','nationality'=>'CM','residence_country'=>'CM','identity_document_type'=>'national_id','identity_document_number'=>'VERIFIED-123','status'=>\App\Models\CustomerKycProfile::STATUS_VERIFIED,'verified_at'=>now()]);
+  TransactionLimitPolicy::query()->create(['transaction_type'=>'btc_layer1_send','country_code'=>null,'kyc_status'=>'verified','denomination'=>'SAT','single_limit'=>1000,'daily_limit'=>1500,'monthly_limit'=>5000,'is_enabled'=>true]);
+  $profile->forceFill(['status'=>\App\Models\CustomerKycProfile::STATUS_SUSPENDED])->save();
+  $this->expectException(ValidationException::class);
+  app(SharedTransactionLimitService::class)->reserve($user,'btc_layer1_send','kyc-now-suspended',100,'SAT');
+ }
+
 }

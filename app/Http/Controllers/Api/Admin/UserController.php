@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Activity\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
@@ -17,6 +20,7 @@ class UserController extends Controller
             'verified' => ['nullable', 'in:yes,no'],
             'two_factor' => ['nullable', 'in:yes,no'],
             'admin' => ['nullable', 'in:yes,no'],
+            'account_status' => ['nullable', Rule::in(['active', 'suspended', 'blocked'])],
         ]);
 
         $query = User::query()->with(['profile', 'adminRoles:id,slug,name'])->withCount(['wallets', 'bitcoinTransactions', 'bitcoinPayouts'])->latest('created_at');
@@ -38,6 +42,9 @@ class UserController extends Controller
             $query->whereNotNull('two_factor_enabled_at');
         } elseif (($filters['two_factor'] ?? null) === 'no') {
             $query->whereNull('two_factor_enabled_at');
+        }
+        if (! empty($filters['account_status'])) {
+            $query->where('account_status', $filters['account_status']);
         }
         if (($filters['admin'] ?? null) === 'yes') {
             $query->where('is_admin', true);
@@ -85,6 +92,57 @@ class UserController extends Controller
         return response()->json(['success' => true, 'data' => $data]);
     }
 
+    public function updateAccountStatus(Request $request, string $user, ActivityLogger $activity): JsonResponse
+    {
+        abort_unless(Str::isUuid($user), 404);
+        $data = $request->validate([
+            'account_status' => ['required', Rule::in(['active', 'suspended', 'blocked'])],
+            'reason' => ['required', 'string', 'min:10', 'max:2000'],
+        ]);
+
+        $record = DB::transaction(function () use ($request, $user, $data, $activity): User {
+            $target = User::query()->whereKey($user)->lockForUpdate()->firstOrFail();
+            $nextStatus = $data['account_status'];
+            $previousStatus = $target->account_status ?? User::ACCOUNT_ACTIVE;
+
+            if ($target->getKey() === $request->user()->getKey() && $nextStatus !== User::ACCOUNT_ACTIVE) {
+                abort(422, 'An administrator cannot suspend or block their own account.');
+            }
+
+            if ($target->isAdmin() && $nextStatus !== User::ACCOUNT_ACTIVE) {
+                $activeAdministrators = User::query()
+                    ->where('is_admin', true)
+                    ->where('account_status', User::ACCOUNT_ACTIVE)
+                    ->count();
+                abort_if($activeAdministrators <= 1 && $previousStatus === User::ACCOUNT_ACTIVE, 409,
+                    'The last active administrator account cannot be suspended or blocked.');
+            }
+
+            if ($previousStatus === $nextStatus) {
+                return $target;
+            }
+
+            $target->forceFill([
+                'account_status' => $nextStatus,
+                'account_status_changed_at' => now(),
+                'account_status_changed_by' => $request->user()->getKey(),
+                'account_status_reason' => $data['reason'],
+            ])->save();
+
+            $activity->log('customer.account_status_changed', $request->user(),
+                'A customer account operating status was changed.', [
+                    'target_user_uuid' => $target->getKey(),
+                    'before' => $previousStatus,
+                    'after' => $nextStatus,
+                    'reason' => $data['reason'],
+                ], $request);
+
+            return $target->fresh();
+        }, 3);
+
+        return response()->json(['success' => true, 'message' => 'Customer account status updated.', 'data' => $this->present($record)]);
+    }
+
     private function adminRoleSlugs(User $user): array
     {
         if (! $user->isAdmin()) {
@@ -117,6 +175,9 @@ class UserController extends Controller
             'profile_completed' => $user->hasCompletedProfile(),
             'two_factor_enabled' => $user->hasTwoFactorEnabled(),
             'is_admin' => $user->isAdmin(),
+            'account_status' => $user->account_status ?? User::ACCOUNT_ACTIVE,
+            'account_status_changed_at' => $user->account_status_changed_at?->toIso8601String(),
+            'account_status_reason' => $user->account_status_reason,
             'admin_roles' => $this->adminRoleSlugs($user),
             'wallets_count' => $user->wallets_count,
             'bitcoin_transactions_count' => $user->bitcoin_transactions_count,

@@ -3,6 +3,11 @@
 namespace Tests\Feature\Compliance;
 
 use App\Models\User;
+use App\Models\Wallet;
+use App\Models\PayoutTransaction;
+use App\Models\TransactionLimitPolicy;
+use App\Models\TransactionLimitReservation;
+use App\Middleware\Compliance\Policies\CustomerKycEligibilityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Str;
@@ -52,17 +57,21 @@ class CountryPayoutCompliancePolicyTest extends TestCase
         ])->assertUnprocessable();
     }
 
-    public function test_optional_kyc_requires_all_three_limits(): void
+    public function test_optional_kyc_country_policy_uses_the_shared_transaction_limit_engine(): void
     {
         Config::set('middleware.market.currency_by_country', ['CM' => 'XAF']);
         $admin = $this->admin();
         $this->withToken($this->issueToken($admin))->putJson('/api/admin/compliance/countries/CM/payout-policy', [
             'currency_code' => 'XAF', 'kyc_required' => false,
-            'unverified_single_limit_minor' => 25000,
-            'unverified_daily_limit_minor' => 100000,
-            'reason' => 'Enable limited payouts without mandatory KYC.',
-        ])->assertUnprocessable();
-        $this->assertDatabaseMissing('country_payout_compliance_policies', ['country_code' => 'CM']);
+            'reason' => 'Allow unverified customers subject to shared transaction limits.',
+        ])->assertOk()->assertJsonPath('data.kyc_mode', 'optional');
+
+        $this->assertDatabaseHas('country_payout_compliance_policies', [
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'kyc_required' => false,
+            'unverified_single_limit_minor' => null,
+            'unverified_daily_limit_minor' => null,
+            'unverified_monthly_limit_minor' => null,
+        ]);
     }
 
     public function test_deployment_can_make_kyc_mandatory_for_a_country(): void
@@ -78,6 +87,75 @@ class CountryPayoutCompliancePolicyTest extends TestCase
             'reason' => 'Attempt to disable mandatory identity verification.',
         ])->assertStatus(422);
         $this->assertDatabaseMissing('country_payout_compliance_policies', ['country_code' => 'CM']);
+    }
+
+    public function test_optional_kyc_payout_uses_shared_limit_policy_without_legacy_limit_reservation(): void
+    {
+        Config::set('middleware.market.currency_by_country', ['CM' => 'XAF']);
+        Config::set('customer_kyc.payout_policy.kyc_required', true);
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        \App\Models\CountryPayoutCompliancePolicy::query()->create([
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'kyc_required' => false,
+        ]);
+        TransactionLimitPolicy::query()->create([
+            'transaction_type' => 'btc_fiat_payout', 'country_code' => 'CM',
+            'kyc_status' => 'unverified', 'denomination' => 'XAF',
+            'single_limit' => 50000, 'daily_limit' => 100000, 'monthly_limit' => 300000,
+            'is_enabled' => true,
+        ]);
+        $payout = PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => null, 'user_id' => $user->getKey(),
+            'wallet_id' => $wallet->id, 'reference' => 'AFRIK-KYC-LIMIT-'.strtoupper(fake()->unique()->lexify('??????')),
+            'idempotency_key' => (string) fake()->uuid(), 'network' => 'main',
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'payout_rail' => 'mobile_money',
+            'operator' => 'MTN', 'recipient_reference' => '237670000000',
+            'recipient_details' => ['phone' => '237670000000'], 'wallet_source' => 'onchain',
+            'funding_source' => 'internal', 'amount_sats' => 100000,
+            'gross_amount_minor' => 30000, 'recipient_amount_minor' => 30000,
+            'provider_fee_minor' => 0, 'platform_fee_minor' => 0,
+            'status' => PayoutTransaction::STATUS_PENDING_2FA,
+        ]);
+
+        $result = app(CustomerKycEligibilityService::class)->assertEligible($user, $payout);
+
+        $this->assertTrue($result['unverified']);
+        $this->assertDatabaseHas('transaction_limit_reservations', [
+            'transaction_type' => 'btc_fiat_payout', 'transaction_reference' => $payout->reference,
+            'status' => TransactionLimitReservation::RESERVED, 'denomination' => 'XAF',
+        ]);
+        $this->assertDatabaseMissing('payout_limit_reservations', [
+            'payout_transaction_id' => $payout->id,
+        ]);
+    }
+
+    public function test_optional_kyc_payout_fails_closed_without_a_shared_transaction_limit_policy(): void
+    {
+        Config::set('middleware.market.currency_by_country', ['CM' => 'XAF']);
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        \App\Models\CountryPayoutCompliancePolicy::query()->create([
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'kyc_required' => false,
+        ]);
+        $payout = PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => null, 'user_id' => $user->getKey(),
+            'wallet_id' => $wallet->id, 'reference' => 'AFRIK-KYC-NO-POLICY-'.strtoupper(fake()->unique()->lexify('??????')),
+            'idempotency_key' => (string) fake()->uuid(), 'network' => 'main',
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'payout_rail' => 'mobile_money',
+            'operator' => 'MTN', 'recipient_reference' => '237670000000',
+            'recipient_details' => ['phone' => '237670000000'], 'wallet_source' => 'onchain',
+            'funding_source' => 'internal', 'amount_sats' => 100000,
+            'gross_amount_minor' => 30000, 'recipient_amount_minor' => 30000,
+            'provider_fee_minor' => 0, 'platform_fee_minor' => 0,
+            'status' => PayoutTransaction::STATUS_PENDING_2FA,
+        ]);
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        app(CustomerKycEligibilityService::class)->assertEligible($user, $payout);
     }
 
     private function admin(): User

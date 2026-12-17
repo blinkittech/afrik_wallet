@@ -97,6 +97,85 @@ class CustomerKycApiTest extends TestCase
         $this->assertTrue($customer->fresh()->kycProfile->isVerified());
     }
 
+    public function test_customer_can_respond_to_additional_information_request_and_then_be_rejected(): void
+    {
+        Storage::fake('local');
+        $customer = User::factory()->create(['email_verified_at' => now(), 'profile_completed_at' => now()]);
+        $customer->profile()->create(['phone_e164' => '+237670000444', 'country_code' => 'CM', 'city' => 'Douala', 'address_line_1' => 'Review Road']);
+        $customerToken = $this->issueToken($customer);
+
+        $this->withToken($customerToken)->putJson('/api/auth/kyc/profile', [
+            'legal_name' => 'Additional Information Customer', 'date_of_birth' => '1991-02-03',
+            'nationality' => 'CM', 'residence_country' => 'CM',
+            'identity_document_type' => 'national_id', 'identity_document_number' => 'CNI-ADD-12345',
+        ])->assertOk();
+        $this->withToken($customerToken)->post('/api/auth/kyc/documents', [
+            'document_type' => 'national_id', 'document' => UploadedFile::fake()->create('identity.jpg', 100, 'image/jpeg'),
+        ])->assertCreated();
+        $this->withToken($customerToken)->post('/api/auth/kyc/documents', [
+            'document_type' => 'proof_of_address', 'document' => UploadedFile::fake()->create('address.jpg', 100, 'image/jpeg'),
+        ])->assertCreated();
+        $this->withToken($customerToken)->postJson('/api/auth/kyc/submit')->assertOk();
+
+        $profile = $customer->fresh()->kycProfile;
+        $admin = $this->adminUser();
+        $adminToken = $this->issueToken($admin);
+        $this->withToken($adminToken)->postJson("/api/admin/kyc/applications/{$profile->id}/request-information", [
+            'request' => 'Please provide a clearer proof of address document for review.',
+        ])->assertOk()->assertJsonPath('data.status', 'additional_information_required');
+
+        $this->withToken($customerToken)->postJson('/api/auth/kyc/additional-information', [
+            'response' => 'I have reviewed the request and will provide the requested clarification.',
+        ])->assertOk()->assertJsonPath('data.kyc.status', 'submitted');
+
+        $this->withToken($adminToken)->postJson("/api/admin/kyc/applications/{$profile->id}/reject", [
+            'reason' => 'The submitted address evidence remains insufficient for verification.',
+        ])->assertOk()->assertJsonPath('data.status', 'rejected');
+
+        $this->assertSame(CustomerKycProfile::STATUS_REJECTED, $customer->fresh()->kycProfile->status);
+    }
+
+    public function test_admin_can_suspend_reinstate_and_revoke_customer_kyc(): void
+    {
+        $customer = User::factory()->create();
+        $customer->kycProfile()->create([
+            'legal_name' => 'Verified Lifecycle Customer', 'date_of_birth' => '1990-01-01',
+            'nationality' => 'CM', 'residence_country' => 'CM', 'identity_document_type' => 'national_id',
+            'identity_document_number' => 'CNI-LIFECYCLE-1', 'status' => CustomerKycProfile::STATUS_VERIFIED,
+            'verified_at' => now(),
+        ]);
+        $profile = $customer->fresh()->kycProfile;
+        $adminToken = $this->issueToken($this->adminUser());
+
+        $this->withToken($adminToken)->postJson("/api/admin/kyc/applications/{$profile->id}/suspend", [
+            'reason' => 'Temporary suspension pending a compliance investigation.',
+        ])->assertOk()->assertJsonPath('data.status', 'suspended');
+
+        $this->withToken($adminToken)->postJson("/api/admin/kyc/applications/{$profile->id}/reinstate", [
+            'reason' => 'The compliance investigation has been completed.',
+        ])->assertOk()->assertJsonPath('data.status', 'verified');
+
+        $this->withToken($adminToken)->postJson("/api/admin/kyc/applications/{$profile->id}/revoke", [
+            'reason' => 'Verification has been revoked following new evidence.',
+        ])->assertOk()->assertJsonPath('data.status', 'revoked');
+
+        $this->withToken($adminToken)->postJson("/api/admin/kyc/applications/{$profile->id}/reinstate", [
+            'reason' => 'The revocation decision has been reversed after review.',
+        ])->assertOk()->assertJsonPath('data.status', 'verified');
+
+        $this->assertTrue($customer->fresh()->kycProfile->isVerified());
+    }
+
+    private function adminUser(): User
+    {
+        $admin = User::factory()->create([
+            'email_verified_at' => now(), 'profile_completed_at' => now(),
+            'two_factor_enabled_at' => now(), 'is_admin' => true,
+        ]);
+        $admin->profile()->create(['phone_e164' => '+237670000555', 'country_code' => 'CM', 'city' => 'Douala', 'address_line_1' => 'Admin Road']);
+        return $admin;
+    }
+
     private function issueToken(User $user): string
     {
         $token = Str::random(80);

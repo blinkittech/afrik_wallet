@@ -37,7 +37,7 @@ class SharedTransactionLimitService
         $kyc = $user->kycProfile;
         $verified = $kyc?->isVerified() ?? false;
         $kycStatus = $verified ? 'verified' : 'unverified';
-        $country = strtoupper(trim($country ?: ($kyc?->residence_country ?: ($user->profile?->country_code ?: ''))));
+        $country = strtoupper(trim($country ?: ($kyc?->residence_country ?: ($user->profile?->country_code ?: config('customer_kyc.country', '')))));
         $now = now();
 
         $policy = TransactionLimitPolicy::query()
@@ -63,16 +63,14 @@ class SharedTransactionLimitService
         $dailyReserved = (int) (clone $usage)->where('status', TransactionLimitReservation::RESERVED)->where('created_at', '>=', $now->copy()->startOfDay())->sum('amount');
         $monthlyReserved = (int) (clone $usage)->where('status', TransactionLimitReservation::RESERVED)->where('created_at', '>=', $now->copy()->startOfMonth())->sum('amount');
 
-        $blockedReason = null;
-        if ($kyc && in_array($kyc->status, [CustomerKycProfile::STATUS_SUSPENDED, CustomerKycProfile::STATUS_REVOKED], true)) {
-            $blockedReason = 'kyc_suspended_or_revoked';
-        } elseif (! $policy) {
+        $blockedReason = $this->complianceBlockReason($user, $kyc, $country, $type);
+        if ($blockedReason === null && ! $policy) {
             $blockedReason = 'policy_not_configured';
-        } elseif ($policy->single_limit < 1 || $policy->daily_limit < $policy->single_limit || $policy->monthly_limit < $policy->daily_limit) {
+        } elseif ($blockedReason === null && ($policy->single_limit < 1 || $policy->daily_limit < $policy->single_limit || $policy->monthly_limit < $policy->daily_limit)) {
             $blockedReason = 'policy_configuration_invalid';
-        } elseif ($dailyUsed >= (int) $policy->daily_limit) {
+        } elseif ($blockedReason === null && $dailyUsed >= (int) $policy->daily_limit) {
             $blockedReason = 'daily_limit_reached';
-        } elseif ($monthlyUsed >= (int) $policy->monthly_limit) {
+        } elseif ($blockedReason === null && $monthlyUsed >= (int) $policy->monthly_limit) {
             $blockedReason = 'monthly_limit_reached';
         }
 
@@ -130,18 +128,25 @@ class SharedTransactionLimitService
             // Serializes all reservations for one customer, including concurrent
             // requests across the three outgoing transaction types.
             $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
-            if (isset($lockedUser->status) && ! in_array($lockedUser->status, ['active', 'verified'], true)) {
-                throw ValidationException::withMessages(['compliance' => 'This customer account is not permitted to make outgoing transactions.']);
+            if (! $lockedUser->isAccountActive()) {
+                throw ValidationException::withMessages(['compliance' => 'This customer account is suspended or blocked from outgoing transactions.']);
             }
 
             $kyc = $lockedUser->kycProfile;
-            if ($kyc && in_array($kyc->status, [CustomerKycProfile::STATUS_SUSPENDED, CustomerKycProfile::STATUS_REVOKED], true)) {
-                throw ValidationException::withMessages(['compliance' => 'Customer KYC is suspended or revoked. Outgoing transactions are blocked.']);
-            }
-
+            $country = strtoupper(trim($country ?: ($kyc?->residence_country ?: ($lockedUser->profile?->country_code ?: config('customer_kyc.country', '')))));
             $verified = $kyc?->isVerified() ?? false;
+            $blockReason = $this->complianceBlockReason($lockedUser, $kyc, $country, $type);
+            if ($blockReason !== null) {
+                $messages = [
+                    'account_suspended' => 'This customer account is suspended or blocked from outgoing transactions.',
+                    'kyc_suspended_or_revoked' => 'Customer KYC is suspended or revoked. Outgoing transactions are blocked.',
+                    'country_restricted' => 'Outgoing transactions are not permitted from this country.',
+                    'kyc_verification_required' => 'Customer identity verification is required for this transaction in this country.',
+                ];
+                throw ValidationException::withMessages(['compliance' => $messages[$blockReason] ?? 'This transaction is not permitted by the compliance policy.']);
+            }
             $kycStatus = $verified ? 'verified' : 'unverified';
-            $country = strtoupper($country ?: ($kyc?->residence_country ?: ($lockedUser->profile?->country_code ?: '')));
+            $country = strtoupper(trim($country ?: ($kyc?->residence_country ?: ($lockedUser->profile?->country_code ?: config('customer_kyc.country', '')))));
             $now = now();
 
             $policy = TransactionLimitPolicy::query()
@@ -266,6 +271,35 @@ class SharedTransactionLimitService
                     'reason' => mb_substr($reason, 0, 500),
                 ]);
         }, 3);
+    }
+
+    private function complianceBlockReason(User $user, ?CustomerKycProfile $kyc, string $country, string $type): ?string
+    {
+        if (! $user->isAccountActive()) {
+            return 'account_suspended';
+        }
+
+        if ($kyc && in_array($kyc->status, [CustomerKycProfile::STATUS_SUSPENDED, CustomerKycProfile::STATUS_REVOKED], true)) {
+            return 'kyc_suspended_or_revoked';
+        }
+
+        $country = strtoupper(trim($country));
+        $restrictedCountries = array_map('strtoupper', (array) config('customer_kyc.transaction_policy.restricted_countries', []));
+        $restrictedByType = (array) config('customer_kyc.transaction_policy.restricted_countries_by_type', []);
+        $typeRestrictedCountries = array_map('strtoupper', (array) ($restrictedByType[$type] ?? []));
+        if ($country !== '' && (in_array($country, $restrictedCountries, true) || in_array($country, $typeRestrictedCountries, true))) {
+            return 'country_restricted';
+        }
+
+        $mandatoryCountries = array_map('strtoupper', (array) config('customer_kyc.transaction_policy.mandatory_countries', []));
+        if ($type === 'btc_fiat_payout') {
+            $mandatoryCountries = array_merge($mandatoryCountries, array_map('strtoupper', (array) config('customer_kyc.payout_policy.mandatory_countries', [])));
+        }
+        if ($country !== '' && in_array($country, $mandatoryCountries, true) && ! ($kyc?->isVerified() ?? false)) {
+            return 'kyc_verification_required';
+        }
+
+        return null;
     }
 
     private function findForUpdate(string $type, string $reference): ?TransactionLimitReservation

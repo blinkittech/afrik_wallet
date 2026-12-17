@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\QueryException;
 use Illuminate\Validation\Rule;
 
 class TransactionLimitPolicyController extends Controller
@@ -34,8 +35,10 @@ class TransactionLimitPolicyController extends Controller
         $reason = $data['reason'];
         unset($data['reason']);
         $this->assertValidScope($data);
+        $this->assertValidEffectiveWindow($data);
 
-        $policy = DB::transaction(function () use ($data, $reason, $request, $activity): TransactionLimitPolicy {
+        try {
+            $policy = DB::transaction(function () use ($data, $reason, $request, $activity): TransactionLimitPolicy {
             $duplicateQuery = TransactionLimitPolicy::query()
                 ->where('transaction_type', $data['transaction_type'])
                 ->where('kyc_status', $data['kyc_status'])
@@ -56,8 +59,14 @@ class TransactionLimitPolicyController extends Controller
                 'after' => $policy->only(['transaction_type', 'country_code', 'kyc_status', 'denomination', 'single_limit', 'daily_limit', 'monthly_limit', 'is_enabled', 'effective_from', 'effective_until']),
                 'reason' => $reason,
             ], $request);
-            return $policy;
-        }, 3);
+                return $policy;
+            }, 3);
+        } catch (QueryException $exception) {
+            if ($this->isDuplicatePolicyScope($exception)) {
+                abort(409, 'A policy already exists for this transaction type, country, KYC status and denomination. Update the existing policy.');
+            }
+            throw $exception;
+        }
 
         return response()->json(['success' => true, 'data' => $policy], 201);
     }
@@ -68,7 +77,8 @@ class TransactionLimitPolicyController extends Controller
         $reason = $data['reason'];
         unset($data['reason']);
 
-        $record = DB::transaction(function () use ($policy, $data, $reason, $request, $activity): TransactionLimitPolicy {
+        try {
+            $record = DB::transaction(function () use ($policy, $data, $reason, $request, $activity): TransactionLimitPolicy {
             $record = TransactionLimitPolicy::query()->whereKey($policy)->lockForUpdate()->firstOrFail();
             $effective = array_merge($record->only([
                 'transaction_type', 'country_code', 'kyc_status', 'denomination',
@@ -82,10 +92,7 @@ class TransactionLimitPolicyController extends Controller
                 || (int) $effective['daily_limit'] > (int) $effective['monthly_limit']) {
                 abort(422, 'Limits must satisfy single transaction ≤ daily ≤ monthly.');
             }
-            if ($effective['effective_from'] && $effective['effective_until']
-                && Carbon::parse($effective['effective_until'])->lessThanOrEqualTo(Carbon::parse($effective['effective_from']))) {
-                abort(422, 'The policy end date must be later than its effective start date.');
-            }
+            $this->assertValidEffectiveWindow($effective);
 
             $duplicateQuery = TransactionLimitPolicy::query()
                 ->where('transaction_type', $effective['transaction_type'])
@@ -111,13 +118,26 @@ class TransactionLimitPolicyController extends Controller
                 'after' => $after,
                 'reason' => $reason,
             ], $request);
-            return $record->fresh();
-        }, 3);
+                return $record->fresh();
+            }, 3);
+        } catch (QueryException $exception) {
+            if ($this->isDuplicatePolicyScope($exception)) {
+                abort(409, 'Another policy already uses this transaction type, country, KYC status and denomination.');
+            }
+            throw $exception;
+        }
 
         return response()->json(['success' => true, 'data' => $record]);
     }
 
     /** Prevent administrators from defining policies that no transaction rail can consume. */
+    private function isDuplicatePolicyScope(QueryException $exception): bool
+    {
+        $message = strtolower($exception->getMessage());
+        return str_contains($message, 'transaction_limit_policy_global_unique')
+            || str_contains($message, 'transaction_limit_policy_country_unique');
+    }
+
     private function assertValidScope(array $scope): void
     {
         $type = $scope['transaction_type'] ?? null;
@@ -137,6 +157,15 @@ class TransactionLimitPolicyController extends Controller
         }
     }
 
+    private function assertValidEffectiveWindow(array $scope): void
+    {
+        $from = $scope['effective_from'] ?? null;
+        $until = $scope['effective_until'] ?? null;
+        if ($from && $until && Carbon::parse($until)->lessThanOrEqualTo(Carbon::parse($from))) {
+            abort(422, 'The policy end date must be later than its effective start date.');
+        }
+    }
+
     private function validated(Request $request, bool $partial = false): array
     {
         // Keep conditional rules as separate entries. A pipe-delimited
@@ -153,7 +182,7 @@ class TransactionLimitPolicyController extends Controller
             'monthly_limit' => [...$required, 'integer', 'min:1'],
             'is_enabled' => ['sometimes', 'boolean'],
             'effective_from' => ['sometimes', 'nullable', 'date'],
-            'effective_until' => ['sometimes', 'nullable', 'date', 'after:effective_from'],
+            'effective_until' => ['sometimes', 'nullable', 'date'],
             'reason' => ['required', 'string', 'min:10', 'max:2000'],
         ]);
 
