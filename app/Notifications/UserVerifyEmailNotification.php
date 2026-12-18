@@ -18,13 +18,19 @@ class UserVerifyEmailNotification extends Notification
         $url = URL::temporarySignedRoute(
             'api.auth.email.verify',
             now()->addMinutes(60),
-            ['uuid' => $notifiable->getKey(), 'hash' => sha1($notifiable->getEmailForVerification())]
+            ['uuid' => $notifiable->getKey(), 'hash' => sha1($notifiable->getEmailForVerification())],
+            false
         );
 
+        $n9neUrl = rtrim((string) config('services.n9ne.url'), '/');
+        if ($n9neUrl !== '') {
+            $url = $n9neUrl.$url;
+        }
+
         return (new MailMessage)
-            ->subject('Verify your AFRIK account')
-            ->greeting('Welcome to AFRIK')
-            ->line('Verify your email address to secure your AFRIK account.')
+            ->subject('Verify your N9NE account')
+            ->greeting('Welcome to N9NE')
+            ->line('Verify your email address to secure your N9NE account.')
             ->action('Verify email address', $url)
             ->line('This link expires in 60 minutes.');
     }

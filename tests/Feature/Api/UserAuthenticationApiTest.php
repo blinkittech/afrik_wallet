@@ -106,10 +106,13 @@ class UserAuthenticationApiTest extends TestCase
         ])->assertCreated();
 
         $user = User::query()->where('email', 'verify@example.test')->firstOrFail();
+        // The N9NE handoff preserves the relative AFRIK API path and its
+        // signed query string while changing only the public-facing host.
+        // Generate the same relative signature used by the verification mail.
         $url = URL::temporarySignedRoute('api.auth.email.verify', now()->addHour(), [
             'uuid' => $user->getKey(),
             'hash' => sha1($user->getEmailForVerification()),
-        ]);
+        ], false);
         $path = parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
         $this->getJson($path)->assertOk()->assertJsonPath('success', true);
 

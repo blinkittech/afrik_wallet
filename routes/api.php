@@ -53,7 +53,7 @@ Route::prefix('auth')->name('api.auth.')->group(function (): void {
     Route::post('/login', [UserAuthController::class, 'login'])->middleware('throttle:10,1')->name('login');
     Route::post('/password/forgot', [UserAuthController::class, 'forgotPassword'])->middleware('throttle:3,1')->name('password.forgot');
     Route::post('/password/reset', [UserAuthController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.reset');
-    Route::get('/email/verify/{uuid}/{hash}', [UserAuthController::class, 'verifyEmail'])->whereUuid('uuid')->middleware(['signed', 'throttle:6,1'])->name('email.verify');
+    Route::get('/email/verify/{uuid}/{hash}', [UserAuthController::class, 'verifyEmail'])->whereUuid('uuid')->middleware(['signed:relative', 'throttle:6,1'])->name('email.verify');
     Route::post('/two-factor/challenge', [UserAuthController::class, 'completeTwoFactorChallenge'])->middleware('throttle:10,1')->name('two-factor.challenge');
 
     Route::middleware([AuthenticateUserApiToken::class, 'throttle:120,1'])->group(function (): void {
