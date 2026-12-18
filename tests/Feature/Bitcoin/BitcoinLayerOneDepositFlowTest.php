@@ -13,7 +13,7 @@ use App\Models\WalletAddress;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinDepositAddressService;
 use App\Services\Bitcoin\BitcoinTransactionService;
-use App\Services\Bitcoin\BtcMobileMoneyExternalFundingService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneyExternalFundingService;
 use App\Services\Ledger\LedgerService;
 use App\Services\Developer\DeveloperPaymentRequestLifecycleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;

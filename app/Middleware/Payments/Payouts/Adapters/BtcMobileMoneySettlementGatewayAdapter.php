@@ -2,12 +2,12 @@
 
 namespace App\Middleware\Payments\Payouts\Adapters;
 
-use App\Core\Contracts\Payments\PayoutSettlementGateway;
-use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Middleware\Contracts\Payments\PayoutSettlementGateway;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionOutcome;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutTransaction;
-use App\Services\Bitcoin\BtcMobileMoneySettlementService;
-use App\Services\Bitcoin\PayoutSettlementService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneySettlementService;
+use App\Middleware\Payments\Payouts\PayoutSettlementService;
 
 /** Middleware adapter for BTC debit and canonical payout finalization. */
 final class BtcMobileMoneySettlementGatewayAdapter implements PayoutSettlementGateway

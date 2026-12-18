@@ -8,8 +8,8 @@ use App\Models\DeveloperApiKey;
 use App\Models\DeveloperMobileMoneyApiRequest;
 use App\Models\User;
 use App\Services\Activity\ActivityLogger;
-use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
-use App\Services\Bitcoin\BtcMobileMoneyTransferService;
+use App\Middleware\Payments\Payouts\BtcLocalFiatQuoteService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneyTransferService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -20,7 +20,7 @@ use Symfony\Component\HttpKernel\Exception\ForbiddenHttpException;
 class DeveloperMobileMoneyApiService
 {
     public function __construct(
-        private readonly BtcMobileMoneyQuoteService $quotes,
+        private readonly BtcLocalFiatQuoteService $quotes,
         private readonly BtcMobileMoneyTransferService $transfers,
         private readonly ActivityLogger $activity,
     ) {}

@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\Lightning\LightningMobileMoneyFundingService;
+use App\Middleware\Payments\Payouts\LightningMobileMoneyFundingService;
 use Illuminate\Console\Command;
 use Throwable;
 

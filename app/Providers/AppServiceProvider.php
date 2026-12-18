@@ -2,7 +2,7 @@
 
 namespace App\Providers;
 
-use App\Core\Contracts\Payments\PayoutSettlementGateway;
+use App\Middleware\Contracts\Payments\PayoutSettlementGateway;
 use App\Middleware\Contracts\Nodes\BitcoinNode;
 use App\Middleware\Contracts\Nodes\LightningNode;
 use App\Middleware\Contracts\Providers\PayoutProvider;
@@ -18,8 +18,8 @@ use App\Observers\BitcoinNotificationObserver;
 use App\Observers\BtcMobileMoneyPayoutObserver;
 use App\Models\BtcMobileMoneyPayout;
 use App\Services\Bitcoin\BitcoinRpcClient;
-use App\Services\Bitcoin\BtcMobileMoneySettlementService;
-use App\Services\Bitcoin\PayoutSettlementService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneySettlementService;
+use App\Middleware\Payments\Payouts\PayoutSettlementService;
 use App\Services\Lightning\LndRestClient;
 use App\Services\Settings\RuntimeSettings;
 use Illuminate\Http\Request;

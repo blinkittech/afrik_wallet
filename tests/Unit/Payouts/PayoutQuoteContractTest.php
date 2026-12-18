@@ -2,9 +2,9 @@
 
 namespace Tests\Unit\Payouts;
 
-use App\Core\Payments\ValueObjects\PayoutProviderError;
-use App\Core\Payments\ValueObjects\PayoutQuote;
-use App\Core\Payments\ValueObjects\PayoutQuoteRequest;
+use App\Middleware\Payments\ValueObjects\PayoutProviderError;
+use App\Middleware\Payments\ValueObjects\PayoutQuote;
+use App\Middleware\Payments\ValueObjects\PayoutQuoteRequest;
 use PHPUnit\Framework\TestCase;
 
 class PayoutQuoteContractTest extends TestCase

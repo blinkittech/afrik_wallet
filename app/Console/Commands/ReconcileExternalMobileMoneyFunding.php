@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\Bitcoin\BtcMobileMoneyExternalFundingService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneyExternalFundingService;
 use Illuminate\Console\Command;
 use Throwable;
 

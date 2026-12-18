@@ -37,15 +37,15 @@ AFRIK Wallet Core is an API-only custodial wallet and payment application. The a
 
 ## Core
 
-`app/Core` owns provider-neutral financial contracts and typed execution outcomes. Core is the authority for:
+`app/Core` is reserved for custodial wallet-core contracts and wallet invariants. The wallet core is the authority for:
 
 - Ledger and balance invariants.
-- Reservations, debits, settlement, refunds, and reversals.
-- Idempotency and transaction-state rules.
-- Amount and ownership validation.
-- Provider-neutral financial outcomes.
+- Bitcoin wallet balances and ledger integrity.
+- Bitcoin and Lightning wallet deposit/withdrawal rules.
+- Wallet-level reservations and transaction-state invariants.
+- Amount, ownership, and authorization validation.
 
-Core must not import Middleware classes, provider SDKs, provider identifiers, or raw provider payloads.
+Core must not import Middleware classes, fiat exchange-rate services, provider SDKs, payout-provider identifiers, country-specific policies, or raw provider payloads.
 
 ## Middleware
 
@@ -59,22 +59,21 @@ Core must not import Middleware classes, provider SDKs, provider identifiers, or
 - Provider status checks, reconciliation, and operator workflows.
 - Country, currency, and operator policy.
 
-Middleware selects the provider. It translates provider-specific results into typed Core outcomes. The customer and Developer APIs do not choose adapters.
+Middleware selects the provider. It normalizes provider results, manages local-fiat quotes and payout lifecycles, and coordinates approved wallet/ledger operations. The customer and Developer APIs do not choose adapters.
 
 See [Core and Middleware boundaries](CORE_MIDDLEWARE_BOUNDARIES.md).
 
 ## Application services
 
-Existing services under `app/Services` coordinate application workflows and external clients:
+Application services under `app/Services` provide wallet-core and supporting application services:
 
-- `Bitcoin/`: Bitcoin Core RPC, deposit scanning, wallet addresses, withdrawals, and BTC-to-XAF Mobile Money workflows.
-- `Lightning/`: LND REST, invoice creation, outgoing payments, and reconciliation.
-- `Ledger/`: double-entry journal implementation.
-- `Developer/`: Developer API payment requests, request logging, and webhook delivery.
+- `Bitcoin/`: Bitcoin Core RPC, deposit scanning, wallet addresses, BTC balances, and Bitcoin withdrawals.
+- `Lightning/`: LND transport and wallet invoice/payment operations.
+- `Ledger/`: authoritative double-entry ledger services.
+- `Developer/`: Developer API request handling and webhook delivery.
 - `Security/`: TOTP and recovery-code operations.
-- `Fiat/`: integer money and exchange-rate helpers.
 
-The current BTC-to-XAF settlement adapter still delegates to the established settlement service. This compatibility bridge is documented technical debt. Keep the public contract direction Core -> no Middleware imports, and Middleware -> Core contract. Do not expand the legacy service's provider responsibilities.
+Local-fiat pricing, payout quote calculation, provider execution, external funding coordination, and payout settlement orchestration live under `app/Middleware`. Middleware must use approved wallet/ledger services and must never become a second source of truth for BTC balances.
 
 Bitcoin Core and LND currently have authenticated service clients, but they are not yet registered as generalized Middleware adapter catalogues. See the product readiness checklist before describing them as such.
 

@@ -108,6 +108,9 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     Route::post('/lightning/payments/{payment}/refresh', [UserLightningController::class, 'refresh'])->whereNumber('payment');
     Route::post('/lightning/invoices/{payment}/cancel', [UserLightningController::class, 'cancelInvoice'])->whereNumber('payment');
 
+    // Customer-facing payout corridor catalogue, derived from active Middleware capabilities.
+    Route::get('/payout-corridors', [\App\Http\Controllers\Api\UserPayoutCorridorController::class, 'index']);
+
     // Canonical provider-neutral fiat payout lifecycle. Only configured corridors are accepted.
     Route::post('/payouts/quotes', [\App\Http\Controllers\Api\UserPayoutTransactionController::class, 'quote']);
     Route::get('/payouts', [\App\Http\Controllers\Api\UserPayoutTransactionController::class, 'index']);

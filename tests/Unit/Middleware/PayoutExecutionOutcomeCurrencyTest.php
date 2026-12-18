@@ -2,8 +2,8 @@
 
 namespace Tests\Unit\Middleware;
 
-use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
-use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionStatus;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

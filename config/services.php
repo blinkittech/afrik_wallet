@@ -48,8 +48,8 @@ return [
     ],
 
       'usd_xaf' => [
-        'base_url' => env('USD_XAF_BASE_URL', 'https://open.er-api.com/v6/latest'),
-        'cache_seconds' => (int) env('USD_XAF_CACHE_SECONDS', 300),
+        // Admin-managed XAF per USD, stored as milli-XAF. Null disables fiat quotes until configured.
+        'rate_milli' => env('USD_XAF_ADMIN_RATE_MILLI'),
     ],
 
     'turnstile' => [

@@ -158,8 +158,45 @@ class BitcoinTransactionHistoryService
                 DB::raw('NULL::varchar as recipient_phone'),
             ]);
 
+        // Provider-neutral middleware payouts are included as local-fiat
+        // activity. Legacy shadow rows are excluded here because their
+        // original btc_mobile_money_payouts records are already represented
+        // by the mobile_money branch above.
+        $canonicalPayouts = DB::table('payout_transactions')
+            ->where('user_id', $user->getKey())
+            ->whereNull('legacy_btc_mobile_money_payout_id')
+            ->when($network !== null, fn ($query) => $query->where('network', $network))
+            ->when($apiKey !== null, function ($query) use ($apiKey) {
+                if ($apiKey->developer_app_id !== null) {
+                    $query->where('metadata->developer_api->developer_app_id', $apiKey->developer_app_id);
+                } else {
+                    $query->where('metadata->developer_api->api_key_id', $apiKey->id);
+                }
+            })
+            ->select([
+                'id',
+                DB::raw("'local_payout' as type"),
+                'reference',
+                'network',
+                'amount_sats',
+                DB::raw('0::bigint as fee_sats'),
+                'status',
+                DB::raw('NULL::varchar as txid'),
+                DB::raw('0::integer as confirmations'),
+                DB::raw('created_at as occurred_at'),
+                'settled_at as confirmed_at',
+                'ledger_posted_at as credited_at',
+                'created_at',
+                DB::raw('(provider_fee_minor + platform_fee_minor) as fee_xaf'),
+                DB::raw('currency_code as currency'),
+                DB::raw('recipient_amount_minor as payout_xaf'),
+                'operator',
+                DB::raw('recipient_reference as recipient_phone'),
+            ]);
+
         $combined = $deposits->unionAll($withdrawals)->unionAll($mobileMoney)
-            ->unionAll($lightningReceives)->unionAll($lightningSends);
+            ->unionAll($lightningReceives)->unionAll($lightningSends)
+            ->unionAll($canonicalPayouts);
 
         return DB::query()->fromSub($combined, 'transactions');
     }
@@ -178,7 +215,7 @@ class BitcoinTransactionHistoryService
 
         return $this->query($user, $network, $apiKey)
             ->when(
-                in_array($filters['type'] ?? null, ['deposit', 'withdrawal', 'mobile_money', 'lightning_receive', 'lightning_send'], true),
+                in_array($filters['type'] ?? null, ['deposit', 'withdrawal', 'mobile_money', 'local_payout', 'lightning_receive', 'lightning_send'], true),
                 fn (Builder $query) => $query->where('type', $filters['type'])
             )
             ->when(

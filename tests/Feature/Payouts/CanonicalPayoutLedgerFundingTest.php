@@ -10,9 +10,9 @@ use App\Models\PayoutTransaction;
 use App\Models\TransactionLimitReservation;
 use App\Models\User;
 use App\Models\Wallet;
-use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
-use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
-use App\Services\Bitcoin\PayoutSettlementService;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionStatus;
+use App\Middleware\Payments\Payouts\PayoutSettlementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 

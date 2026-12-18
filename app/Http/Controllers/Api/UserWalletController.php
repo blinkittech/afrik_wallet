@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Wallet;
+use App\Middleware\Pricing\BitcoinUsdMarketPriceService;
 use App\Services\Bitcoin\BitcoinBalanceService;
 use App\Services\Bitcoin\BitcoinDepositAddressService;
 use App\Services\Bitcoin\BitcoinTransactionHistoryService;
@@ -31,9 +32,38 @@ class UserWalletController extends Controller
         ]]);
     }
 
-    public function balance(Request $request, BitcoinBalanceService $balances): JsonResponse
-    {
-        return response()->json(['success' => true, 'data' => $balances->getSummary($request->user(), config('bitcoin.network', 'testnet4'))]);
+    public function balance(
+        Request $request,
+        BitcoinBalanceService $balances,
+        BitcoinUsdMarketPriceService $marketPrice
+    ): JsonResponse {
+        $summary = $balances->getSummary($request->user(), config('bitcoin.network', 'testnet4'));
+        $market = $marketPrice->getBtcUsd();
+
+        if (is_array($market) && is_numeric($market['rate'] ?? null) && (float) $market['rate'] > 0) {
+            $btcUsd = (float) $market['rate'];
+            $toUsdCents = static fn (int $sats): int => (int) round(($sats / 100000000) * $btcUsd * 100);
+
+            $summary['fiat_valuation'] = [
+                'currency' => 'USD',
+                'btc_usd_rate' => number_format($btcUsd, 2, '.', ''),
+                'total_balance_minor' => $toUsdCents((int) ($summary['total_balance_sats'] ?? 0)),
+                'available_balance_minor' => $toUsdCents((int) ($summary['available_balance_sats'] ?? 0)),
+                'reserved_balance_minor' => $toUsdCents((int) ($summary['reserved_balance_sats'] ?? 0)),
+                'pending_deposits_minor' => $toUsdCents((int) ($summary['pending_deposits_sats'] ?? 0)),
+                'source' => 'bitcoin_market_price',
+                'retrieved_at' => $market['retrieved_at'] ?? null,
+                'is_stale' => (bool) ($market['is_stale'] ?? false),
+            ];
+        } else {
+            $summary['fiat_valuation'] = [
+                'currency' => 'USD',
+                'available' => false,
+                'message' => 'USD valuation is temporarily unavailable.',
+            ];
+        }
+
+        return response()->json(['success' => true, 'data' => $summary]);
     }
 
     public function address(Request $request, BitcoinDepositAddressService $addresses): JsonResponse

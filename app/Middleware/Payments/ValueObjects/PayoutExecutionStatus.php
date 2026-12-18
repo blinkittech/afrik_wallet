@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Core\Payments\ValueObjects;
+namespace App\Middleware\Payments\ValueObjects;
 
 enum PayoutExecutionStatus: string
 {

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Core\Payments\ValueObjects;
+namespace App\Middleware\Payments\ValueObjects;
 
 /**
  * Provider-neutral evidence used by Core to decide a payout's financial state.

@@ -10,7 +10,7 @@ use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Bitcoin\BitcoinUserBalanceService;
-use App\Services\Bitcoin\BtcMobileMoneySettlementService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneySettlementService;
 use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;

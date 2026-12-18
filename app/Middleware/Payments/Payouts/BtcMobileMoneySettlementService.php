@@ -1,10 +1,10 @@
 <?php
 
-namespace App\Services\Bitcoin;
+namespace App\Middleware\Payments\Payouts;
 
 use App\Models\BtcMobileMoneyPayout;
-use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
-use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionStatus;
 use App\Middleware\Compliance\Limits\PayoutLimitReservationService;
 use App\Models\BitcoinNotificationEvent;
 use App\Models\LedgerAccount;

@@ -1,13 +1,13 @@
 <?php
 
-namespace App\Services\Bitcoin;
+namespace App\Middleware\Pricing;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
 
-class BitcoinMarketPriceService
+class BitcoinUsdMarketPriceService
 {
     private const CACHE_KEY = 'bitcoin:market:btc-usd';
 

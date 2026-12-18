@@ -9,19 +9,19 @@ use App\Models\LedgerTransaction;
 use App\Models\User;
 use App\Models\TransactionLimitPolicy;
 use App\Models\Wallet;
-use App\Services\Bitcoin\BitcoinMarketPriceService;
+use App\Middleware\Pricing\BitcoinUsdMarketPriceService;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinUserBalanceService;
-use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
-use App\Services\Bitcoin\BtcMobileMoneySettlementService;
-use App\Services\Bitcoin\BtcMobileMoneyTransferService;
+use App\Middleware\Payments\Payouts\BtcLocalFiatQuoteService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneySettlementService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneyTransferService;
 use App\Services\Security\TwoFactorService;
 // use App\Services\Lightning\LndRestClient;
 use App\Middleware\Contracts\Nodes\LightningNode;
-use App\Services\Lightning\LightningMobileMoneyFundingService;
+use App\Middleware\Payments\Payouts\LightningMobileMoneyFundingService;
 use App\Services\Ledger\LedgerService;
-use App\Services\Bitcoin\BtcMobileMoneyExternalFundingService;
-use App\Services\Fiat\UsdXafRateService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneyExternalFundingService;
+use App\Middleware\Pricing\UsdXafRateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -77,7 +77,7 @@ class MobileMoneyWalletSourceTest extends TestCase
             'status' => 'active',
         ]);
 
-        $market = Mockery::mock(BitcoinMarketPriceService::class);
+        $market = Mockery::mock(BitcoinUsdMarketPriceService::class);
         $market->shouldReceive('getBtcUsd')->andReturn([
             'rate' => 100000.00,
             'retrieved_at' => now()->toIso8601String(),
@@ -90,7 +90,7 @@ class MobileMoneyWalletSourceTest extends TestCase
             'retrieved_at' => now()->toIso8601String(),
         ]);
 
-        $quotes = new BtcMobileMoneyQuoteService($market, $fx);
+        $quotes = new BtcLocalFiatQuoteService($market, $fx);
 
         config(['services.btc_mobile_money.quote_ttl_seconds' => 540]);
         $quoteStartedAt = now();
@@ -133,9 +133,9 @@ class MobileMoneyWalletSourceTest extends TestCase
         $user = User::factory()->create();
         config(['bitcoin.lightning.enabled' => false]);
 
-        $market = Mockery::mock(BitcoinMarketPriceService::class);
+        $market = Mockery::mock(BitcoinUsdMarketPriceService::class);
         $fx = Mockery::mock(UsdXafRateService::class);
-        $quotes = new BtcMobileMoneyQuoteService($market, $fx);
+        $quotes = new BtcLocalFiatQuoteService($market, $fx);
 
         $this->expectException(\Illuminate\Validation\ValidationException::class);
 
@@ -226,7 +226,7 @@ class MobileMoneyWalletSourceTest extends TestCase
         $twoFactor->shouldReceive('verifyCodeAndGetTimeStep')->once()->andReturn(123456);
 
         $settlement = app(BtcMobileMoneySettlementService::class);
-        $dispatch = Mockery::mock(\App\Services\Bitcoin\BtcMobileMoneyPayoutDispatchService::class);
+        $dispatch = Mockery::mock(\App\Middleware\Payments\Payouts\BtcMobileMoneyPayoutDispatchService::class);
         $dispatch->shouldReceive('assertReady')->once()->withNoArgs();
         $dispatch->shouldReceive('assertReady')->once()->with(Mockery::type(BtcMobileMoneyPayout::class));
         $dispatch->shouldReceive('dispatch')->once()->with((int) $payout->id);

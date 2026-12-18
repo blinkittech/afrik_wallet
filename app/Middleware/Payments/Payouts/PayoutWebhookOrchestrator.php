@@ -2,7 +2,7 @@
 
 namespace App\Middleware\Payments\Payouts;
 
-use App\Core\Contracts\Payments\PayoutSettlementGateway;
+use App\Middleware\Contracts\Payments\PayoutSettlementGateway;
 use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutTransaction;

@@ -9,11 +9,11 @@ use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Middleware\Contracts\Providers\PayoutRailCapabilities;
 use App\Middleware\Payments\Payouts\PayoutCorridorResolver;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
-use App\Services\Bitcoin\BitcoinMarketPriceService;
-use App\Services\Fiat\UsdXafRateService;
+use App\Middleware\Pricing\BitcoinUsdMarketPriceService;
+use App\Middleware\Pricing\UsdXafRateService;
 use Mockery;
-use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
-use App\Services\Bitcoin\CanonicalPayoutAuthorizationService;
+use App\Middleware\Payments\Payouts\BtcLocalFiatQuoteService;
+use App\Middleware\Payments\Payouts\CanonicalPayoutAuthorizationService;
 use App\Services\Security\TwoFactorService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -49,7 +49,7 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
             'amount_mode' => 'XAF', 'amount' => '10000', 'wallet_source' => 'onchain',
         ];
         $hash = hash('sha256', json_encode($normalized, JSON_THROW_ON_ERROR));
-        $quotes = $this->mock(BtcMobileMoneyQuoteService::class);
+        $quotes = $this->mock(BtcLocalFiatQuoteService::class);
         $quotes->shouldReceive('createCanonical')->once()->andReturnUsing(
             function ($calledUser, $operator, $phone, $mode, $amount, $walletSource, $fundingSource, $metadata, $idempotency) use ($user, $wallet, $key, $hash, &$payout) {
                 $this->assertTrue($calledUser->is($user));
@@ -144,7 +144,7 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
             'status' => 'active',
         ]);
 
-        $market = Mockery::mock(BitcoinMarketPriceService::class);
+        $market = Mockery::mock(BitcoinUsdMarketPriceService::class);
         $market->shouldReceive('getBtcUsd')->once()->andReturn([
             'rate' => 100000.00,
             'retrieved_at' => now()->toIso8601String(),
@@ -176,7 +176,7 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
         $this->app->instance(PayoutCorridorResolver::class, $resolver);
 
         $startedAt = now();
-        $payout = (new BtcMobileMoneyQuoteService($market, $fx))->createCanonical(
+        $payout = (new BtcLocalFiatQuoteService($market, $fx))->createCanonical(
             $user,
             'MTN',
             '237670000000',

@@ -1,8 +1,8 @@
 <?php
 
-namespace App\Core\Contracts\Payments;
+namespace App\Middleware\Contracts\Payments;
 
-use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionOutcome;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutTransaction;
 

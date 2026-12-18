@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Services\Fiat\IntegerMoney;
+use App\Middleware\Pricing\IntegerMoney;
 use PHPUnit\Framework\TestCase;
 
 class IntegerMoneyTest extends TestCase

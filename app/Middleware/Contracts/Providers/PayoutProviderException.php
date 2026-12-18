@@ -2,7 +2,7 @@
 
 namespace App\Middleware\Contracts\Providers;
 
-use App\Core\Payments\ValueObjects\PayoutProviderError;
+use App\Middleware\Payments\ValueObjects\PayoutProviderError;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Bitcoin;
+namespace App\Middleware\Payments\Payouts;
 
 use App\Middleware\Payments\Payouts\PayoutCorridorResolver;
 use App\Models\BitcoinPayout;
@@ -11,6 +11,7 @@ use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Services\Activity\ActivityLogger;
+use App\Services\Bitcoin\BitcoinUserBalanceService;
 use App\Services\Security\TwoFactorService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;

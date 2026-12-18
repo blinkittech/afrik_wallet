@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Providers;
 
-use App\Core\Payments\ValueObjects\PayoutProviderError;
+use App\Middleware\Payments\ValueObjects\PayoutProviderError;
 use App\Middleware\Contracts\Providers\PayoutProviderException;
 use PHPUnit\Framework\TestCase;
 

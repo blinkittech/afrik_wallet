@@ -5,10 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\Activity\ActivityLogger;
 use App\Models\BtcMobileMoneyPayout;
-use App\Services\Bitcoin\BtcMobileMoneyExternalFundingService;
-use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
-use App\Services\Bitcoin\BtcMobileMoneyTransferService;
-use App\Services\Lightning\LightningMobileMoneyFundingService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneyExternalFundingService;
+use App\Middleware\Payments\Payouts\BtcLocalFiatQuoteService;
+use App\Middleware\Payments\Payouts\BtcMobileMoneyTransferService;
+use App\Middleware\Payments\Payouts\LightningMobileMoneyFundingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
@@ -20,7 +20,7 @@ use Throwable;
 
 class UserMobileMoneyController extends Controller
 {
-    public function rates(BtcMobileMoneyQuoteService $quotes): JsonResponse
+    public function rates(BtcLocalFiatQuoteService $quotes): JsonResponse
     {
         try {
             return response()->json(['success' => true, 'data' => $quotes->rates()]);
@@ -30,7 +30,7 @@ class UserMobileMoneyController extends Controller
         }
     }
 
-    public function preview(Request $request, BtcMobileMoneyQuoteService $quotes): JsonResponse
+    public function preview(Request $request, BtcLocalFiatQuoteService $quotes): JsonResponse
     {
         $data = $request->validate([
             'amount_mode' => ['required', 'in:BTC,XAF'],
@@ -47,7 +47,7 @@ class UserMobileMoneyController extends Controller
         }
     }
 
-    public function quote(Request $request, BtcMobileMoneyQuoteService $quotes, ActivityLogger $activity): JsonResponse
+    public function quote(Request $request, BtcLocalFiatQuoteService $quotes, ActivityLogger $activity): JsonResponse
     {
         $data = $request->validate([
             'operator' => ['required', 'string', 'in:MTN,ORANGE,mtn,orange'],

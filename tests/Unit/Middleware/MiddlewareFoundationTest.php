@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Middleware;
 
-use App\Core\Contracts\Payments\PayoutSettlementGateway;
+use App\Middleware\Contracts\Payments\PayoutSettlementGateway;
 use App\Middleware\Payments\Payouts\Adapters\BtcMobileMoneySettlementGatewayAdapter;
 use App\Middleware\Capabilities\CameroonPayoutCapabilities;
 use App\Middleware\Contracts\Providers\PayoutProvider;

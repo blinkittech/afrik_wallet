@@ -1,95 +1,114 @@
 # Core and Middleware application boundaries
 
-This document defines the implementation rules for all future AFRIK payment rails and provider integrations.
+This document defines the implementation rules for AFRIK's custodial wallet and external financial integrations.
 
-## Core owns financial invariants
+## Core owns the custodial wallet
 
-Core owns the provider-neutral financial rules and must not import Middleware classes or provider SDKs.
+The core is strictly the Bitcoin wallet and custody foundation. It owns:
 
-Core responsibilities include:
+- Bitcoin wallet and receiving-address management.
+- Bitcoin Layer 1 and Lightning wallet operations.
+- Deposit detection, confirmation, and wallet crediting.
+- Bitcoin send preparation, authorization, execution, and reconciliation.
+- Authoritative BTC balances and ledger integrity.
+- Wallet-level reservations and financial invariants.
+- Approved wallet and ledger services exposed to Middleware through stable interfaces.
 
-- Authoritative customer balance and ledger accounting.
-- Double-entry journal construction and validation.
-- Idempotency and transaction-state invariants.
-- Reservation, debit, settlement, refund, and reversal rules.
-- Amount, fee, ownership, and authorization invariants.
-- Typed outcomes that describe what happened without exposing provider-specific payloads.
+Core must not own country-specific payout policies, local currencies, exchange-rate policy, Mobile Money operators, provider identifiers, provider SDKs, or fiat payout workflows.
 
-Core contracts and value objects live under `app/Core`. Core must not know whether CamPay, Bitcoin Core, LND, or another external provider performed an operation.
+## Middleware owns local-fiat and external payment workflows
 
-## Middleware owns integrations and execution
+Middleware owns the complete external integration and local-fiat payout domain:
 
-Middleware depends on Core contracts and value objects. It owns:
+- BTC/USD market-price retrieval for quote valuation.
+- Administrator-managed USD/local-currency exchange rates.
+- Quote calculation, fees, rate snapshots, expiry, and quote audit metadata.
+- Country, currency, rail, operator, and provider capability catalogues.
+- Country-specific compliance and eligibility orchestration.
+- Provider registration, activation, routing, and diagnostics.
+- External provider adapters, credentials, and transport clients.
+- Provider request/response normalization.
+- Webhook verification and normalization.
+- Payout authorization orchestration, provider submission, status polling, settlement coordination, and reconciliation.
+- Customer-facing corridor discovery and payout APIs.
 
-- Provider adapters and transport clients.
-- Provider selection, registration, and capability discovery.
-- Credential loading and provider-specific configuration.
-- Request/response normalization.
-- Webhook authentication, verification, and normalization.
-- Provider lifecycle, status polling, reconciliation, and operator workflows.
-- Country, currency, operator, and provider eligibility policy.
-- External retry semantics and at-most-once dispatch claims.
-
-Provider-specific data must be validated and normalized before Middleware passes a typed execution outcome to Core. Raw provider payloads must not be passed into Core settlement methods.
+The middleware may request approved wallet operations, reservations, and ledger postings through the designated wallet/ledger interfaces. It must not change the wallet's balance source of truth or independently calculate available BTC from provider responses.
 
 ## Dependency direction
 
 Allowed:
 
 ```text
-HTTP/API -> Middleware orchestration -> Core contracts/services
-                         |
-                         +-> Provider adapters -> external systems
+Customer / Developer / Admin API
+              |
+       Middleware workflows
+              |
+     Approved wallet/ledger APIs
+              |
+       Custodial wallet core
+              |
+        Authoritative ledger
+
+Middleware -> provider adapters -> external systems
 ```
 
 Not allowed:
 
 ```text
-Core -> Middleware
-Core -> provider SDK / HTTP client
-Core -> provider-specific model or status vocabulary
+Wallet core -> Middleware
+Wallet core -> provider SDK / fiat exchange-rate provider
+Wallet core -> country-specific payout policy
 Customer API -> direct provider adapter
+Customer API -> direct database access
 Developer API key -> provider selection
+Provider response -> customer BTC balance
 ```
 
-The current Middleware settlement-gateway adapter is a compatibility bridge around the established BTC-to-XAF ledger settlement service. The adapter implements the Core-owned settlement contract, so Core does not depend on Middleware or the legacy service. The existing settlement implementation remains in `App\Services\Bitcoin` as documented technical debt; a later extraction may move its financial invariants into Core after compliance-limit and notification side effects have been separated behind explicit ports.
+## Current middleware implementation
 
-## Adding a new provider adapter
+- `Middleware/Pricing/BitcoinUsdMarketPriceService`: BTC/USD market-price snapshot used for indicative valuation and fiat quotes.
+- `Middleware/Pricing/UsdXafRateService`: administrator-managed USD/XAF rate. It fails closed if no valid admin rate is configured. It does not silently replace the approved rate with a public FX feed.
+- `Middleware/Payments/Payouts/BtcLocalFiatQuoteService`: BTC-to-local-fiat quote calculation and immutable quote snapshots.
+- `Middleware/Payments/Payouts`: local-fiat payout authorization, funding coordination, provider dispatch, and settlement orchestration.
+- `Middleware/Providers`: provider contracts, registry, CamPay adapter, and capability discovery.
+- Customer corridor discovery only advertises corridors implemented by the customer quote lifecycle and enabled in Middleware.
 
-A new provider is not complete merely because an HTTP client exists. Its Middleware adapter must return the shared normalized result envelope from both submit and status operations, implement safe configuration diagnostics, and keep raw vendor payloads inside Middleware. Before activation it must have:
+The current customer payout implementation supports Cameroon (CM), XAF, Mobile Money, and the MTN/ORANGE operators through the enabled CamPay adapter. Do not advertise other countries, currencies, rails, operators, or providers until their complete quote, compliance, routing, execution, webhook, settlement, reconciliation, and test paths exist.
 
-1. A unique stable identifier.
-2. A Middleware adapter implementing the provider execution contract.
-3. Explicit supported countries, currencies, operators, and capabilities.
-4. Provider-specific credential configuration, never hard-coded secrets.
-5. Request and response normalization with strict amount, currency, recipient, operator, and reference validation.
-6. Authenticated webhook verification, replay/duplicate handling, and event normalization if webhooks are supported.
-7. Status lookup and reconciliation semantics for accepted, pending, failed, and unknown outcomes.
-8. A documented idempotency strategy. Uncertain operations must never be blindly resubmitted.
-9. Database-backed activation and default routing.
-10. Administrator-only activation with audit logging.
-11. Unit tests for transport, normalization, signatures, and failure cases.
-12. Feature tests for duplicate callbacks, mismatched data, provider outages, unknown outcomes, and settlement idempotency.
-13. A controlled sandbox integration test before production credentials or live execution are enabled.
+## Admin-managed USD/XAF rate
 
-Customers and Developer API clients must never submit a provider identifier to select the payout provider. Middleware chooses the configured provider.
+The administrator manages `services.usd_xaf.rate_milli` through the authenticated Admin Runtime Settings API.
 
-## Current implementation scope
+- The value is XAF per USD multiplied by 1,000.
+- Example: `625000` means `625.000 XAF per USD`.
+- A missing or invalid value disables customer corridor discovery and payout quoting.
+- The approved rate is captured in each quote snapshot.
+- BTC/USD market price and USD/XAF business rate are separate inputs.
+- Market-price valuation is indicative and never changes BTC ledger balances.
 
-- CamPay: native Middleware payout adapter for Cameroon XAF, MTN and Orange.
-- Bitcoin Core: authenticated RPC client currently used by Bitcoin application services. It is not yet a generalized Middleware adapter catalogue.
-- LND: REST client currently used by Lightning application services. It is not yet a generalized Middleware adapter catalogue.
-- Other local payout providers and other country corridors: not implemented or activated.
+## Provider activation
 
-Do not advertise a provider or corridor as supported until its adapter, capabilities, credentials, routes, compliance controls, reconciliation, and tests are complete.
+A provider is not enabled merely because its adapter exists. Effective routing requires the code-registered adapter, deployment enablement, and database-backed operational approval. Database capability settings can narrow an adapter's supported countries, currencies, operators, and rails, but cannot grant unsupported capabilities.
+
+Customers and Developer API clients must never submit a provider identifier to select a provider. Middleware chooses the configured provider.
+
+## Financial integrity requirements
+
+1. The custodial wallet ledger remains authoritative for BTC.
+2. Provider responses never independently determine available BTC.
+3. Outgoing operations pass authorization, eligibility, limit, and risk checks before dispatch.
+4. Reserve funds before execution where the workflow requires it.
+5. Treat timeouts and ambiguous provider outcomes as unknown, not failed.
+6. Do not blindly resubmit an uncertain provider operation.
+7. Reconcile provider state before releasing reservations or refunding BTC.
+8. Keep customer-facing APIs separate from provider-specific transport and payloads.
 
 ## Node integration adapters
 
-Bitcoin Core and LND are infrastructure integrations, not customer-selectable payout providers. Middleware owns their stable node contracts and concrete adapters:
+Bitcoin Core and LND are infrastructure integrations, not customer-selectable payout providers. Middleware owns stable node contracts and concrete adapters:
 
 - `Middleware\Contracts\Nodes\BitcoinNode` is implemented by the Bitcoin Core adapter.
 - `Middleware\Contracts\Nodes\LightningNode` is implemented by the LND adapter.
-- Application services depend on these Middleware-owned contracts, not on HTTP transport implementation details.
-- The existing `BitcoinRpcClient` and `LndRestClient` remain transport clients for backwards-compatible tests and console tooling. Middleware adapters are registered in the service container and are the normal application-service bindings.
+- Application services use these contracts rather than depending on HTTP transport details.
 
-Do not expose node RPC methods as customer API routes. Only explicitly authorized business operations should be available through customer or Developer API controllers.
+Do not expose node RPC methods as customer API routes. Only explicitly authorized wallet business operations should be available through customer or Developer APIs.

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Core\Payments\ValueObjects;
+namespace App\Middleware\Payments\ValueObjects;
 
 /** Immutable, provider-neutral description of a requested fiat payout quote. */
 final readonly class PayoutQuoteRequest

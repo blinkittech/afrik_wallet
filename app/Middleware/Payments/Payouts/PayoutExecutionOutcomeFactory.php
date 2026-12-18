@@ -2,8 +2,8 @@
 
 namespace App\Middleware\Payments\Payouts;
 
-use App\Core\Payments\ValueObjects\PayoutExecutionOutcome;
-use App\Core\Payments\ValueObjects\PayoutExecutionStatus;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionOutcome;
+use App\Middleware\Payments\ValueObjects\PayoutExecutionStatus;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutTransaction;
 use RuntimeException;

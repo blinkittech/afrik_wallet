@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\PayoutTransaction;
 use App\Services\Activity\ActivityLogger;
-use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
-use App\Services\Bitcoin\CanonicalPayoutAuthorizationService;
+use App\Middleware\Payments\Payouts\BtcLocalFiatQuoteService;
+use App\Middleware\Payments\Payouts\CanonicalPayoutAuthorizationService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,7 +18,7 @@ use Throwable;
 /** Canonical provider-neutral payout API. Only configured corridors are accepted. */
 final class UserPayoutTransactionController extends Controller
 {
-    public function quote(Request $request, BtcMobileMoneyQuoteService $quotes, ActivityLogger $activity): JsonResponse
+    public function quote(Request $request, BtcLocalFiatQuoteService $quotes, ActivityLogger $activity): JsonResponse
     {
         $data = $request->validate([
             'country_code' => ['required', 'string', 'size:2', 'in:CM,cm'],

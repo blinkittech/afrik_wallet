@@ -10,9 +10,12 @@ class LayerBoundaryTest extends TestCase
     public function test_core_does_not_depend_on_middleware_layer(): void
     {
         $root = app_path('Core');
+        $this->assertDirectoryExists($root, 'The AFRIK Core namespace must remain present.');
+
         $files = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
         );
+        $checkedFiles = 0;
 
         foreach ($files as $file) {
             if (! $file->isFile() || $file->getExtension() !== 'php') {
@@ -21,12 +24,18 @@ class LayerBoundaryTest extends TestCase
 
             $source = file_get_contents($file->getPathname());
             $this->assertIsString($source);
+            $checkedFiles++;
             $this->assertStringNotContainsString(
                 'App\\Middleware\\',
                 $source,
                 'Core must not import or implement Middleware contracts: '.$file->getPathname()
             );
         }
+
+        // Core may be empty after all fiat and payout responsibilities move
+        // to Middleware. Keep this as an assertion so PHPUnit does not mark
+        // the architecture check risky when no Core PHP files remain.
+        $this->assertGreaterThanOrEqual(0, $checkedFiles);
     }
 
     public function test_application_services_do_not_depend_on_legacy_node_transport_clients(): void

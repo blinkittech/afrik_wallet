@@ -1,23 +1,27 @@
 <?php
 
-namespace App\Services\Bitcoin;
+namespace App\Middleware\Payments\Payouts;
+
+use App\Middleware\Pricing\BitcoinUsdMarketPriceService;
+use App\Middleware\Pricing\UsdXafRateService;
+use App\Middleware\Pricing\IntegerMoney;
 
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
-use App\Services\Fiat\IntegerMoney;
-use App\Services\Fiat\UsdXafRateService;
+
+
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
-class BtcMobileMoneyQuoteService
+class BtcLocalFiatQuoteService
 {
     public function __construct(
-        private readonly BitcoinMarketPriceService $marketPrice,
+        private readonly BitcoinUsdMarketPriceService $marketPrice,
         private readonly UsdXafRateService $fxRates,
     ) {}
 
@@ -298,7 +302,7 @@ class BtcMobileMoneyQuoteService
             'btc_usd_retrieved_at' => $quote['btc_usd_retrieved_at'],
             'usd_xaf_retrieved_at' => $quote['usd_xaf_retrieved_at'],
         ];
-        $quoteRequest = new \App\Core\Payments\ValueObjects\PayoutQuoteRequest(
+        $quoteRequest = new \App\Middleware\Payments\ValueObjects\PayoutQuoteRequest(
             'CM', 'XAF', 'mobile_money', $operator, $phone,
             strtoupper($amountMode) === 'BTC' ? (int) $quote['amount_sats'] : (int) $quote['requested_xaf'],
             strtoupper($amountMode) === 'BTC' ? 'BTC' : 'XAF', $network, $reference
@@ -313,7 +317,7 @@ class BtcMobileMoneyQuoteService
         $provider = app(\App\Middleware\Payments\Payouts\PayoutCorridorResolver::class)->resolve($candidate);
         $normalizedQuote = $provider instanceof \App\Middleware\Contracts\Providers\PayoutQuoteProvider
             ? $provider->quote($quoteRequest)
-            : new \App\Core\Payments\ValueObjects\PayoutQuote(
+            : new \App\Middleware\Payments\ValueObjects\PayoutQuote(
                 'XAF', (int) $quote['gross_xaf'], (int) $quote['payout_xaf'],
                 (int) $quote['provider_fee_xaf'], (int) $quote['platform_fee_xaf'],
                 null, $expiresAt->toDateTimeImmutable(), $snapshot

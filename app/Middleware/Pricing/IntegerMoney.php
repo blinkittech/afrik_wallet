@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Fiat;
+namespace App\Middleware\Pricing;
 
 use Illuminate\Validation\ValidationException;
 

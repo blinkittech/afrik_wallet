@@ -24,6 +24,7 @@ class AdminRuntimeSettingsApiTest extends TestCase
             ->assertJsonPath('data.deployment_controls.editable_via_api', false)
             ->assertJsonPath('data.deployment_controls.active_payout_corridor.country_code', 'CM')
             ->assertJsonPath('data.settings.bitcoin.deposit_confirmations.type', 'integer')
+            ->assertJsonPath('data.settings.services.usd_xaf.rate_milli.group', 'fiat_exchange_rates')
             ->assertJsonPath('data.settings.customer_kyc.risk.manual_review_thresholds.CM.XAF.group', 'compliance_risk');
     }
 
@@ -37,6 +38,7 @@ class AdminRuntimeSettingsApiTest extends TestCase
                 'settings' => [
                     'bitcoin.deposit_confirmations' => 3,
                     'services.btc_mobile_money.platform_fee_bps' => 125,
+                    'services.usd_xaf.rate_milli' => 625000,
                     'customer_kyc.risk.manual_review_thresholds.CM.XAF' => 500000,
                 ],
                 'reason' => 'Adjust confirmation and platform fee policy after operational review.',
@@ -44,11 +46,13 @@ class AdminRuntimeSettingsApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.settings.bitcoin.deposit_confirmations.value', 3)
             ->assertJsonPath('data.settings.services.btc_mobile_money.platform_fee_bps.value', 125)
+            ->assertJsonPath('data.settings.services.usd_xaf.rate_milli.value', 625000)
             ->assertJsonPath('data.settings.customer_kyc.risk.manual_review_thresholds.CM.XAF.value', 500000);
 
         $this->assertDatabaseHas('runtime_settings', ['key' => 'bitcoin.deposit_confirmations']);
         $this->assertSame(3, config('bitcoin.deposit_confirmations'));
         $this->assertSame(125, config('services.btc_mobile_money.platform_fee_bps'));
+        $this->assertSame(625000, config('services.usd_xaf.rate_milli'));
         $this->assertSame(500000, config('customer_kyc.risk.manual_review_thresholds.CM.XAF'));
         $this->assertDatabaseHas('activity_logs', [
             'user_id' => $admin->getKey(),

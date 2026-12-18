@@ -1,8 +1,7 @@
 <?php
 
-namespace App\Services\Bitcoin;
+namespace App\Middleware\Payments\Payouts;
 
-use App\Middleware\Payments\Payouts\PayoutExecutionOrchestrator;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutTransaction;
 

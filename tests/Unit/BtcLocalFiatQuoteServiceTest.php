@@ -2,13 +2,13 @@
 
 namespace Tests\Unit;
 
-use App\Services\Bitcoin\BitcoinMarketPriceService;
-use App\Services\Bitcoin\BtcMobileMoneyQuoteService;
-use App\Services\Fiat\UsdXafRateService;
+use App\Middleware\Pricing\BitcoinUsdMarketPriceService;
+use App\Middleware\Payments\Payouts\BtcLocalFiatQuoteService;
+use App\Middleware\Pricing\UsdXafRateService;
 use Mockery;
 use Tests\TestCase;
 
-class BtcMobileMoneyQuoteServiceTest extends TestCase
+class BtcLocalFiatQuoteServiceTest extends TestCase
 {
     protected function setUp(): void
     {
@@ -51,9 +51,9 @@ class BtcMobileMoneyQuoteServiceTest extends TestCase
         );
     }
 
-    private function service(): BtcMobileMoneyQuoteService
+    private function service(): BtcLocalFiatQuoteService
     {
-        $market = Mockery::mock(BitcoinMarketPriceService::class);
+        $market = Mockery::mock(BitcoinUsdMarketPriceService::class);
         $market->shouldReceive('getBtcUsd')->andReturn([
             'rate' => 100000.00,
             'retrieved_at' => now()->toIso8601String(),
@@ -67,6 +67,6 @@ class BtcMobileMoneyQuoteServiceTest extends TestCase
             'retrieved_at' => now()->toIso8601String(),
         ]);
 
-        return new BtcMobileMoneyQuoteService($market, $fx);
+        return new BtcLocalFiatQuoteService($market, $fx);
     }
 }

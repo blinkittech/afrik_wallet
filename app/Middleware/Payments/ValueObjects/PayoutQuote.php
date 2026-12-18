@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Core\Payments\ValueObjects;
+namespace App\Middleware\Payments\ValueObjects;
 
 /** Normalized quote evidence. Amounts are integer minor units, never floats. */
 final readonly class PayoutQuote
