@@ -153,34 +153,78 @@ final class UserPayoutTransactionController extends Controller
         };
     }
 
-    private function present(PayoutTransaction $payout): array
+    /**
+     * Expose the immutable pricing inputs and USD equivalents captured when
+     * the quote was created. Never fetch live rates while presenting an
+     * existing quote, because that would change its displayed economics.
+     */
+    private function pricingSnapshot(PayoutTransaction $payout): ?array
     {
         $snapshot = is_array($payout->quote_snapshot) ? $payout->quote_snapshot : [];
-        $btcUsdCents = (int) ($snapshot['btc_usd_cents'] ?? 0);
-        $usdXafMilli = (int) ($snapshot['usd_xaf_milli'] ?? 0);
-        $pricing = null;
+        $btcUsdCents = filter_var($snapshot['btc_usd_cents'] ?? null, FILTER_VALIDATE_INT);
+        $usdXafMilli = filter_var($snapshot['usd_xaf_milli'] ?? null, FILTER_VALIDATE_INT);
 
-        if ($btcUsdCents > 0 && $usdXafMilli > 0) {
-            $roundDivide = static fn (int $numerator, int $denominator): int =>
-                intdiv($numerator + intdiv($denominator, 2), $denominator);
-
-            $pricing = [
-                'btc_usd_rate' => number_format($btcUsdCents / 100, 2, '.', ''),
-                'usd_xaf_rate' => number_format($usdXafMilli / 1000, 3, '.', ''),
-                'usd_xaf_rate_direction' => 'XAF_per_USD',
-                'usd_xaf_rate_source' => (string) ($snapshot['fx_rate_source'] ?? 'admin_configured'),
-                'btc_usd_rate_source' => (string) ($snapshot['btc_price_source'] ?? 'bitcoin_market_price'),
-                'effective_xaf_per_btc' => isset($snapshot['xaf_per_btc']) ? (int) $snapshot['xaf_per_btc'] : null,
-                'btc_debit_usd_minor' => $roundDivide((int) $payout->amount_sats * $btcUsdCents, 100000000),
-                'gross_usd_minor' => $roundDivide((int) $payout->gross_amount_minor * 100000, $usdXafMilli),
-                'recipient_usd_minor' => $roundDivide((int) $payout->recipient_amount_minor * 100000, $usdXafMilli),
-                'provider_fee_usd_minor' => $roundDivide((int) $payout->provider_fee_minor * 100000, $usdXafMilli),
-                'platform_fee_usd_minor' => $roundDivide((int) $payout->platform_fee_minor * 100000, $usdXafMilli),
-                'btc_usd_retrieved_at' => $snapshot['btc_usd_retrieved_at'] ?? null,
-                'usd_xaf_retrieved_at' => $snapshot['usd_xaf_retrieved_at'] ?? null,
-            ];
+        if ($btcUsdCents === false || $btcUsdCents <= 0 || $usdXafMilli === false || $usdXafMilli <= 0) {
+            return null;
         }
 
+        return [
+            'btc_usd_rate' => $this->formatScaledRate($btcUsdCents, 2),
+            'btc_price_source' => $snapshot['btc_price_source'] ?? null,
+            'usd_xaf_rate' => $this->formatScaledRate($usdXafMilli, 3),
+            'usd_xaf_rate_source' => $snapshot['fx_rate_source'] ?? null,
+            'btc_debit_usd_minor' => $this->satsToUsdMinor((int) $payout->amount_sats, $btcUsdCents),
+            'gross_usd_minor' => $this->xafToUsdMinor((int) $payout->gross_amount_minor, $usdXafMilli),
+            'recipient_usd_minor' => $this->xafToUsdMinor((int) $payout->recipient_amount_minor, $usdXafMilli),
+            'provider_fee_usd_minor' => $this->xafToUsdMinor((int) $payout->provider_fee_minor, $usdXafMilli),
+            'platform_fee_usd_minor' => $this->xafToUsdMinor((int) $payout->platform_fee_minor, $usdXafMilli),
+        ];
+    }
+
+    private function formatScaledRate(int $value, int $scale): string
+    {
+        $factor = 10 ** $scale;
+
+        return intdiv($value, $factor).'.'.str_pad((string) ($value % $factor), $scale, '0', STR_PAD_LEFT);
+    }
+
+    /** Convert satoshis to USD cents using integer arithmetic and half-up rounding. */
+    private function satsToUsdMinor(int $sats, int $btcUsdCents): ?int
+    {
+        if ($sats < 0 || $btcUsdCents <= 0) {
+            return null;
+        }
+
+        $wholeBtc = intdiv($sats, 100_000_000);
+        $remainingSats = $sats % 100_000_000;
+
+        if ($wholeBtc > intdiv(PHP_INT_MAX, $btcUsdCents)
+            || $remainingSats > intdiv(PHP_INT_MAX - 50_000_000, $btcUsdCents)) {
+            return null;
+        }
+
+        $wholeCents = $wholeBtc * $btcUsdCents;
+        $fractionCents = intdiv(($remainingSats * $btcUsdCents) + 50_000_000, 100_000_000);
+
+        if ($wholeCents > PHP_INT_MAX - $fractionCents) {
+            return null;
+        }
+
+        return $wholeCents + $fractionCents;
+    }
+
+    /** Convert XAF minor units to USD cents using the quote's captured FX rate. */
+    private function xafToUsdMinor(int $xafMinor, int $usdXafMilli): ?int
+    {
+        if ($xafMinor < 0 || $usdXafMilli <= 0 || $xafMinor > intdiv(PHP_INT_MAX - intdiv($usdXafMilli, 2), 100_000)) {
+            return null;
+        }
+
+        return intdiv(($xafMinor * 100_000) + intdiv($usdXafMilli, 2), $usdXafMilli);
+    }
+
+    private function present(PayoutTransaction $payout): array
+    {
         return [
             'id' => $payout->getKey(), 'reference' => $payout->reference,
             'country_code' => $payout->country_code, 'currency_code' => $payout->currency_code,
@@ -191,7 +235,7 @@ final class UserPayoutTransactionController extends Controller
             'recipient_amount_minor' => (int) $payout->recipient_amount_minor,
             'provider_fee_minor' => (int) $payout->provider_fee_minor,
             'platform_fee_minor' => (int) $payout->platform_fee_minor,
-            'pricing' => $pricing,
+            'pricing' => $this->pricingSnapshot($payout),
             'status' => $payout->status, 'provider' => $payout->provider,
             'provider_status' => $payout->provider_status,
             'quote_expires_at' => $payout->quote_expires_at?->toIso8601String(),
