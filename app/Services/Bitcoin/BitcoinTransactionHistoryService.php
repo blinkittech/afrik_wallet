@@ -51,7 +51,7 @@ class BitcoinTransactionHistoryService
                 'confirmed_at',
                 'credited_at',
                 'created_at',
-                DB::raw('0::bigint as fee_xaf'),
+                DB::raw('NULL::bigint as local_fee_minor'),
             ]);
 
         $withdrawals = DB::table('bitcoin_payouts')
@@ -77,7 +77,7 @@ class BitcoinTransactionHistoryService
                 'confirmed_at',
                 DB::raw('NULL as credited_at'),
                 'created_at',
-                DB::raw('0::bigint as fee_xaf'),
+                DB::raw('NULL::bigint as local_fee_minor'),
             ]);
 
         $mobileMoney = DB::table('btc_mobile_money_payouts')
@@ -103,23 +103,23 @@ class BitcoinTransactionHistoryService
                 'settled_at as confirmed_at',
                 'ledger_posted_at as credited_at',
                 'created_at',
-                DB::raw('(provider_fee_xaf + platform_fee_xaf) as fee_xaf'),
-                DB::raw("'XAF' as currency"),
-                'payout_xaf',
+                DB::raw('(provider_fee_xaf + platform_fee_xaf) as local_fee_minor'),
+                DB::raw("'XAF' as currency_code"),
+                DB::raw('payout_xaf as local_amount_minor'),
                 'operator',
                 'recipient_phone',
             ]);
 
         $deposits = $deposits->addSelect([
-            DB::raw("'BTC' as currency"),
-            DB::raw('0::bigint as payout_xaf'),
+            DB::raw("'BTC' as currency_code"),
+            DB::raw('NULL::bigint as local_amount_minor'),
             DB::raw('NULL::varchar as operator'),
             DB::raw('NULL::varchar as recipient_phone'),
         ]);
 
         $withdrawals = $withdrawals->addSelect([
-            DB::raw("'BTC' as currency"),
-            DB::raw('0::bigint as payout_xaf'),
+            DB::raw("'BTC' as currency_code"),
+            DB::raw('NULL::bigint as local_amount_minor'),
             DB::raw('NULL::varchar as operator'),
             DB::raw('NULL::varchar as recipient_phone'),
         ]);
@@ -136,8 +136,8 @@ class BitcoinTransactionHistoryService
                 'amount_sats', DB::raw('0::bigint as fee_sats'), 'status',
                 DB::raw('NULL::varchar as txid'), DB::raw('0::integer as confirmations'),
                 DB::raw('created_at as occurred_at'), 'settled_at as confirmed_at',
-                'ledger_posted_at as credited_at', 'created_at', DB::raw('0::bigint as fee_xaf'),
-                DB::raw("'BTC' as currency"), DB::raw('0::bigint as payout_xaf'),
+                'ledger_posted_at as credited_at', 'created_at', DB::raw('NULL::bigint as local_fee_minor'),
+                DB::raw("'BTC' as currency_code"), DB::raw('NULL::bigint as local_amount_minor'),
                 DB::raw('NULL::varchar as operator'), DB::raw('NULL::varchar as recipient_phone'),
             ]);
 
@@ -153,8 +153,8 @@ class BitcoinTransactionHistoryService
                 'amount_sats', 'fee_sats', 'status', DB::raw('NULL::varchar as txid'),
                 DB::raw('0::integer as confirmations'), DB::raw('created_at as occurred_at'),
                 'settled_at as confirmed_at', 'ledger_posted_at as credited_at', 'created_at',
-                DB::raw('0::bigint as fee_xaf'), DB::raw("'BTC' as currency"),
-                DB::raw('0::bigint as payout_xaf'), DB::raw('NULL::varchar as operator'),
+                DB::raw('NULL::bigint as local_fee_minor'), DB::raw("'BTC' as currency_code"),
+                DB::raw('NULL::bigint as local_amount_minor'), DB::raw('NULL::varchar as operator'),
                 DB::raw('NULL::varchar as recipient_phone'),
             ]);
 
@@ -187,9 +187,9 @@ class BitcoinTransactionHistoryService
                 'settled_at as confirmed_at',
                 'ledger_posted_at as credited_at',
                 'created_at',
-                DB::raw('(provider_fee_minor + platform_fee_minor) as fee_xaf'),
-                DB::raw('currency_code as currency'),
-                DB::raw('recipient_amount_minor as payout_xaf'),
+                DB::raw('(provider_fee_minor + platform_fee_minor) as local_fee_minor'),
+                'currency_code',
+                DB::raw('recipient_amount_minor as local_amount_minor'),
                 'operator',
                 DB::raw('recipient_reference as recipient_phone'),
             ]);
