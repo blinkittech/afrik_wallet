@@ -126,6 +126,27 @@ class LightningPaymentPreparationTest extends TestCase
         }
     }
 
+    public function test_preparation_rejects_amountless_invoices(): void
+    {
+        $user = User::factory()->create();
+        $this->policy();
+        $invoice = 'lntb1example-amountless-invoice';
+        $lnd = $this->readyLnd($invoice, [
+            'payment_hash' => str_repeat('e', 64),
+            'timestamp' => (string) now()->subMinute()->timestamp,
+            'expiry' => '3600',
+        ], null, false);
+
+        try {
+            $this->service($lnd)->prepareOutgoing($user, $invoice, ['source' => 'user_api'], (string) Str::uuid());
+            $this->fail('Amountless invoices must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('payment_request', $exception->errors());
+            $this->assertDatabaseCount('lightning_payments', 0);
+            $this->assertDatabaseCount('transaction_limit_reservations', 0);
+        }
+    }
+
     public function test_preparation_rejects_fractional_or_malformed_millisatoshi_amounts(): void
     {
         $user = User::factory()->create();

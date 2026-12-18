@@ -155,6 +155,32 @@ final class UserPayoutTransactionController extends Controller
 
     private function present(PayoutTransaction $payout): array
     {
+        $snapshot = is_array($payout->quote_snapshot) ? $payout->quote_snapshot : [];
+        $btcUsdCents = (int) ($snapshot['btc_usd_cents'] ?? 0);
+        $usdXafMilli = (int) ($snapshot['usd_xaf_milli'] ?? 0);
+        $pricing = null;
+
+        if ($btcUsdCents > 0 && $usdXafMilli > 0) {
+            $roundDivide = static fn (int $numerator, int $denominator): int =>
+                intdiv($numerator + intdiv($denominator, 2), $denominator);
+
+            $pricing = [
+                'btc_usd_rate' => number_format($btcUsdCents / 100, 2, '.', ''),
+                'usd_xaf_rate' => number_format($usdXafMilli / 1000, 3, '.', ''),
+                'usd_xaf_rate_direction' => 'XAF_per_USD',
+                'usd_xaf_rate_source' => (string) ($snapshot['fx_rate_source'] ?? 'admin_configured'),
+                'btc_usd_rate_source' => (string) ($snapshot['btc_price_source'] ?? 'bitcoin_market_price'),
+                'effective_xaf_per_btc' => isset($snapshot['xaf_per_btc']) ? (int) $snapshot['xaf_per_btc'] : null,
+                'btc_debit_usd_minor' => $roundDivide((int) $payout->amount_sats * $btcUsdCents, 100000000),
+                'gross_usd_minor' => $roundDivide((int) $payout->gross_amount_minor * 100000, $usdXafMilli),
+                'recipient_usd_minor' => $roundDivide((int) $payout->recipient_amount_minor * 100000, $usdXafMilli),
+                'provider_fee_usd_minor' => $roundDivide((int) $payout->provider_fee_minor * 100000, $usdXafMilli),
+                'platform_fee_usd_minor' => $roundDivide((int) $payout->platform_fee_minor * 100000, $usdXafMilli),
+                'btc_usd_retrieved_at' => $snapshot['btc_usd_retrieved_at'] ?? null,
+                'usd_xaf_retrieved_at' => $snapshot['usd_xaf_retrieved_at'] ?? null,
+            ];
+        }
+
         return [
             'id' => $payout->getKey(), 'reference' => $payout->reference,
             'country_code' => $payout->country_code, 'currency_code' => $payout->currency_code,
@@ -165,6 +191,7 @@ final class UserPayoutTransactionController extends Controller
             'recipient_amount_minor' => (int) $payout->recipient_amount_minor,
             'provider_fee_minor' => (int) $payout->provider_fee_minor,
             'platform_fee_minor' => (int) $payout->platform_fee_minor,
+            'pricing' => $pricing,
             'status' => $payout->status, 'provider' => $payout->provider,
             'provider_status' => $payout->provider_status,
             'quote_expires_at' => $payout->quote_expires_at?->toIso8601String(),

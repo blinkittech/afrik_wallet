@@ -92,6 +92,7 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     Route::get('/bitcoin/deposits/{deposit}', [UserBitcoinDepositController::class, 'show'])->whereNumber('deposit');
 
     // Bitcoin withdrawals use a prepare, TOTP authorize, and scheduled execute lifecycle.
+    Route::get('/bitcoin/payouts/fee-estimate', [UserBitcoinPayoutController::class, 'feeEstimate']);
     Route::get('/bitcoin/payouts', [UserBitcoinPayoutController::class, 'index']);
     Route::post('/bitcoin/payouts', [UserBitcoinPayoutController::class, 'store']);
     Route::get('/bitcoin/payouts/{payout}', [UserBitcoinPayoutController::class, 'show'])->whereNumber('payout');

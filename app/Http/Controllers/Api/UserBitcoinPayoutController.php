@@ -8,6 +8,7 @@ use App\Models\Wallet;
 use App\Models\User;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinPayoutReservationService;
+use App\Services\Bitcoin\BitcoinBalanceService;
 use App\Middleware\Contracts\Nodes\BitcoinNode;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -42,6 +43,105 @@ class UserBitcoinPayoutController extends Controller
             ->firstOrFail();
 
         return response()->json(['success' => true, 'data' => $this->present($record)]);
+    }
+
+    /**
+     * Return the same fee estimate used by payout preparation, plus a safe
+     * maximum amount that leaves the estimated network fee available.
+     */
+    public function feeEstimate(
+        Request $request,
+        BitcoinNode $bitcoin,
+        BitcoinBalanceService $balances
+    ): JsonResponse {
+        if (! (bool) config('bitcoin.payouts.enabled', false)) {
+            return response()->json([
+                'success' => false,
+                'error' => ['code' => 'bitcoin_payouts_disabled', 'message' => 'Bitcoin withdrawals are currently unavailable.'],
+            ], 503);
+        }
+
+        try {
+            $feeData = $this->estimateFee($bitcoin);
+        } catch (Throwable $exception) {
+            Log::warning('Bitcoin payout fee preview failed.', [
+                'user_id' => $request->user()->getKey(),
+                'exception' => $exception::class,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => ['code' => 'fee_estimate_unavailable', 'message' => 'Bitcoin network fee estimation is temporarily unavailable.'],
+            ], 503);
+        }
+
+        $maximumFeeSats = max(0, (int) config('bitcoin.payouts.max_fee_sats', 50000));
+        if ($feeData['estimated_fee_sats'] > $maximumFeeSats) {
+            return response()->json([
+                'success' => false,
+                'error' => ['code' => 'fee_estimate_exceeds_maximum', 'message' => 'The current estimated network fee exceeds the configured maximum.'],
+            ], 503);
+        }
+
+        $network = (string) config('bitcoin.network', 'testnet4');
+        $summary = $balances->getSummary($request->user(), $network);
+        $availableSats = max(0, (int) ($summary['available_balance_sats'] ?? 0));
+        $maxSendSats = max(0, $availableSats - $feeData['estimated_fee_sats']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'network' => $network,
+                'target_blocks' => 6,
+                'fee_rate_sat_vbyte' => $feeData['fee_rate_sat_vbyte'],
+                'estimated_vbytes' => $feeData['estimated_vbytes'],
+                'estimated_fee_sats' => $feeData['estimated_fee_sats'],
+                'max_fee_sats' => $maximumFeeSats,
+                'available_balance_sats' => $availableSats,
+                'max_send_amount_sats' => $maxSendSats,
+                'max_send_amount_btc' => BitcoinBalanceService::formatBtc($maxSendSats),
+                'estimated_total_debit_sats' => $maxSendSats + $feeData['estimated_fee_sats'],
+                'fee_estimate_source' => 'bitcoin_core_estimatesmartfee',
+            ],
+        ]);
+    }
+
+    private function estimateFee(BitcoinNode $bitcoin): array
+    {
+        $feeEstimate = $bitcoin->call('estimatesmartfee', [6]);
+        $feeRate = $feeEstimate['feerate'] ?? null;
+
+        if (! is_numeric($feeRate) || (float) $feeRate <= 0) {
+            throw new \RuntimeException('Bitcoin did not return a usable fee estimate.');
+        }
+
+        $satPerVbyte = (((float) $feeRate) * 100_000_000) / 1000;
+
+        // Normalize floating-point precision before conservative upward rounding.
+        $satPerVbyte = round($satPerVbyte, 8);
+
+        $feeRateSatVbyte = max(1, (int) ceil($satPerVbyte));
+        $estimatedVbytes = 250;
+
+        // Temporary diagnostic to identify why the fee preview test receives
+        // 500 sats when its mocked Bitcoin Core rate should calculate to 250.
+        Log::info('AFRIK Bitcoin fee calculation diagnostic', [
+            'raw_feerate_btc_per_kvb' => $feeRate,
+            'sat_per_kvb' => (float) $feeRate * 100_000_000,
+            'fee_rate_sat_vbyte' => $feeRateSatVbyte,
+            'estimated_vbytes' => $estimatedVbytes,
+            'estimated_fee_sats' => $feeRateSatVbyte * $estimatedVbytes,
+        ]);
+
+        if ($feeRateSatVbyte > intdiv(PHP_INT_MAX, $estimatedVbytes)) {
+            throw new \RuntimeException('The estimated network fee is too high.');
+        }
+
+        return [
+            'fee_rate_sat_vbyte' => $feeRateSatVbyte,
+            'estimated_vbytes' => $estimatedVbytes,
+            'estimated_fee_sats' => $feeRateSatVbyte * $estimatedVbytes,
+        ];
     }
 
     public function store(
@@ -113,24 +213,15 @@ class UserBitcoinPayoutController extends Controller
         }
 
         try {
-            $feeEstimate = $bitcoin->call('estimatesmartfee', [6]);
+            $feeData = $this->estimateFee($bitcoin);
         } catch (Throwable $exception) {
             Log::warning('Bitcoin payout fee estimation failed.', ['user_id' => $user->getKey(), 'exception' => $exception::class]);
             return response()->json(['success' => false, 'error' => ['code' => 'fee_estimate_unavailable', 'message' => 'Bitcoin network fee estimation is temporarily unavailable.']], 503);
         }
 
-        $feeRate = $feeEstimate['feerate'] ?? null;
-        if (! is_numeric($feeRate) || (float) $feeRate <= 0) {
-            return response()->json(['success' => false, 'error' => ['code' => 'fee_estimate_unavailable', 'message' => 'Bitcoin did not return a usable fee estimate.']], 503);
-        }
-
-        $feeRateSatVbyte = max(1, (int) ceil((((float) $feeRate) * 100_000_000) / 1000));
-        $estimatedVbytes = 250;
-        if ($feeRateSatVbyte > intdiv(PHP_INT_MAX, $estimatedVbytes)) {
-            throw ValidationException::withMessages(['amount_btc' => 'The estimated network fee is too high.']);
-        }
-
-        $feeSats = $feeRateSatVbyte * $estimatedVbytes;
+        $feeRateSatVbyte = $feeData['fee_rate_sat_vbyte'];
+        $estimatedVbytes = $feeData['estimated_vbytes'];
+        $feeSats = $feeData['estimated_fee_sats'];
         $maximumFeeSats = max(0, (int) config('bitcoin.payouts.max_fee_sats', 50000));
         if ($feeSats > $maximumFeeSats) {
             throw ValidationException::withMessages(['amount_btc' => 'The estimated network fee exceeds the configured maximum.']);

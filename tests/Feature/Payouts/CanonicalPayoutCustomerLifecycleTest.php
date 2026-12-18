@@ -83,7 +83,12 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.id', $payout->id)
-            ->assertJsonPath('data.recipient_amount_minor', 9900);
+            ->assertJsonPath('data.recipient_amount_minor', 9900)
+            ->assertJsonPath('data.pricing.btc_usd_rate', '90000.00')
+            ->assertJsonPath('data.pricing.usd_xaf_rate', '600.000')
+            ->assertJsonPath('data.pricing.usd_xaf_rate_direction', 'XAF_per_USD')
+            ->assertJsonPath('data.pricing.btc_debit_usd_minor', 1800)
+            ->assertJsonPath('data.pricing.recipient_usd_minor', 1650);
 
         // The second request is served from the persisted immutable quote, not repriced.
         $this->withToken($token)->withHeader('Idempotency-Key', $key)
