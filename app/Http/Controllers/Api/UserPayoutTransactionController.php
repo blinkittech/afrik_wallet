@@ -24,7 +24,7 @@ final class UserPayoutTransactionController extends Controller
             'country_code' => ['required', 'string', 'size:2', 'regex:/^[A-Za-z]{2}$/'],
             'currency_code' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
             'payout_rail' => ['required', 'string', 'max:40', 'regex:/^[a-zA-Z0-9_-]+$/'],
-            'operator' => ['required', 'string', 'max:64'],
+            'operator' => ['sometimes', 'nullable', 'string', 'max:64'],
             'recipient_reference' => ['nullable', 'string', 'max:256'],
             'recipient_details' => ['nullable', 'array'],
             'recipient_details.*' => ['nullable', 'string', 'max:256'],
@@ -32,15 +32,15 @@ final class UserPayoutTransactionController extends Controller
             'amount' => ['required', 'string', 'max:30'],
             'wallet_source' => ['nullable', 'string', 'in:onchain,lightning'],
         ]);
-        $key = trim((string) ($request->header('Idempotency-Key') ?: Str::uuid()));
+        $key = trim((string) $request->header('Idempotency-Key', ''));
         if (! Str::isUuid($key)) {
-            throw ValidationException::withMessages(['idempotency_key' => 'The Idempotency-Key header must be a UUID.']);
+            throw ValidationException::withMessages(['idempotency_key' => 'A valid UUID Idempotency-Key header is required.']);
         }
         $payload = [
             'country_code' => strtoupper($data['country_code']),
             'currency_code' => strtoupper($data['currency_code']),
             'payout_rail' => strtolower($data['payout_rail']),
-            'operator' => strtoupper($data['operator']),
+            'operator' => strtoupper((string) ($data['operator'] ?? '')),
             'recipient_reference' => isset($data['recipient_reference'])
                 ? trim($data['recipient_reference']) : null,
             'recipient_details' => $data['recipient_details'] ?? [],
@@ -111,10 +111,37 @@ final class UserPayoutTransactionController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $items = PayoutTransaction::query()->where('user_id', $request->user()->getKey())
-            ->whereNull('legacy_btc_mobile_money_payout_id')->latest('id')
-            ->paginate(min(50, max(1, (int) $request->query('per_page', 20))));
-        return response()->json(['success' => true, 'data' => $items->through(fn (PayoutTransaction $item) => $this->present($item))]);
+        $filters = $request->validate([
+            'status' => ['sometimes', 'string', 'in:quoted,pending_2fa,processing,provider_unknown,settled,failed,expired,awaiting_payment,amount_mismatch,funding_review,compliance_review'],
+            'country_code' => ['sometimes', 'string', 'size:2', 'regex:/^[A-Za-z]{2}$/'],
+            'currency_code' => ['sometimes', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
+            'payout_rail' => ['sometimes', 'string', 'max:40', 'regex:/^[a-zA-Z0-9_-]+$/'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:50'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+
+        $query = PayoutTransaction::query()->where('user_id', $request->user()->getKey())
+            ->whereNull('legacy_btc_mobile_money_payout_id');
+
+        if (isset($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if (isset($filters['country_code'])) {
+            $query->where('country_code', strtoupper($filters['country_code']));
+        }
+        if (isset($filters['currency_code'])) {
+            $query->where('currency_code', strtoupper($filters['currency_code']));
+        }
+        if (isset($filters['payout_rail'])) {
+            $query->where('payout_rail', strtolower($filters['payout_rail']));
+        }
+
+        $items = $query->latest('id')->paginate((int) ($filters['per_page'] ?? 20));
+
+        return response()->json([
+            'success' => true,
+            'data' => $items->through(fn (PayoutTransaction $item) => $this->present($item)),
+        ]);
     }
 
     public function show(Request $request, int $payout): JsonResponse

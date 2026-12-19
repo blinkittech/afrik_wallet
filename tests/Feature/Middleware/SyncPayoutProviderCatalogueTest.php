@@ -25,7 +25,7 @@ class SyncPayoutProviderCatalogueTest extends TestCase
         });
 
         $this->artisan('afrik:payout-providers:sync')
-            ->expectsOutputToContain('Created disabled: 1')
+            ->expectsOutputToContain('Created disabled: 2')
             ->assertExitCode(0);
 
         $newProvider = PayoutProviderConfiguration::query()->where('identifier', 'testbank')->firstOrFail();
@@ -34,6 +34,12 @@ class SyncPayoutProviderCatalogueTest extends TestCase
         $this->assertSame(['NG'], $newProvider->countries);
         $this->assertSame(['NGN'], $newProvider->currencies);
         $this->assertSame(['BANK_TRANSFER'], $newProvider->operators);
+
+        $graph = PayoutProviderConfiguration::query()->where('identifier', 'graph')->firstOrFail();
+        $this->assertFalse($graph->enabled);
+        $this->assertFalse($graph->is_default);
+        $this->assertSame(['NG'], $graph->countries);
+        $this->assertSame(['NGN'], $graph->currencies);
 
         PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
             'enabled' => true,

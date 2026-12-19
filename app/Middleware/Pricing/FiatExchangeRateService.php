@@ -13,11 +13,18 @@ use RuntimeException;
  */
 final class FiatExchangeRateService
 {
-    public function getRate(string $currencyCode): array
+    public function getRate(string $currencyCode, ?string $countryCode = null, ?string $adapterIdentifier = null): array
     {
         $currency = strtoupper(trim($currencyCode));
         if (! preg_match('/^[A-Z]{3}$/', $currency)) {
             throw new RuntimeException('A valid ISO 4217 currency code is required.');
+        }
+
+        // Prefer an enabled, effective admin-managed market rate. The deployment
+        // configuration below remains a backwards-compatible bootstrap fallback.
+        $marketRate = app(\App\Services\Payouts\PayoutMarketConfigurationService::class)->rate($currency, $countryCode, $adapterIdentifier);
+        if ($marketRate !== null) {
+            return $marketRate + ['is_stale' => false];
         }
 
         $configured = config('services.fiat_exchange_rates.'.$currency);
@@ -47,10 +54,10 @@ final class FiatExchangeRateService
         ];
     }
 
-    public function isConfigured(string $currencyCode): bool
+    public function isConfigured(string $currencyCode, ?string $countryCode = null, ?string $adapterIdentifier = null): bool
     {
         try {
-            $this->getRate($currencyCode);
+            $this->getRate($currencyCode, $countryCode, $adapterIdentifier);
             return true;
         } catch (RuntimeException) {
             return false;

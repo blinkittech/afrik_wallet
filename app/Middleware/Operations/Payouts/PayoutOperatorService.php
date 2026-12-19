@@ -24,6 +24,7 @@ final class PayoutOperatorService
         ?User $actor = null,
         ?Request $request = null,
         ?string $reason = null,
+        ?string $providerEnvironment = null,
     ): bool {
         $transferReference = trim($transferReference);
         $providerReference = trim($providerReference);
@@ -32,53 +33,66 @@ final class PayoutOperatorService
             return false;
         }
 
-        $updated = DB::transaction(function () use ($transferReference, $providerReference, $actor, $request, $reason): bool {
+        $updated = DB::transaction(function () use ($transferReference, $providerReference, $actor, $request, $reason, $providerEnvironment): bool {
             $canonical = PayoutTransaction::query()
                 ->where('reference', $transferReference)
                 ->lockForUpdate()
                 ->first();
-            if (! $canonical || ! $canonical->legacy_btc_mobile_money_payout_id) {
+            if (! $canonical) {
                 return false;
             }
 
-            $legacy = BtcMobileMoneyPayout::query()
-                ->whereKey($canonical->legacy_btc_mobile_money_payout_id)
-                ->lockForUpdate()
-                ->first();
-            if (! $legacy) {
+            $legacy = $canonical->legacy_btc_mobile_money_payout_id !== null
+                ? BtcMobileMoneyPayout::query()->whereKey($canonical->legacy_btc_mobile_money_payout_id)->lockForUpdate()->first()
+                : null;
+            if ($canonical->legacy_btc_mobile_money_payout_id !== null && ! $legacy) {
                 return false;
             }
 
             $eligible = [PayoutTransaction::STATUS_PROVIDER_UNKNOWN, PayoutTransaction::STATUS_PROCESSING];
             if (! in_array($canonical->status, $eligible, true)
-                || ! in_array($legacy->status, $eligible, true)
+                || ($legacy && ! in_array($legacy->status, $eligible, true))
                 || $canonical->provider === null
-                || ($legacy->provider !== null && ! hash_equals(strtolower((string) $canonical->provider), strtolower((string) $legacy->provider)))
+                || ($legacy && $legacy->provider !== null && ! hash_equals(strtolower((string) $canonical->provider), strtolower((string) $legacy->provider)))
                 || $canonical->provider_reference !== null
-                || $legacy->provider_reference !== null
+                || ($legacy && $legacy->provider_reference !== null)
                 || $canonical->reservation_released_at !== null
-                || $legacy->reservation_released_at !== null
+                || ($legacy && $legacy->reservation_released_at !== null)
                 || $canonical->ledger_posted_at === null
-                || $legacy->ledger_posted_at === null
+                || ($legacy && $legacy->ledger_posted_at === null)
                 || $canonical->provider_submission_claimed_at === null
-                || $legacy->submission_started_at === null
+                || ($legacy && $legacy->submission_started_at === null)
                 || PayoutTransaction::query()->where('provider_reference', $providerReference)->where('id', '<>', $canonical->getKey())->exists()
-                || BtcMobileMoneyPayout::query()->where('provider_reference', $providerReference)->where('id', '<>', $legacy->getKey())->exists()) {
+                || ($legacy && BtcMobileMoneyPayout::query()->where('provider_reference', $providerReference)->where('id', '<>', $legacy->getKey())->exists())) {
+                return false;
+            }
+
+            $requestedEnvironment = $providerEnvironment !== null ? strtolower(trim($providerEnvironment)) : null;
+            $environment = trim((string) ($canonical->provider_environment ?: $requestedEnvironment));
+            if (strtolower((string) $canonical->provider) === 'graph'
+                && ! in_array($environment, ['sandbox', 'production'], true)) {
+                return false;
+            }
+            if ($canonical->provider_environment !== null && $requestedEnvironment !== null
+                && ! hash_equals((string) $canonical->provider_environment, $requestedEnvironment)) {
                 return false;
             }
 
             $canonical->forceFill([
                 'provider_reference' => $providerReference,
                 'provider_checked_at' => null,
+                'provider_environment' => strtolower((string) $canonical->provider) === 'graph' ? $environment : $canonical->provider_environment,
                 'status' => PayoutTransaction::STATUS_PROCESSING,
             ])->save();
 
-            $legacy->forceFill([
-                'provider' => $canonical->provider,
-                'provider_reference' => $providerReference,
-                'provider_checked_at' => null,
-                'status' => BtcMobileMoneyPayout::STATUS_PROCESSING,
-            ])->save();
+            if ($legacy) {
+                $legacy->forceFill([
+                    'provider' => $canonical->provider,
+                    'provider_reference' => $providerReference,
+                    'provider_checked_at' => null,
+                    'status' => BtcMobileMoneyPayout::STATUS_PROCESSING,
+                ])->save();
+            }
 
             $this->activityLogger->log(
                 'bitcoin.payout.provider_reference_linked',

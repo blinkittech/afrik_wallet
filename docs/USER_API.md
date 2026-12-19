@@ -258,7 +258,7 @@ Provider callbacks, settlement, and reconciliation determine final status. An ac
 
 The canonical payout API stores the payout lifecycle in `PayoutTransaction` and does not require a legacy `BtcMobileMoneyPayout` projection. It accepts any corridor returned by `GET /api/payout-corridors`, provided its code-owned market, provider adapter, database approval, deployment switch and currency FX rate are enabled. The shipped production configuration currently activates only Cameroon/XAF. Canonical payouts use internal BTC wallet funding. External funding remains on the legacy `/api/mobile-money/*` flow until its funding evidence and recovery lifecycle are generalized.
 
-See [API reference](API_REFERENCE.md) and [Production operations](PRODUCTION_OPERATIONS.md) for the canonical local-fiat payout route inventory, lifecycle, idempotency, and uncertain-provider handling. The customer endpoints are `POST /api/payouts/quotes`, `GET /api/payouts`, `GET /api/payouts/{id}`, and `POST /api/payouts/{id}/authorize`.
+See [API reference](API_REFERENCE.md) and [Production operations](PRODUCTION_OPERATIONS.md) for the canonical local-fiat payout route inventory, lifecycle, idempotency, and uncertain-provider handling. The customer endpoints are `GET /api/payout-corridors`, `POST /api/payouts/quotes`, `GET /api/payouts`, `GET /api/payouts/{id}`, and `POST /api/payouts/{id}/authorize`. The payout list supports status, country, currency and rail filters, plus pagination. See [N9NE integration guide](N9NE_INTEGRATION.md) for the complete frontend contract.
 
 ## Provider webhook
 

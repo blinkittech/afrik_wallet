@@ -443,7 +443,7 @@ class BtcLocalFiatQuoteService
         if (! is_array($btc) || ! isset($btc['rate']) || ($btc['is_stale'] ?? true)) {
             throw ValidationException::withMessages(['amount' => 'A fresh BTC/USD market price is unavailable. Please try again.']);
         }
-        $fx = app(\App\Middleware\Pricing\FiatExchangeRateService::class)->getRate($currency);
+        $fx = app(\App\Middleware\Pricing\FiatExchangeRateService::class)->getRate($currency, $market['country_code'], $market['adapter_identifier'] ?? null);
         $btcUsdCents = IntegerMoney::decimalToScaled((string) $btc['rate'], 2);
         $usdCurrencyMilli = (int) $fx['rate_milli'];
         $scale = 10 ** $exponent;
@@ -463,10 +463,21 @@ class BtcLocalFiatQuoteService
         }
         $minorPerBtc = $marketMinorPerBtc + $markup;
 
-        $providerBps = max(0, min(5_000, (int) ($market['rail']['provider_fee_bps'] ?? 0)));
-        $platformBps = max(0, min(5_000, (int) ($market['rail']['platform_fee_bps'] ?? 0)));
+        $adminRate = app(\App\Services\Payouts\PayoutMarketConfigurationService::class)->rate($currency, $market['country_code'], $market['adapter_identifier'] ?? null);
+        // A database-managed market charge supersedes legacy deployment fee values.
+        // It is represented as the platform fee so the existing immutable quote
+        // accounting fields remain compatible with historical payouts.
+        $providerBps = $adminRate !== null
+            ? 0
+            : max(0, min(5_000, (int) ($market['rail']['provider_fee_bps'] ?? 0)));
+        $platformBps = $adminRate !== null
+            ? max(0, min(9_999, (int) $adminRate['transaction_charge_bps']))
+            : max(0, min(5_000, (int) ($market['rail']['platform_fee_bps'] ?? 0)));
         $totalBps = $providerBps + $platformBps;
-        if ($totalBps >= 10_000) {
+        $fixedChargeMinor = $adminRate !== null
+            ? max(0, (int) ($adminRate['fixed_charge_minor'] ?? 0))
+            : 0;
+        if ($totalBps >= 10_000 || $fixedChargeMinor < 0) {
             throw new RuntimeException('The configured payout fees are invalid.');
         }
 
@@ -495,7 +506,14 @@ class BtcLocalFiatQuoteService
             if ($requestedMinor > intdiv(PHP_INT_MAX, 10_000)) {
                 throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
             }
-            $grossTarget = self::ceilDiv($requestedMinor * 10_000, 10_000 - $totalBps);
+            if ($requestedMinor > PHP_INT_MAX - $fixedChargeMinor) {
+                throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
+            }
+            $netTargetWithFixedFee = $requestedMinor + $fixedChargeMinor;
+            if ($netTargetWithFixedFee > intdiv(PHP_INT_MAX, 10_000)) {
+                throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
+            }
+            $grossTarget = self::ceilDiv($netTargetWithFixedFee * 10_000, 10_000 - $totalBps);
             if ($grossTarget > intdiv(PHP_INT_MAX, 100_000_000)) {
                 throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
             }
@@ -509,8 +527,15 @@ class BtcLocalFiatQuoteService
         }
 
         $grossMinor = intdiv(($amountSats * $minorPerBtc) + 50_000_000, 100_000_000);
-        $providerFee = self::ceilDiv($grossMinor * $providerBps, 10_000);
-        $platformFee = self::ceilDiv($grossMinor * $platformBps, 10_000);
+        $providerFee = self::basisPointFee($grossMinor, $providerBps);
+        $percentagePlatformFee = self::basisPointFee($grossMinor, $platformBps);
+        if ($percentagePlatformFee > PHP_INT_MAX - $fixedChargeMinor) {
+            throw new RuntimeException('The configured payout fee exceeds supported calculation limits.');
+        }
+        $platformFee = $percentagePlatformFee + $fixedChargeMinor;
+        if ($providerFee > $grossMinor || $platformFee > ($grossMinor - $providerFee)) {
+            throw new RuntimeException('The configured payout fees exceed the payout amount.');
+        }
         $recipientMinor = $grossMinor - $providerFee - $platformFee;
 
         $roundingGuard = 0;
@@ -520,8 +545,15 @@ class BtcLocalFiatQuoteService
                 throw ValidationException::withMessages(['amount' => 'The requested amount exceeds the permitted transfer limit.']);
             }
             $grossMinor = intdiv(($amountSats * $minorPerBtc) + 50_000_000, 100_000_000);
-            $providerFee = self::ceilDiv($grossMinor * $providerBps, 10_000);
-            $platformFee = self::ceilDiv($grossMinor * $platformBps, 10_000);
+            $providerFee = self::basisPointFee($grossMinor, $providerBps);
+            $percentagePlatformFee = self::basisPointFee($grossMinor, $platformBps);
+            if ($percentagePlatformFee > PHP_INT_MAX - $fixedChargeMinor) {
+                throw new RuntimeException('The configured payout fee exceeds supported calculation limits.');
+            }
+            $platformFee = $percentagePlatformFee + $fixedChargeMinor;
+            if ($providerFee > $grossMinor || $platformFee > ($grossMinor - $providerFee)) {
+                throw new RuntimeException('The configured payout fees exceed the payout amount.');
+            }
             $recipientMinor = $grossMinor - $providerFee - $platformFee;
             $roundingGuard++;
         }
@@ -562,12 +594,16 @@ class BtcLocalFiatQuoteService
             'minor_per_btc' => $minorPerBtc,
             'btc_price_source' => 'CoinGecko BTC/USD',
             'fx_rate_source' => $fx['source'],
+            'market_rate_id' => $adminRate['rate_id'] ?? null,
+            'transaction_charge_bps' => $adminRate['transaction_charge_bps'] ?? ($providerBps + $platformBps),
+            'transaction_charge_fixed_minor' => $fixedChargeMinor,
             'btc_usd_retrieved_at' => $btc['retrieved_at'] ?? now()->toIso8601String(),
             'fx_retrieved_at' => $fx['retrieved_at'] ?? now()->toIso8601String(),
             'input_mode' => $mode,
             'requested_amount_minor' => $requestedMinor,
             'provider_fee_bps' => $providerBps,
             'platform_fee_bps' => $platformBps,
+            'platform_fee_fixed_minor' => $fixedChargeMinor,
         ];
 
         $quoteRequest = new \App\Middleware\Payments\ValueObjects\PayoutQuoteRequest(
@@ -863,6 +899,24 @@ class BtcLocalFiatQuoteService
                 'amount' => 'BTC to Mobile Money is not enabled yet.',
             ]);
         }
+    }
+
+    /** Calculate ceil(amount * basis points / 10,000) without overflowing. */
+    private static function basisPointFee(int $amountMinor, int $basisPoints): int
+    {
+        if ($amountMinor < 0 || $basisPoints < 0 || $basisPoints > 10_000) {
+            throw new RuntimeException('Invalid payout fee configuration.');
+        }
+
+        $whole = intdiv($amountMinor, 10_000);
+        $remainder = $amountMinor % 10_000;
+        $base = $whole * $basisPoints;
+        $fraction = self::ceilDiv($remainder * $basisPoints, 10_000);
+        if ($base > PHP_INT_MAX - $fraction) {
+            throw new RuntimeException('The configured payout fee exceeds supported calculation limits.');
+        }
+
+        return $base + $fraction;
     }
 
     private static function ceilDiv(int $numerator, int $denominator): int

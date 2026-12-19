@@ -9,6 +9,8 @@ use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Middleware\Payments\Payouts\Adapters\BtcMobileMoneySettlementGatewayAdapter;
 use App\Middleware\Providers\Adapters\BitcoinCore\BitcoinCoreNodeAdapter;
 use App\Middleware\Providers\Adapters\CamPay\CamPayApiClient;
+use App\Middleware\Providers\Adapters\Graph\GraphApiClient;
+use App\Middleware\Providers\Adapters\Graph\GraphNipPayoutAdapter;
 use App\Middleware\Providers\Adapters\Lnd\LndNodeAdapter;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry as MiddlewarePayoutProviderRegistry;
 use App\Models\BitcoinPayout;
@@ -43,6 +45,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(LightningNode::class, LndNodeAdapter::class);
 
         $this->app->singleton(CamPayApiClient::class);
+        $this->app->singleton(GraphApiClient::class);
+        $this->app->singleton(GraphNipPayoutAdapter::class);
         $this->app->singleton(MiddlewarePayoutProviderRegistry::class, function ($app): MiddlewarePayoutProviderRegistry {
             $registry = new MiddlewarePayoutProviderRegistry();
             $configuredProviders = (array) config('middleware.payout_providers', []);

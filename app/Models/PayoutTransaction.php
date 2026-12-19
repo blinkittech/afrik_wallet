@@ -38,7 +38,7 @@ class PayoutTransaction extends Model
         'rate_retrieved_at', 'quote_expires_at', 'status',
         'challenge_expires_at', 'challenge_attempts', 'authorized_totp_time_step',
         'authorized_at', 'reserved_at', 'reservation_released_at',
-        'provider', 'provider_reference', 'provider_status',
+        'provider', 'provider_reference', 'provider_status', 'provider_environment',
         'provider_submission_claimed_at', 'provider_checked_at',
         'settled_at', 'ledger_posted_at', 'refunded_at',
         'failure_reason', 'provider_response', 'metadata',

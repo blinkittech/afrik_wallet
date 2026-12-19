@@ -88,5 +88,16 @@ storage/app/private/afrik-patch-backups/multi-market-payouts-<UTC timestamp>/
 
 - All **437 PHP files** in the patched source tree passed `php -l`.
 - Installer shell syntax and backup/copy behavior are checked separately before release.
-- Three feature-test cases were added or updated for dynamic corridor discovery, generic canonical quote creation and market-specific recipient validation.
-- Full PHPUnit execution was not available in the build environment because the source archive does not include `vendor/` and Composer is unavailable here. Do not treat the prior 511-test result as a test run of this new patch. Run the focused and full suites on the deployment/test environment before enabling any additional market.
+- The current N9NE contract patch adds server-side payout history filters and requires a caller-supplied UUID idempotency key for quote creation.
+- Added regression coverage for payout filters and missing idempotency keys.
+- PHP syntax checks are run on all changed PHP files. The source archive does not include `vendor/`, so the PHPUnit suite cannot be executed in this build environment. The previously reported 514 passing tests apply to the multi-market baseline before this N9NE contract patch. Run the focused and full suites after installation.
+
+## N9NE customer API contract
+
+The canonical customer payout API includes live corridor discovery, idempotent quote creation, TOTP authorization, payout history filters and payout detail/status retrieval. See:
+
+- `docs/N9NE_INTEGRATION.md` for the complete N9NE customer portal integration guide, request/response examples, status handling and security requirements.
+- `docs/openapi-n9ne-payouts.yaml` for an OpenAPI 3.1 description of the canonical payout endpoints.
+- `docs/API_REFERENCE.md` for the complete AFRIK API route inventory.
+
+N9NE must display only corridors returned by `GET /api/payout-corridors`. The current production corridor remains Cameroon/XAF through CamPay.

@@ -163,6 +163,7 @@ class PayoutExecutionOrchestrator
                     $locked->forceFill([
                         'provider_reference' => $providerReference ?: $locked->provider_reference,
                         'provider_status' => $status,
+                        'provider_environment' => isset($result['environment']) ? (string) $result['environment'] : $locked->provider_environment,
                         'provider_checked_at' => now(),
                         'provider_response' => $this->safeResponse($result),
                     ])->save();

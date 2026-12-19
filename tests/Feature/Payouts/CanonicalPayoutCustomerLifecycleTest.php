@@ -114,6 +114,21 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
         $this->assertSame(20000, (int) $payout->fresh()->amount_sats);
     }
 
+    public function test_customer_quote_api_requires_a_uuid_idempotency_key(): void
+    {
+        $user = User::factory()->create();
+        $user->forceFill(['email_verified_at' => now(), 'profile_completed_at' => now(), 'two_factor_enabled_at' => now(), 'two_factor_secret' => 'test-secret'])->save();
+        $this->withToken($this->issueToken($user))
+            ->postJson('/api/payouts/quotes', [
+                'country_code' => 'CM', 'currency_code' => 'XAF',
+                'payout_rail' => 'mobile_money', 'operator' => 'MTN',
+                'recipient_details' => ['phone' => '237670000000'],
+                'amount_mode' => 'XAF', 'amount' => '10000',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['idempotency_key']);
+    }
+
     public function test_customer_quote_api_rejects_reusing_an_idempotency_key_with_a_different_payload(): void
     {
         $user = User::factory()->create();

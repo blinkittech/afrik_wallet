@@ -9,6 +9,9 @@ use App\Middleware\Pricing\BitcoinUsdMarketPriceService;
 use App\Middleware\Pricing\UsdXafRateService;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutProviderConfiguration;
+use App\Models\PayoutMarket;
+use App\Models\PayoutMarketCurrency;
+use App\Models\PayoutCurrencyRate;
 use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Models\Wallet;
@@ -164,6 +167,89 @@ class MultiMarketPayoutFoundationTest extends TestCase
                 + (int) $payout->platform_fee_minor
         );
         $this->assertSame(1, PayoutTransaction::query()->whereKey($payout->id)->count());
+    }
+
+
+    public function test_admin_fixed_transaction_charge_is_included_in_ngn_quote_and_recipient_target(): void
+    {
+        $this->registerNigeriaBankAdapter();
+
+        $market = PayoutMarket::query()->create([
+            'country_code' => 'NG',
+            'country_name' => 'Nigeria',
+            'enabled' => true,
+            'default_adapter' => 'ngbank',
+        ]);
+        $currency = PayoutMarketCurrency::query()->create([
+            'payout_market_id' => $market->id,
+            'currency_code' => 'NGN',
+            'currency_name' => 'Nigerian naira',
+            'minor_unit_exponent' => 2,
+            'enabled' => true,
+            'adapter_identifier' => 'ngbank',
+            'payout_rail' => 'bank_transfer',
+            'recipient_schema' => [
+                'operators' => ['BANK_A'],
+                'recipient_reference_field' => 'account_number',
+                'recipient_fields' => [
+                    'account_number' => ['required' => true, 'pattern' => '^[0-9]{10}$', 'max_length' => 10],
+                    'account_name' => ['required' => true, 'max_length' => 100],
+                ],
+            ],
+            'minimum_payout_minor' => 100,
+            'maximum_payout_minor' => 100000000,
+        ]);
+        PayoutCurrencyRate::query()->create([
+            'payout_market_currency_id' => $currency->id,
+            'rate_milli' => 1500000,
+            'transaction_charge_bps' => 100,
+            'fixed_charge_minor' => 50,
+            'enabled' => true,
+            'effective_at' => now()->subMinute(),
+            'change_reason' => 'Fixed fee regression test.',
+        ]);
+
+        $user = User::factory()->create();
+        Wallet::query()->create([
+            'user_id' => $user->getKey(),
+            'asset' => 'BTC',
+            'network' => config('bitcoin.network'),
+            'status' => 'active',
+        ]);
+        $marketPrice = Mockery::mock(BitcoinUsdMarketPriceService::class);
+        $marketPrice->shouldReceive('getBtcUsd')->once()->andReturn([
+            'rate' => '100000.00',
+            'retrieved_at' => now()->toIso8601String(),
+            'is_stale' => false,
+        ]);
+
+        $payout = (new BtcLocalFiatQuoteService($marketPrice, Mockery::mock(UsdXafRateService::class)))
+            ->createCanonicalForCorridor(
+                $user,
+                'NG',
+                'NGN',
+                'bank_transfer',
+                'BANK_A',
+                null,
+                ['account_number' => '0123456789', 'account_name' => 'Test Customer'],
+                'NGN',
+                '1000.00',
+                'onchain',
+                ['source' => 'fixed_fee_regression_test'],
+                (string) Str::uuid(),
+            );
+
+        $this->assertGreaterThanOrEqual(100000, $payout->recipient_amount_minor);
+        $this->assertSame(0, (int) $payout->provider_fee_minor);
+        $this->assertGreaterThanOrEqual(50, (int) $payout->platform_fee_minor);
+        $this->assertSame(
+            (int) $payout->gross_amount_minor,
+            (int) $payout->recipient_amount_minor
+                + (int) $payout->provider_fee_minor
+                + (int) $payout->platform_fee_minor,
+        );
+        $this->assertSame(50, (int) $payout->quote_snapshot['transaction_charge_fixed_minor']);
+        $this->assertSame(50, (int) $payout->quote_snapshot['platform_fee_fixed_minor']);
     }
 
     public function test_recipient_validation_rejects_invalid_market_specific_account_details(): void

@@ -109,6 +109,10 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     Route::post('/lightning/payments/{payment}/refresh', [UserLightningController::class, 'refresh'])->whereNumber('payment');
     Route::post('/lightning/invoices/{payment}/cancel', [UserLightningController::class, 'cancelInvoice'])->whereNumber('payment');
 
+    // Nigeria NIP beneficiary discovery and validation, executed by Middleware only.
+    Route::get('/payouts/ng/banks', [\App\Http\Controllers\Api\GraphNipController::class, 'banks']);
+    Route::post('/payouts/ng/resolve-account', [\App\Http\Controllers\Api\GraphNipController::class, 'resolveAccount'])->middleware('throttle:20,1');
+
     // Customer-facing payout corridor catalogue, derived from active Middleware capabilities.
     Route::get('/payout-corridors', [\App\Http\Controllers\Api\UserPayoutCorridorController::class, 'index']);
 
@@ -220,6 +224,12 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
 
         Route::get('/payment-providers', [PayoutProviderConfigurationController::class, 'index'])->middleware('admin.permission:providers.read')->name('payment-providers.index');
         Route::patch('/payment-providers/{providerIdentifier}', [PayoutProviderConfigurationController::class, 'update'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.manage')->name('payment-providers.update');
+
+        Route::get('/payout-markets', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'index'])->middleware('admin.permission:providers.read')->name('payout-markets.index');
+        Route::put('/payout-markets', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveMarket'])->middleware('admin.permission:providers.manage')->name('payout-markets.save');
+        Route::put('/payout-markets/currencies', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveCurrency'])->middleware('admin.permission:providers.manage')->name('payout-markets.currencies.save');
+        Route::post('/payout-markets/rates', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveRate'])->middleware('admin.permission:providers.manage')->name('payout-markets.rates.save');
+        Route::put('/payment-providers/{providerIdentifier}/environment', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveEnvironment'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.manage')->name('payment-providers.environment.save');
 
         Route::get('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'index'])->middleware('admin.permission:settings.read')->name('settings.index');
         Route::patch('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'update'])->middleware(['admin.permission:settings.manage', 'throttle:10,1'])->name('settings.update');

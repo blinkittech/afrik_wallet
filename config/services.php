@@ -85,6 +85,12 @@ return [
         'timeout' => (int) env('CAMPAY_TIMEOUT', 15),
     ],
 
+    'graph' => [
+        'enabled' => (bool) env('GRAPH_PAYOUTS_ENABLED', true),
+        'base_url' => env('GRAPH_BASE_URL', 'https://api.useoval.com'),
+        'timeout' => (int) env('GRAPH_TIMEOUT', 25),
+    ],
+
     'btc_mobile_money' => [
         'enabled' => (bool) env('BTC_MOBILE_MONEY_ENABLED', false),
         'quote_ttl_seconds' => (int) env('BTC_MOBILE_MONEY_QUOTE_TTL', 300),

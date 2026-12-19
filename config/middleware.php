@@ -1,6 +1,7 @@
 <?php
 
 use App\Middleware\Providers\Adapters\CamPay\CamPayPayoutAdapter;
+use App\Middleware\Providers\Adapters\Graph\GraphNipPayoutAdapter;
 
 $currencyMap = json_decode((string) env('MIDDLEWARE_CURRENCY_BY_COUNTRY', '{"CM":"XAF"}'), true);
 
@@ -70,6 +71,9 @@ return [
     'payout_providers' => [
         'campay' => [
             'adapter' => CamPayPayoutAdapter::class,
+        ],
+        'graph' => [
+            'adapter' => GraphNipPayoutAdapter::class,
         ],
     ],
 ];

@@ -1,0 +1,265 @@
+openapi: 3.1.0
+info:
+  title: AFRIK Customer Local-Fiat Payout API
+  version: 1.0.0
+  description: >-
+    Customer-facing, provider-neutral local-fiat payout endpoints consumed by
+    N9NE. Only corridors returned by GET /api/payout-corridors are available.
+servers:
+  - url: https://{afrikApiHost}/api
+    variables:
+      afrikApiHost:
+        default: api.example.com
+security:
+  - CustomerBearer: []
+paths:
+  /payout-corridors:
+    get:
+      operationId: listPayoutCorridors
+      summary: List currently executable local-fiat payout corridors
+      responses:
+        '200':
+          description: Live executable corridor catalogue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CorridorCatalogueResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /payouts/quotes:
+    post:
+      operationId: createPayoutQuote
+      summary: Create an immutable local-fiat payout quote
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePayoutQuoteRequest'
+      responses:
+        '201':
+          description: Quote created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResponse'
+        '200':
+          description: Existing quote returned for an idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResponse'
+        '409':
+          description: Idempotency key conflict or payload mismatch
+        '422':
+          description: Validation, corridor, quote or policy failure
+        '503':
+          description: Quote temporarily unavailable
+  /payouts:
+    get:
+      operationId: listPayouts
+      summary: List the authenticated customer's canonical local-fiat payouts
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/PayoutStatus'
+        - name: country_code
+          in: query
+          schema: { type: string, pattern: '^[A-Za-z]{2}$' }
+        - name: currency_code
+          in: query
+          schema: { type: string, pattern: '^[A-Za-z]{3}$' }
+        - name: payout_rail
+          in: query
+          schema: { type: string, maxLength: 40 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        '200':
+          description: Paginated payout history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          description: Invalid list filter
+  /payouts/{payout}:
+    get:
+      operationId: getPayout
+      summary: Read one payout and its latest known lifecycle state
+      parameters:
+        - $ref: '#/components/parameters/PayoutId'
+      responses:
+        '200':
+          description: Payout detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResponse'
+        '404':
+          description: Payout not found for this customer
+  /payouts/{payout}/authorize:
+    post:
+      operationId: authorizePayout
+      summary: Authorize a quoted payout using the customer's TOTP code
+      parameters:
+        - $ref: '#/components/parameters/PayoutId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  pattern: '^\\d{6}$'
+      responses:
+        '200':
+          description: Payout reached a terminal state during authorization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResponse'
+        '202':
+          description: Authorization accepted or payout result remains non-terminal/uncertain
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutResponse'
+        '404':
+          description: Payout not found for this customer
+        '422':
+          description: Invalid TOTP, expired quote or policy restriction
+        '429':
+          description: Too many authorization attempts
+components:
+  securitySchemes:
+    CustomerBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: AFRIK customer API token
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PayoutId:
+      name: payout
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    Unauthorized:
+      description: Missing, invalid or expired customer token
+  schemas:
+    PayoutStatus:
+      type: string
+      enum: [quoted, pending_2fa, processing, provider_unknown, settled, failed, expired, awaiting_payment, amount_mismatch, funding_review, compliance_review]
+    CorridorCatalogueResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          required: [corridors, available]
+          properties:
+            available: { type: boolean }
+            corridors:
+              type: array
+              items:
+                type: object
+                required: [country_code, country_name, currency_code, currency_name, minor_unit_exponent, payout_rail, operators, providers, recipient_fields]
+                properties:
+                  country_code: { type: string, minLength: 2, maxLength: 2 }
+                  country_name: { type: string }
+                  currency_code: { type: string, minLength: 3, maxLength: 3 }
+                  currency_name: { type: string }
+                  minor_unit_exponent: { type: integer, minimum: 0, maximum: 3 }
+                  payout_rail: { type: string }
+                  operators: { type: array, items: { type: string } }
+                  providers: { type: array, items: { type: string } }
+                  recipient_fields: { type: object, additionalProperties: true }
+    CreatePayoutQuoteRequest:
+      type: object
+      required: [country_code, currency_code, payout_rail, operator, amount_mode, amount]
+      properties:
+        country_code: { type: string, pattern: '^[A-Za-z]{2}$' }
+        currency_code: { type: string, pattern: '^[A-Za-z]{3}$' }
+        payout_rail: { type: string, maxLength: 40 }
+        operator: { type: string, maxLength: 64 }
+        recipient_reference: { type: string, maxLength: 256 }
+        recipient_details:
+          type: object
+          additionalProperties: { type: string, maxLength: 256 }
+        amount_mode: { type: string, pattern: '^(BTC|[A-Z]{3})$' }
+        amount: { type: string, maxLength: 30, examples: ['10000', '0.001'] }
+        wallet_source: { type: string, enum: [onchain, lightning], default: onchain }
+    Payout:
+      type: object
+      required: [id, reference, country_code, currency_code, payout_rail, operator, amount_sats, gross_amount_minor, recipient_amount_minor, provider_fee_minor, platform_fee_minor, status]
+      properties:
+        id: { type: integer }
+        reference: { type: string }
+        country_code: { type: string }
+        currency_code: { type: string }
+        currency_name: { type: string }
+        currency_minor_unit_exponent: { type: integer }
+        payout_rail: { type: string }
+        operator: { type: string }
+        recipient_reference: { type: [string, 'null'] }
+        recipient_details: { type: [object, 'null'], additionalProperties: true }
+        amount_sats: { type: integer, minimum: 0 }
+        gross_amount_minor: { type: integer, minimum: 0 }
+        recipient_amount_minor: { type: integer, minimum: 0 }
+        provider_fee_minor: { type: integer, minimum: 0 }
+        platform_fee_minor: { type: integer, minimum: 0 }
+        pricing: { type: [object, 'null'], additionalProperties: true }
+        status: { $ref: '#/components/schemas/PayoutStatus' }
+        provider: { type: [string, 'null'] }
+        provider_status: { type: [string, 'null'] }
+        quote_expires_at: { type: [string, 'null'], format: date-time }
+        settled_at: { type: [string, 'null'], format: date-time }
+        refunded_at: { type: [string, 'null'], format: date-time }
+        failure_reason: { type: [string, 'null'] }
+        created_at: { type: [string, 'null'], format: date-time }
+    PayoutResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        error: { type: object, additionalProperties: true }
+        data: { $ref: '#/components/schemas/Payout' }
+    PayoutListResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: object
+          required: [data, current_page, last_page, per_page, total]
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/Payout' }
+            current_page: { type: integer }
+            last_page: { type: integer }
+            per_page: { type: integer }
+            total: { type: integer }

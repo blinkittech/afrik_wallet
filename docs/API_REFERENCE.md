@@ -74,7 +74,8 @@ All routes are relative to the deployed application host. The API prefix is `/ap
 | `POST` | `/api/mobile-money/quotes` | Customer bearer + ready account | `UserMobileMoneyController@quote` |
 | `POST` | `/api/mobile-money/quotes/preview` | Customer bearer + ready account | `UserMobileMoneyController@preview` |
 | `GET` | `/api/mobile-money/rates` | Customer bearer + ready account | `UserMobileMoneyController@rates` |
-| `GET` | `/api/payout-corridors` | Customer bearer + ready account | `UserPayoutCorridorController@index` |\n| `GET` | `/api/payouts` | Customer bearer + ready account | `UserPayoutTransactionController@index` |
+| `GET` | `/api/payout-corridors` | Customer bearer + ready account | `UserPayoutCorridorController@index` |
+| `GET` | `/api/payouts` | Customer bearer + ready account | `UserPayoutTransactionController@index` |
 | `POST` | `/api/payouts/quotes` | Customer bearer + ready account | `UserPayoutTransactionController@quote` |
 | `GET` | `/api/payouts/{payout}` | Customer bearer + ready account | `UserPayoutTransactionController@show` |
 | `POST` | `/api/payouts/{payout}/authorize` | Customer bearer + ready account | `UserPayoutTransactionController@authorize` |
@@ -86,7 +87,7 @@ All routes are relative to the deployed application host. The API prefix is `/ap
 
 ## Multi-market local-fiat payout API
 
-`GET /api/payout-corridors` returns only corridors that are fully executable at the time of the request. A corridor must be enabled in `middleware.markets`, have a configured currency FX rate, and intersect with a registered and enabled provider adapter. The response includes country/currency metadata, minor-unit precision, payout rail, operators, provider identifiers and the configured recipient field schema.
+`GET /api/payout-corridors` returns only corridors that are fully executable at the time of the request. A corridor must be enabled in `middleware.markets`, have a configured currency FX rate, and intersect with a registered and enabled provider adapter. The response includes country/currency metadata, minor-unit precision, payout rail, operators, provider identifiers and the configured recipient field schema. Each corridor uses `providers` (an array) and `recipient_fields` (a schema object).
 
 `POST /api/payouts/quotes` accepts the selected corridor and recipient details:
 
@@ -105,7 +106,9 @@ All routes are relative to the deployed application host. The API prefix is `/ap
 }
 ```
 
-`amount_mode` must be `BTC` or the corridor currency code. Fiat input precision is limited to the configured ISO currency minor-unit exponent. `recipient_details` is restricted to the code-owned market schema. The API accepts an `Idempotency-Key` UUID and returns the immutable quote with integer minor-unit amounts and the captured BTC/USD and USD/fiat pricing snapshot.
+`amount_mode` must be `BTC` or the corridor currency code. Fiat input precision is limited to the configured ISO currency minor-unit exponent. `recipient_details` is restricted to the code-owned market schema. The API requires an `Idempotency-Key` UUID and returns the immutable quote with integer minor-unit amounts and the captured BTC/USD and USD/fiat pricing snapshot.
+
+`GET /api/payouts` supports `status`, `country_code`, `currency_code`, `payout_rail`, `per_page` (1 to 50) and `page` filters. Invalid filters return HTTP 422. The canonical payout endpoints require a customer bearer token and a ready account.
 
 The legacy `/api/mobile-money/*` routes remain available for the Cameroon compatibility workflow. New country integrations must use the canonical `/api/payouts/*` lifecycle. See [Multi-market payout configuration](MULTI_MARKET_PAYOUTS.md) for the market and adapter onboarding process.
 

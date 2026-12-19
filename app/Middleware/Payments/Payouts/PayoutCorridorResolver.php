@@ -35,7 +35,7 @@ final class PayoutCorridorResolver
         if (! preg_match('/^[A-Z]{2}$/', $country)
             || ! preg_match('/^[A-Z]{3}$/', $currency)
             || ! preg_match('/^[a-z0-9_-]{2,40}$/', $rail)
-            || $operator === '') {
+            ) {
             throw new RuntimeException('The payout transaction has incomplete corridor information.');
         }
 

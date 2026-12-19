@@ -67,10 +67,16 @@ class MiddlewareFoundationTest extends TestCase
         $reports = app(PayoutProviderRegistry::class)->diagnostics();
         $encoded = json_encode($reports, JSON_THROW_ON_ERROR);
 
-        $this->assertCount(1, $reports);
-        $this->assertTrue($reports[0]['credentials_configured']);
-        $this->assertTrue($reports[0]['webhook_verification_configured']);
-        $this->assertFalse($reports[0]['provider_reachability_verified']);
+        // Graph is now a registered adapter as well. Diagnostics include the
+        // complete code-owned adapter catalogue, even while Graph is disabled.
+        $this->assertCount(2, $reports);
+        $byProvider = collect($reports)->keyBy('identifier');
+        $this->assertArrayHasKey('campay', $byProvider);
+        $this->assertArrayHasKey('graph', $byProvider);
+        $this->assertTrue($byProvider['campay']['credentials_configured']);
+        $this->assertTrue($byProvider['campay']['webhook_verification_configured']);
+        $this->assertFalse($byProvider['campay']['provider_reachability_verified']);
+        $this->assertFalse($byProvider['graph']['enabled']);
         $this->assertStringNotContainsString('do-not-return-this-token', $encoded);
         $this->assertStringNotContainsString('do-not-return-this-webhook-key', $encoded);
     }

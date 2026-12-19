@@ -57,7 +57,7 @@ class PayoutProviderRegistry
 
             return in_array($country, $this->effectiveCapabilities($provider, 'countries'), true)
                 && in_array($currency, $this->effectiveCapabilities($provider, 'currencies'), true)
-                && in_array($operator, $this->effectiveCapabilities($provider, 'operators'), true);
+                && ($operator === '' || in_array($operator, $this->effectiveCapabilities($provider, 'operators'), true));
         }));
     }
 

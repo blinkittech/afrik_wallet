@@ -161,4 +161,68 @@ class CanonicalPayoutExecutionRecoveryTest extends TestCase
         $this->assertSame(PayoutTransaction::STATUS_PROCESSING, $fresh->status);
     }
 
+
+    public function test_graph_provider_reference_can_be_linked_to_a_canonical_only_payout_with_its_pinned_environment(): void
+    {
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        $payout = PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => null,
+            'user_id' => $user->getKey(), 'wallet_id' => $wallet->id,
+            'reference' => 'AFRIK-GRAPH-LINK-' . strtoupper(fake()->unique()->lexify('??????')),
+            'idempotency_key' => (string) fake()->uuid(), 'network' => 'main',
+            'country_code' => 'NG', 'currency_code' => 'NGN', 'payout_rail' => 'nip_bank_transfer',
+            'operator' => null, 'recipient_reference' => '6171517954',
+            'recipient_details' => ['account_number' => '6171517954', 'bank_code' => '120001', 'beneficiary_name' => 'Test Beneficiary'],
+            'wallet_source' => 'onchain', 'funding_source' => 'internal', 'funding_status' => 'not_required',
+            'amount_sats' => 100_000, 'gross_amount_minor' => 10_000, 'recipient_amount_minor' => 10_000,
+            'provider_fee_minor' => 0, 'platform_fee_minor' => 0, 'quote_snapshot' => ['test_fixture' => true],
+            'status' => PayoutTransaction::STATUS_PROVIDER_UNKNOWN,
+            'authorized_at' => now()->subMinutes(10), 'reserved_at' => now()->subMinutes(10),
+            'ledger_posted_at' => now()->subMinutes(10), 'provider' => 'graph',
+            'provider_environment' => 'sandbox', 'provider_submission_claimed_at' => now()->subMinutes(10),
+            'provider_status' => 'SUBMITTING',
+        ]);
+
+        $operator = app(\App\Middleware\Operations\Payouts\PayoutOperatorService::class);
+        $this->assertFalse($operator->linkProviderReference($payout->reference, 'graph-ref-wrong-env', null, null, 'Wrong environment.', 'production'));
+        $this->assertTrue($operator->linkProviderReference($payout->reference, 'eea2b583fb9011f1a0f80affef376fc5', null, null, 'Verified Graph sandbox transaction.', 'sandbox'));
+
+        $fresh = $payout->fresh();
+        $this->assertSame('eea2b583fb9011f1a0f80affef376fc5', $fresh->provider_reference);
+        $this->assertSame('sandbox', $fresh->provider_environment);
+        $this->assertSame(PayoutTransaction::STATUS_PROCESSING, $fresh->status);
+    }
+
+    public function test_graph_canonical_reference_link_requires_an_explicit_environment_when_not_already_pinned(): void
+    {
+        $user = User::factory()->create();
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
+        ]);
+        $payout = PayoutTransaction::query()->create([
+            'legacy_btc_mobile_money_payout_id' => null,
+            'user_id' => $user->getKey(), 'wallet_id' => $wallet->id,
+            'reference' => 'AFRIK-GRAPH-ENV-' . strtoupper(fake()->unique()->lexify('??????')),
+            'idempotency_key' => (string) fake()->uuid(), 'network' => 'main',
+            'country_code' => 'NG', 'currency_code' => 'NGN', 'payout_rail' => 'nip_bank_transfer',
+            'recipient_reference' => '6171517954',
+            'recipient_details' => ['account_number' => '6171517954', 'bank_code' => '120001', 'beneficiary_name' => 'Test Beneficiary'],
+            'wallet_source' => 'onchain', 'funding_source' => 'internal', 'funding_status' => 'not_required',
+            'amount_sats' => 100_000, 'gross_amount_minor' => 10_000, 'recipient_amount_minor' => 10_000,
+            'provider_fee_minor' => 0, 'platform_fee_minor' => 0, 'quote_snapshot' => ['test_fixture' => true],
+            'status' => PayoutTransaction::STATUS_PROVIDER_UNKNOWN,
+            'authorized_at' => now()->subMinutes(10), 'reserved_at' => now()->subMinutes(10),
+            'ledger_posted_at' => now()->subMinutes(10), 'provider' => 'graph',
+            'provider_submission_claimed_at' => now()->subMinutes(10), 'provider_status' => 'SUBMITTING',
+        ]);
+        $operator = app(\App\Middleware\Operations\Payouts\PayoutOperatorService::class);
+
+        $this->assertFalse($operator->linkProviderReference($payout->reference, 'graph-ref-no-env'));
+        $this->assertTrue($operator->linkProviderReference($payout->reference, 'graph-ref-sandbox', null, null, 'Verified sandbox transfer.', 'sandbox'));
+        $this->assertSame('sandbox', $payout->fresh()->provider_environment);
+    }
+
 }

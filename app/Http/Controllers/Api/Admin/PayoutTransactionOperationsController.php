@@ -19,6 +19,7 @@ class PayoutTransactionOperationsController extends Controller
             'provider_reference' => ['required', 'string', 'min:2', 'max:100'],
             'provider_verified' => ['required', 'accepted'],
             'reason' => ['required', 'string', 'min:10', 'max:2000'],
+            'provider_environment' => ['sometimes', 'in:sandbox,production'],
         ]);
         $transaction = PayoutTransaction::query()->findOrFail($payout);
 
@@ -28,6 +29,7 @@ class PayoutTransactionOperationsController extends Controller
             $request->user(),
             $request,
             $data['reason'],
+            $data['provider_environment'] ?? null,
         )) {
             return response()->json([
                 'success' => false,
@@ -39,7 +41,7 @@ class PayoutTransactionOperationsController extends Controller
             'success' => true,
             'message' => 'Provider reference linked. Reconciliation is still required. No payout was submitted.',
             'data' => PayoutTransaction::query()->whereKey($transaction->id)->firstOrFail()->only([
-                'id', 'reference', 'provider', 'provider_reference', 'provider_status', 'status', 'provider_checked_at',
+                'id', 'reference', 'provider', 'provider_reference', 'provider_environment', 'provider_status', 'status', 'provider_checked_at',
             ]),
         ]);
     }
