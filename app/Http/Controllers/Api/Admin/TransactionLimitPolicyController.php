@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\TransactionLimitPolicy;
+use App\Models\PayoutMarket;
 use App\Services\Activity\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -149,10 +150,18 @@ class TransactionLimitPolicyController extends Controller
 
         $country = $scope['country_code'] ?? null;
         if ($type === 'btc_fiat_payout' && $country !== null) {
-            $currencyMap = (array) config('middleware.market.currency_by_country', []);
-            $expectedCurrency = strtoupper((string) ($currencyMap[strtoupper((string) $country)] ?? ''));
-            if ($expectedCurrency === '' || $denomination !== $expectedCurrency) {
-                abort(422, 'Fiat payout policy denomination must match the configured currency for its country.');
+            $market = PayoutMarket::query()->with('currencies')->where('country_code', strtoupper((string) $country))->first();
+            $configuredCurrencies = $market?->currencies?->pluck('currency_code')->map(fn ($value) => strtoupper((string) $value))->all() ?? [];
+            if ($configuredCurrencies === []) {
+                // Temporary compatibility for markets not yet imported into
+                // the database. Once a market has currency rows, only those
+                // rows are authoritative for policy denomination validation.
+                $currencyMap = (array) config('middleware.market.currency_by_country', []);
+                $legacyCurrency = strtoupper((string) ($currencyMap[strtoupper((string) $country)] ?? ''));
+                if ($legacyCurrency !== '') $configuredCurrencies = [$legacyCurrency];
+            }
+            if (! in_array($denomination, $configuredCurrencies, true)) {
+                abort(422, 'Fiat payout policy denomination must match a currency configured for its payout market.');
             }
         }
     }

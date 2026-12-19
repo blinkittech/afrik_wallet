@@ -6,9 +6,11 @@ use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Middleware\Contracts\Providers\ConfigurablePayoutProvider;
 use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use App\Middleware\Contracts\Providers\PayoutProviderDiagnostics;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentSchema;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentTester;
 
 /** Middleware adapter around the existing CamPay API implementation. */
-class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics, ConfigurablePayoutProvider, \App\Middleware\Contracts\Providers\PayoutRailCapabilities
+class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics, ConfigurablePayoutProvider, PayoutProviderEnvironmentSchema, PayoutProviderEnvironmentTester, \App\Middleware\Contracts\Providers\PayoutRailCapabilities
 {
     public function __construct(private readonly CamPayApiClient $campay)
     {
@@ -27,6 +29,25 @@ class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, Payou
             'password' => 'API password',
             'webhook_key' => 'Webhook signing key',
         ];
+    }
+
+    public function environmentSchema(): array
+    {
+        return [
+            'base_url' => ['label' => 'API base URL', 'type' => 'url', 'required_when_active' => true],
+            'settings' => [
+                'token' => ['label' => 'API token', 'type' => 'secret', 'required_when_active' => false],
+                'username' => ['label' => 'API username', 'type' => 'string', 'required_when_active' => false],
+                'password' => ['label' => 'API password', 'type' => 'secret', 'required_when_active' => false],
+                'webhook_key' => ['label' => 'Webhook signing key', 'type' => 'secret', 'required_when_active' => false],
+            ],
+            'required_any' => [['token'], ['username', 'password']],
+        ];
+    }
+
+    public function testEnvironment(string $environment): array
+    {
+        return $this->campay->testEnvironment($environment);
     }
 
     public function countries(): array

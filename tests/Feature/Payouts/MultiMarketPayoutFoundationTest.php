@@ -24,7 +24,7 @@ class MultiMarketPayoutFoundationTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function registerNigeriaBankAdapter(): void
+    private function registerNigeriaBankAdapter(bool $createMarket = true): void
     {
         config([
             'services.fiat_payouts.enabled' => true,
@@ -32,44 +32,6 @@ class MultiMarketPayoutFoundationTest extends TestCase
             'services.fiat_exchange_rates.NGN' => [
                 'rate_milli' => 1500000,
                 'source' => 'admin_configured_usd_ngn',
-            ],
-            'middleware.markets' => [
-                'NG' => [
-                    'name' => 'Nigeria',
-                    'enabled' => true,
-                    'currencies' => [
-                        'NGN' => [
-                            'name' => 'Nigerian naira',
-                            'minor_unit_exponent' => 2,
-                            'enabled' => true,
-                            'payout_rails' => [
-                                'bank_transfer' => [
-                                    'enabled' => true,
-                                    'operators' => ['BANK_A'],
-                                    'recipient_reference_field' => 'account_number',
-                                    'recipient_fields' => [
-                                        'account_number' => [
-                                            'label' => 'Bank account number',
-                                            'required' => true,
-                                            'pattern' => '^[0-9]{10}$',
-                                            'max_length' => 10,
-                                        ],
-                                        'account_name' => [
-                                            'label' => 'Account name',
-                                            'required' => true,
-                                            'max_length' => 100,
-                                        ],
-                                    ],
-                                    'provider_fee_bps' => 100,
-                                    'platform_fee_bps' => 25,
-                                    'minimum_payout_minor' => 100,
-                                    'maximum_amount_sats' => 100000000,
-                                    'rate_markup_minor_per_btc' => 0,
-                                ],
-                            ],
-                        ],
-                    ],
-                ],
             ],
         ]);
 
@@ -97,6 +59,30 @@ class MultiMarketPayoutFoundationTest extends TestCase
             'settings' => [],
             'change_reason' => 'Test market adapter registration.',
         ]);
+
+        if ($createMarket) {
+            $market = PayoutMarket::query()->create([
+                'country_code' => 'NG', 'country_name' => 'Nigeria', 'enabled' => true,
+                'default_adapter' => 'ngbank', 'change_reason' => 'Test database market configuration.',
+            ]);
+            $currency = PayoutMarketCurrency::query()->create([
+                'payout_market_id' => $market->id, 'currency_code' => 'NGN', 'currency_name' => 'Nigerian naira',
+                'minor_unit_exponent' => 2, 'enabled' => true, 'adapter_identifier' => 'ngbank',
+                'routing_priority' => 10, 'payout_rail' => 'bank_transfer',
+                'recipient_schema' => [
+                    'operators' => ['BANK_A'], 'recipient_reference_field' => 'account_number',
+                    'recipient_fields' => [
+                        'account_number' => ['label' => 'Bank account number', 'required' => true, 'pattern' => '^[0-9]{10}$', 'max_length' => 10],
+                        'account_name' => ['label' => 'Account name', 'required' => true, 'max_length' => 100],
+                    ],
+                ],
+            ]);
+            PayoutCurrencyRate::query()->create([
+                'payout_market_currency_id' => $currency->id, 'rate_milli' => 1500000,
+                'transaction_charge_bps' => 100, 'fixed_charge_minor' => 0, 'enabled' => true,
+                'effective_at' => now(), 'change_reason' => 'Test NGN market rate.',
+            ]);
+        }
     }
 
     public function test_market_registry_only_advertises_a_configured_and_enabled_provider_corridor(): void
@@ -172,7 +158,9 @@ class MultiMarketPayoutFoundationTest extends TestCase
 
     public function test_admin_fixed_transaction_charge_is_included_in_ngn_quote_and_recipient_target(): void
     {
-        $this->registerNigeriaBankAdapter();
+        // This test creates its own market and fee schedule below. Register only
+        // the provider so the helper does not insert a duplicate NG country row.
+        $this->registerNigeriaBankAdapter(createMarket: false);
 
         $market = PayoutMarket::query()->create([
             'country_code' => 'NG',
@@ -266,4 +254,26 @@ class MultiMarketPayoutFoundationTest extends TestCase
             null,
         );
     }
+    public function test_market_registry_does_not_fall_back_to_legacy_static_market_catalogue(): void
+    {
+        config(['middleware.markets' => [
+            'NG' => [
+                'name' => 'Nigeria', 'enabled' => true,
+                'currencies' => ['NGN' => [
+                    'name' => 'Nigerian naira', 'minor_unit_exponent' => 2, 'enabled' => true,
+                    'payout_rails' => ['bank_transfer' => [
+                        'enabled' => true, 'operators' => ['BANK_A'],
+                        'recipient_reference_field' => 'account_number',
+                        'recipient_fields' => ['account_number' => ['required' => true]],
+                    ]],
+                ]],
+            ],
+        ]]);
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        app(\App\Middleware\Capabilities\PayoutMarketRegistry::class)
+            ->market('NG', 'NGN', 'bank_transfer');
+    }
+
+
 }

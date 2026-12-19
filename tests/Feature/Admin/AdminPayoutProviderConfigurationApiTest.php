@@ -8,6 +8,7 @@ use App\Models\PayoutProviderConfiguration;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class AdminPayoutProviderConfigurationApiTest extends TestCase
@@ -145,6 +146,127 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
             ->assertJsonMissingPath('data.diagnostics.webhook_key');
     }
 
+
+    public function test_admin_can_configure_and_verify_environment_scoped_provider_credentials(): void
+    {
+        config(['services.fiat_payouts.enabled' => true]);
+        $admin = $this->admin();
+        Http::fake([
+            'campay-sandbox.example/balance/' => Http::response(['balance' => 100000], 200),
+        ]);
+
+        $this->withToken($this->issueToken($admin))
+            ->putJson('/api/admin/payment-providers/campay/environment', [
+                'environment' => 'sandbox',
+                'enabled' => true,
+                'active' => true,
+                'base_url' => 'https://campay-sandbox.example',
+                'settings' => ['token' => 'sandbox-private-token', 'webhook_key' => 'sandbox-webhook-secret'],
+                'reason' => 'Configure isolated sandbox credentials for provider verification.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.enabled', true)
+            ->assertJsonPath('data.active', true)
+            ->assertJsonPath('data.configured_settings.token', true)
+            ->assertJsonMissing(['sandbox-private-token']);
+
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $admin->getKey(),
+            'event' => 'payments.payout_provider_environment_updated',
+        ]);
+
+        $environment = \App\Models\PayoutProviderEnvironment::query()
+            ->where('provider_identifier', 'campay')->where('environment', 'sandbox')->firstOrFail();
+        $this->assertSame('sandbox-private-token', $environment->settings['token']);
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson('/api/admin/payment-providers/campay/environment/test', [
+                'environment' => 'sandbox',
+                'reason' => 'Verify the saved sandbox credentials and API endpoint.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.verified', true)
+            ->assertJsonPath('data.result.authentication', 'passed');
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://campay-sandbox.example/balance/'
+            && $request->hasHeader('Authorization', 'Token sandbox-private-token'));
+    }
+
+    public function test_environment_configuration_rejects_settings_not_declared_by_adapter(): void
+    {
+        $admin = $this->admin();
+        $this->withToken($this->issueToken($admin))
+            ->putJson('/api/admin/payment-providers/campay/environment', [
+                'environment' => 'sandbox',
+                'enabled' => true,
+                'active' => false,
+                'base_url' => 'https://campay-sandbox.example',
+                'settings' => ['made_up_secret' => 'not-accepted'],
+                'reason' => 'Attempt to submit an undeclared provider configuration field.',
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseMissing('payout_provider_environments', [
+            'provider_identifier' => 'campay', 'environment' => 'sandbox',
+        ]);
+    }
+
+    public function test_adapter_activation_does_not_require_a_provider_specific_env_enable_switch(): void
+    {
+        config([
+            'services.fiat_payouts.enabled' => true,
+            'services.campay.enabled' => false,
+            'services.fiat_payouts.disabled_providers' => [],
+        ]);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => true]);
+
+        $this->assertTrue(app(PayoutProviderRegistry::class)->isEnabled('campay'));
+    }
+
+
+    public function test_cam_pay_environment_activation_requires_a_complete_authentication_option(): void
+    {
+        $admin = $this->admin();
+        $this->withToken($this->issueToken($admin))
+            ->putJson('/api/admin/payment-providers/campay/environment', [
+                'environment' => 'sandbox',
+                'enabled' => true,
+                'active' => true,
+                'base_url' => 'https://campay-sandbox.example',
+                'settings' => ['username' => 'merchant-user'],
+                'reason' => 'Attempt to activate an incomplete sandbox authentication configuration.',
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseMissing('payout_provider_environments', [
+            'provider_identifier' => 'campay', 'environment' => 'sandbox',
+        ]);
+    }
+
+    public function test_graph_production_environment_requires_request_signing_secret_and_required_mode(): void
+    {
+        $admin = $this->admin();
+        $this->withToken($this->issueToken($admin))
+            ->putJson('/api/admin/payment-providers/graph/environment', [
+                'environment' => 'production',
+                'enabled' => true,
+                'active' => true,
+                'base_url' => 'https://graph-production.example',
+                'settings' => [
+                    'api_key' => 'graph-production-key',
+                    'source_account_id' => 'source-123',
+                    'source_type' => 'wallet_account',
+                    'signing_mode' => 'optional',
+                ],
+                'reason' => 'Attempt to activate Graph production without mandatory request signing.',
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseMissing('payout_provider_environments', [
+            'provider_identifier' => 'graph', 'environment' => 'production',
+        ]);
+    }
+
     private function admin(): User
     {
         return User::factory()->create([
@@ -239,6 +361,7 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
             ->assertJsonPath('data.0.supported_countries.0', 'CM')
             ->assertJsonPath('data.0.supported_currencies.0', 'XAF')
             ->assertJsonPath('data.0.credential_fields.token', 'API token')
+            ->assertJsonPath('data.0.environment_schema.settings.token.label', 'API token')
             ->assertJsonPath('data.0.configured_credentials.token', true)
             ->assertJsonMissing(['token' => 'private-token']);
     }

@@ -13,6 +13,7 @@ use App\Models\CustomerKycProfile;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\LightningPayment;
 use App\Models\PayoutTransaction;
+use App\Models\PayoutMarketRiskPolicy;
 use App\Models\TransactionLimitPolicy;
 use App\Models\User;
 use App\Models\Wallet;
@@ -169,6 +170,14 @@ class CustomerApiJourneyTest extends TestCase
             'services.fiat_payouts.enabled' => true,
             'customer_kyc.risk.manual_review_thresholds' => ['CM' => ['XAF' => 1]],
         ]);
+
+        // Phase 4 imports legacy risk settings into the database. Once a market
+        // policy row exists, it is authoritative over runtime config, so make
+        // this journey's intended threshold explicit in the DB fixture.
+        PayoutMarketRiskPolicy::query()->updateOrCreate(
+            ['country_code' => 'CM', 'currency_code' => 'XAF'],
+            ['manual_review_threshold_minor' => 1, 'enabled' => true],
+        );
 
         $user = $this->readyCustomer();
         $user->kycProfile()->create([

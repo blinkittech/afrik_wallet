@@ -240,12 +240,17 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
         Route::post('/payout-markets/{country}/currencies/{currency}/disable', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'disableCurrency'])->where('country', '[A-Za-z]{2}')->whereNumber('currency')->middleware('admin.permission:providers.manage')->name('payout-markets.currencies.disable');
         Route::post('/payout-markets/rates', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveRate'])->middleware('admin.permission:providers.manage')->name('payout-markets.rates.save');
         Route::put('/payment-providers/{providerIdentifier}/environment', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveEnvironment'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.manage')->name('payment-providers.environment.save');
+        Route::post('/payment-providers/{providerIdentifier}/environment/test', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'testEnvironment'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware(['admin.permission:providers.manage', 'throttle:5,1'])->name('payment-providers.environment.test');
 
         Route::get('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'index'])->middleware('admin.permission:settings.read')->name('settings.index');
         Route::patch('/settings', [\App\Http\Controllers\Api\Admin\RuntimeSettingsController::class, 'update'])->middleware(['admin.permission:settings.manage', 'throttle:10,1'])->name('settings.update');
 
         Route::get('/system/health', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'show'])->middleware('admin.permission:system.health.read')->name('system.health');
         Route::post('/system/diagnostics', [\App\Http\Controllers\Api\Admin\SystemHealthController::class, 'diagnose'])->middleware(['admin.permission:system.diagnostics.run', 'throttle:5,1'])->name('system.diagnostics');
+
+        Route::get('/compliance/market-risk-policies', [\App\Http\Controllers\Api\Admin\PayoutMarketRiskPolicyController::class, 'index'])->middleware('admin.permission:payout_policy.read')->name('compliance.market-risk-policies.index');
+        Route::get('/compliance/markets/{country}/{currency}/risk-policy', [\App\Http\Controllers\Api\Admin\PayoutMarketRiskPolicyController::class, 'show'])->where('country', '[A-Za-z]{2}')->where('currency', '[A-Za-z0-9_]{2,8}')->middleware('admin.permission:payout_policy.read')->name('compliance.market-risk-policy.show');
+        Route::put('/compliance/markets/{country}/{currency}/risk-policy', [\App\Http\Controllers\Api\Admin\PayoutMarketRiskPolicyController::class, 'update'])->where('country', '[A-Za-z]{2}')->where('currency', '[A-Za-z0-9_]{2,8}')->middleware('admin.permission:payout_policy.manage')->name('compliance.market-risk-policy.update');
 
         Route::get('/compliance/transaction-limits', [\App\Http\Controllers\Api\Admin\TransactionLimitPolicyController::class, 'index'])->middleware('admin.permission:payout_policy.read')->name('compliance.transaction-limits.index');
         Route::post('/compliance/transaction-limits', [\App\Http\Controllers\Api\Admin\TransactionLimitPolicyController::class, 'store'])->middleware('admin.permission:payout_policy.manage')->name('compliance.transaction-limits.store');

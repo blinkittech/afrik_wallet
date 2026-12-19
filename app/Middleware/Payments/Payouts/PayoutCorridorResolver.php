@@ -21,7 +21,7 @@ final class PayoutCorridorResolver
     {
     }
 
-    public function resolve(PayoutTransaction $transaction): PayoutProvider
+    public function resolve(PayoutTransaction $transaction, ?string $preferredIdentifier = null): PayoutProvider
     {
         if (! (bool) config('services.fiat_payouts.enabled', false)) {
             throw new RuntimeException('The global fiat payout deployment switch is disabled.');
@@ -48,6 +48,11 @@ final class PayoutCorridorResolver
                     $provider->rails()
                 ), true)
         ));
+
+        if ($preferredIdentifier !== null && trim($preferredIdentifier) !== '') {
+            $preferred = strtolower(trim($preferredIdentifier));
+            $candidates = array_values(array_filter($candidates, static fn (PayoutProvider $provider): bool => strtolower($provider->identifier()) === $preferred));
+        }
 
         if ($candidates === []) {
             throw new RuntimeException('No enabled payout provider supports the requested corridor and rail.');

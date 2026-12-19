@@ -72,6 +72,12 @@ return [
         'default_provider' => env('FIAT_PAYOUT_DEFAULT_PROVIDER', 'campay'),
         'quote_ttl_seconds' => env('FIAT_PAYOUT_QUOTE_TTL_SECONDS'),
         'max_amount_sats' => (int) env('FIAT_PAYOUT_MAX_AMOUNT_SATS', env('BTC_MOBILE_MONEY_MAX_SATS', 100000000)),
+        // Optional provider-neutral emergency denylist. Routine activation is
+        // managed in AFRIK Admin. Example: FIAT_PAYOUT_DISABLED_PROVIDERS=campay,graph
+        'disabled_providers' => array_values(array_filter(array_map(
+            static fn ($value) => strtolower(trim($value)),
+            explode(',', (string) env('FIAT_PAYOUT_DISABLED_PROVIDERS', ''))
+        ))),
     ],
 
     'campay' => [

@@ -38,9 +38,9 @@ class PayoutProviderRegistryDatabaseTest extends TestCase
         $this->assertSame('campay', $registry->get('campay')->identifier());
     }
 
-    public function test_provider_environment_switch_is_a_hard_ceiling_over_database_enablement(): void
+    public function test_explicit_provider_kill_switch_is_a_hard_ceiling_over_database_enablement(): void
     {
-        config(['services.fiat_payouts.enabled' => true, 'services.campay.enabled' => false]);
+        config(['services.fiat_payouts.enabled' => true, 'services.fiat_payouts.disabled_providers' => ['campay']]);
         PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
             'enabled' => true,
             'is_default' => true,

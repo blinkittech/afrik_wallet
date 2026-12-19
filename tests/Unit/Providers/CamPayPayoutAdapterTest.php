@@ -126,7 +126,7 @@ class CamPayPayoutAdapterTest extends TestCase
 
     public function test_registry_rejects_disabled_provider(): void
     {
-        config(['services.campay.enabled' => false]);
+        config(['services.fiat_payouts.disabled_providers' => ['campay']]);
         PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => false]);
         $registry = new PayoutProviderRegistry();
         $registry->register(app(CamPayPayoutAdapter::class));

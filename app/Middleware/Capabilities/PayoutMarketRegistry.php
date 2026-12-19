@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Resolves executable country/currency/rail corridors from code-owned market
- * metadata intersected with enabled, registered provider capabilities.
+ * Resolves executable country/currency/rail corridors from database-owned market
+ * configuration intersected with enabled, registered provider capabilities.
  */
 final class PayoutMarketRegistry
 {
@@ -22,7 +22,7 @@ final class PayoutMarketRegistry
     ) {
     }
 
-    public function market(string $countryCode, string $currencyCode, string $rail): array
+    public function market(string $countryCode, string $currencyCode, string $rail, ?string $adapterIdentifier = null): array
     {
         $country = strtoupper(trim($countryCode));
         $currency = strtoupper(trim($currencyCode));
@@ -36,65 +36,55 @@ final class PayoutMarketRegistry
             ]);
         }
 
-        // Database-backed market configuration takes precedence. This is the
-        // operational source of truth for newly onboarded corridors. The
-        // code-owned catalogue remains a compatibility fallback for existing
-        // markets until they have been migrated by an administrator.
-        if (Schema::hasTable('payout_markets')) {
-            $dbMarket = PayoutMarket::query()->with('currencies')
-                ->where('country_code', $country)->first();
-            if ($dbMarket) {
-                $row = $dbMarket->currencies->first(fn ($item) =>
-                    strtoupper($item->currency_code) === $currency
-                    && strtolower($item->payout_rail) === $payoutRail
-                    && (bool) $item->enabled
-                );
-                if (! $dbMarket->enabled || ! $row) {
-                    throw ValidationException::withMessages(['country_code' => 'The selected payout market is not configured or enabled.']);
-                }
-                $schema = is_array($row->recipient_schema) ? $row->recipient_schema : [];
-                return [
-                    'country_code' => $country,
-                    'country_name' => (string) $dbMarket->country_name,
-                    'currency_code' => $currency,
-                    'currency_name' => (string) $row->currency_name,
-                    'minor_unit_exponent' => (int) $row->minor_unit_exponent,
-                    'payout_rail' => $payoutRail,
-                    'adapter_identifier' => (string) $row->adapter_identifier,
-                    'rail' => [
-                        'enabled' => true,
-                        'operators' => (array) ($schema['operators'] ?? []),
-                        'recipient_reference_field' => (string) ($schema['recipient_reference_field'] ?? ''),
-                        'recipient_fields' => (array) ($schema['recipient_fields'] ?? $schema['fields'] ?? []),
-                        'minimum_payout_minor' => $row->minimum_payout_minor,
-                        'maximum_payout_minor' => $row->maximum_payout_minor,
-                    ],
-                ];
-            }
+        // Database configuration is the sole runtime source of truth. The
+        // legacy static market catalogue is imported once by migration and is
+        // never consulted during quote or payout execution.
+        if (! Schema::hasTable('payout_markets')) {
+            throw ValidationException::withMessages(['country_code' => 'Payout market configuration is not available.']);
         }
 
-        $countryMarket = config('middleware.markets.'.$country);
-        $currencyMarket = is_array($countryMarket) ? ($countryMarket['currencies'][$currency] ?? null) : null;
-        $railMarket = is_array($currencyMarket) ? ($currencyMarket['payout_rails'][$payoutRail] ?? null) : null;
-        if (! is_array($countryMarket) || ! ($countryMarket['enabled'] ?? false)
-            || ! is_array($currencyMarket) || ! ($currencyMarket['enabled'] ?? false)
-            || ! is_array($railMarket) || ! ($railMarket['enabled'] ?? false)) {
+        $dbMarket = PayoutMarket::query()->with(['currencies' => fn ($query) =>
+            $query->where('currency_code', $currency)
+                ->where('payout_rail', $payoutRail)
+                ->where('enabled', true)
+                ->when($adapterIdentifier !== null && trim($adapterIdentifier) !== '', fn ($query) => $query->where('adapter_identifier', strtolower(trim($adapterIdentifier))))
+                ->orderBy('routing_priority')
+                ->orderBy('id')
+        ])->where('country_code', $country)->first();
+        $row = $dbMarket?->currencies->first();
+        if (! $dbMarket || ! $dbMarket->enabled || ! $row) {
             throw ValidationException::withMessages(['country_code' => 'The selected payout market is not configured or enabled.']);
         }
-        $exponent = $currencyMarket['minor_unit_exponent'] ?? null;
+        $schema = is_array($row->recipient_schema) ? $row->recipient_schema : [];
+        $marketData = [
+            'country_code' => $country,
+            'country_name' => (string) $dbMarket->country_name,
+            'currency_code' => $currency,
+            'currency_name' => (string) $row->currency_name,
+            'minor_unit_exponent' => (int) $row->minor_unit_exponent,
+            'payout_rail' => $payoutRail,
+            'adapter_identifier' => (string) $row->adapter_identifier,
+            'routing_priority' => (int) $row->routing_priority,
+            'rail' => [
+                'enabled' => true,
+                'operators' => (array) ($schema['operators'] ?? []),
+                'recipient_reference_field' => (string) ($schema['recipient_reference_field'] ?? ''),
+                'recipient_fields' => (array) ($schema['recipient_fields'] ?? $schema['fields'] ?? []),
+                'minimum_payout_minor' => $row->minimum_payout_minor,
+                'maximum_payout_minor' => $row->maximum_payout_minor,
+            ],
+        ];
+
+        $exponent = $marketData['minor_unit_exponent'] ?? null;
         if (! is_int($exponent) || $exponent < 0 || $exponent > 3) {
             throw ValidationException::withMessages(['currency_code' => 'The configured currency precision is invalid.']);
         }
-        return [
-            'country_code' => $country, 'country_name' => (string) ($countryMarket['name'] ?? $country),
-            'currency_code' => $currency, 'currency_name' => (string) ($currencyMarket['name'] ?? $currency),
-            'minor_unit_exponent' => $exponent, 'payout_rail' => $payoutRail, 'rail' => $railMarket,
-        ];
+        return $marketData;
     }
 
-    public function resolveProvider(string $country, string $currency, string $rail, string $operator): PayoutProvider
+    public function resolveProvider(string $country, string $currency, string $rail, string $operator, ?string $adapterIdentifier = null): PayoutProvider
     {
-        $market = $this->market($country, $currency, $rail);
+        $market = $this->market($country, $currency, $rail, $adapterIdentifier);
         $operator = strtoupper(trim($operator));
         $configuredOperators = array_map('strtoupper', (array) ($market['rail']['operators'] ?? []));
 
@@ -111,7 +101,7 @@ final class PayoutMarketRegistry
                 'currency_code' => $market['currency_code'],
                 'payout_rail' => $market['payout_rail'],
                 'operator' => $operator,
-            ]));
+            ]), (string) ($market['adapter_identifier'] ?? ''));
             $expected = strtolower((string) ($market['adapter_identifier'] ?? ''));
             if ($expected !== '' && strtolower($provider->identifier()) !== $expected) {
                 throw new \RuntimeException('The configured adapter does not match the resolved corridor provider.');
@@ -190,67 +180,28 @@ final class PayoutMarketRegistry
     public function corridors(): array
     {
         $items = [];
-        $databaseCountryCodes = [];
         if (Schema::hasTable('payout_markets')) {
-            $databaseMarkets = PayoutMarket::query()->with('currencies.rates')
+            $databaseMarkets = PayoutMarket::query()->with(['currencies' => fn ($q) => $q->orderBy('routing_priority')->orderBy('id'), 'currencies.rates'])
                 ->where('enabled', true)->orderBy('country_code')->get();
             foreach ($databaseMarkets as $dbMarket) {
-                $databaseCountryCodes[] = strtoupper($dbMarket->country_code);
                 foreach ($dbMarket->currencies as $dbCurrency) {
                     if (! $dbCurrency->enabled || ! $this->rates->isConfigured((string) $dbCurrency->currency_code, (string) $dbMarket->country_code, (string) $dbCurrency->adapter_identifier)) continue;
                     $schema = is_array($dbCurrency->recipient_schema) ? $dbCurrency->recipient_schema : [];
                     $operators = array_values(array_map('strtoupper', (array) ($schema['operators'] ?? [])));
                     try {
-                        $provider = $this->resolveProvider($dbMarket->country_code, $dbCurrency->currency_code, $dbCurrency->payout_rail, $operators[0] ?? '');
+                        $provider = $this->resolveProvider($dbMarket->country_code, $dbCurrency->currency_code, $dbCurrency->payout_rail, $operators[0] ?? '', $dbCurrency->adapter_identifier);
                     } catch (ValidationException) { continue; }
                     $key = strtoupper($dbMarket->country_code).':'.strtoupper($dbCurrency->currency_code).':'.strtolower($dbCurrency->payout_rail);
-                    $items[$key] = [
+                    $items[$key] ??= [
                         'country_code' => strtoupper($dbMarket->country_code), 'country_name' => $dbMarket->country_name,
                         'currency_code' => strtoupper($dbCurrency->currency_code), 'currency_name' => $dbCurrency->currency_name,
                         'minor_unit_exponent' => (int) $dbCurrency->minor_unit_exponent,
                         'payout_rail' => strtolower($dbCurrency->payout_rail), 'operators' => $operators,
-                        'providers' => [$provider->identifier()],
+                        'providers' => [],
                         'recipient_fields' => $schema['recipient_fields'] ?? $schema['fields'] ?? [],
                     ];
-                }
-            }
-        }
-        foreach ((array) config('middleware.markets', []) as $country => $countryMarket) {
-            if (in_array(strtoupper((string) $country), $databaseCountryCodes, true)) continue;
-            if (! is_array($countryMarket) || ! ($countryMarket['enabled'] ?? false)) {
-                continue;
-            }
-            foreach ((array) ($countryMarket['currencies'] ?? []) as $currency => $currencyMarket) {
-                if (! is_array($currencyMarket) || ! ($currencyMarket['enabled'] ?? false)
-                    || ! $this->rates->isConfigured((string) $currency)) {
-                    continue;
-                }
-                foreach ((array) ($currencyMarket['payout_rails'] ?? []) as $rail => $railMarket) {
-                    if (! is_array($railMarket) || ! ($railMarket['enabled'] ?? false)) {
-                        continue;
-                    }
-                    foreach ((array) ($railMarket['operators'] ?? []) as $operator) {
-                        try {
-                            $provider = $this->resolveProvider((string) $country, (string) $currency, (string) $rail, (string) $operator);
-                        } catch (ValidationException) {
-                            continue;
-                        }
-
-                        $key = strtoupper((string) $country).':'.strtoupper((string) $currency).':'.strtolower((string) $rail);
-                        $items[$key] ??= [
-                            'country_code' => strtoupper((string) $country),
-                            'country_name' => (string) ($countryMarket['name'] ?? $country),
-                            'currency_code' => strtoupper((string) $currency),
-                            'currency_name' => (string) ($currencyMarket['name'] ?? $currency),
-                            'minor_unit_exponent' => (int) ($currencyMarket['minor_unit_exponent'] ?? 2),
-                            'payout_rail' => strtolower((string) $rail),
-                            'operators' => [],
-                            'providers' => [],
-                            'recipient_fields' => $railMarket['recipient_fields'] ?? [],
-                        ];
-                        $items[$key]['operators'][] = strtoupper((string) $operator);
-                        $items[$key]['providers'][] = $provider->identifier();
-                    }
+                    $items[$key]['providers'][] = $provider->identifier();
+                    $items[$key]['operators'] = array_merge($items[$key]['operators'], $operators);
                 }
             }
         }

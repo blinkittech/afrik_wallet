@@ -7,6 +7,7 @@ use App\Models\Wallet;
 use App\Models\PayoutTransaction;
 use App\Models\TransactionLimitPolicy;
 use App\Models\TransactionLimitReservation;
+use App\Models\PayoutMarketRiskPolicy;
 use App\Middleware\Compliance\Policies\CustomerKycEligibilityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
@@ -136,6 +137,10 @@ class CountryPayoutCompliancePolicyTest extends TestCase
         Config::set('middleware.market.currency_by_country', ['CM' => 'XAF']);
         Config::set('customer_kyc.payout_policy.kyc_required', false);
         Config::set('customer_kyc.risk.manual_review_thresholds.CM.XAF', 10000);
+        PayoutMarketRiskPolicy::query()->updateOrCreate(
+            ['country_code' => 'CM', 'currency_code' => 'XAF'],
+            ['manual_review_threshold_minor' => 10000, 'enabled' => true],
+        );
         $user = User::factory()->create();
         $wallet = Wallet::query()->create([
             'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',

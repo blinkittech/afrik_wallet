@@ -5,9 +5,12 @@ namespace App\Middleware\Compliance\Risk;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutTransaction;
 use App\Models\PayoutRiskAssessment;
+use App\Models\PayoutMarket;
+use App\Models\PayoutMarketRiskPolicy;
 use App\Models\User;
 use App\Services\Activity\ActivityLogger;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Schema;
 
 /** Country- and denomination-aware, explainable outgoing transaction risk gate. */
 class PayoutRiskAssessmentService
@@ -32,18 +35,17 @@ class PayoutRiskAssessmentService
         }
 
         $country = strtoupper(trim((string) $payout->country_code));
-        $baseCountry = strtoupper((string) config('middleware.market.base_country', ''));
-        $baseCurrency = strtoupper((string) config('middleware.market.base_currency', ''));
-        $currencyMap = (array) config('middleware.market.currency_by_country', []);
-
-        // Future payout products can expose generic currency_code/amount_minor
-        // attributes. The existing mobile-money payout model is XAF-only.
-        $currency = strtoupper(trim((string) ($payout->getAttribute('currency_code')
-            ?: ($country === $baseCountry ? ($currencyMap[$country] ?? $baseCurrency) : ''))));
+        // Generic payout rows carry their own denomination. Legacy rows resolve
+        // their currency from the configured database market, not a shared
+        // country-to-currency deployment map.
+        $currency = strtoupper(trim((string) $payout->getAttribute('currency_code')));
+        if ($currency === '' && $payout instanceof BtcMobileMoneyPayout) {
+            $currency = strtoupper((string) (PayoutMarket::query()->where('country_code', $country)->with('currencies')->first()?->currencies?->first()?->currency_code ?? ''));
+        }
         $genericAmount = $payout->getAttribute('amount_minor');
         $amount = is_numeric($genericAmount)
             ? (int) $genericAmount
-            : ($payout instanceof BtcMobileMoneyPayout && $country === $baseCountry && $currency === 'XAF' ? (int) $payout->payout_xaf : null);
+            : ($payout instanceof BtcMobileMoneyPayout ? (int) $payout->payout_xaf : null);
         if ($payout instanceof PayoutTransaction) {
             $amount = (int) $payout->recipient_amount_minor;
         }
@@ -54,8 +56,12 @@ class PayoutRiskAssessmentService
             ]);
         }
 
-        $thresholds = (array) config('customer_kyc.risk.manual_review_thresholds', []);
-        $threshold = data_get($thresholds, $country.'.'.$currency);
+        $marketPolicy = Schema::hasTable('payout_market_risk_policies')
+            ? PayoutMarketRiskPolicy::query()->where('country_code', $country)->where('currency_code', $currency)->first()
+            : null;
+        $threshold = $marketPolicy
+            ? ($marketPolicy->enabled ? $marketPolicy->manual_review_threshold_minor : null)
+            : data_get((array) config('customer_kyc.risk.manual_review_thresholds', []), $country.'.'.$currency);
         $reasons = [];
         $score = 0;
 
@@ -71,7 +77,12 @@ class PayoutRiskAssessmentService
             ];
         }
 
-        $velocity = (array) data_get((array) config('customer_kyc.risk.velocity_limits', []), $country.'.'.$currency, []);
+        $velocity = $marketPolicy
+            ? ($marketPolicy->enabled ? [
+                'max_transactions_per_hour' => $marketPolicy->max_transactions_per_hour,
+                'max_amount_per_hour' => $marketPolicy->max_amount_per_hour,
+            ] : [])
+            : (array) data_get((array) config('customer_kyc.risk.velocity_limits', []), $country.'.'.$currency, []);
         $usage = \App\Models\TransactionLimitReservation::query()
             ->where('user_id', $user->getKey())
             ->whereIn('transaction_type', ['btc_layer1_send', 'lightning_send', 'btc_fiat_payout'])
@@ -159,7 +170,12 @@ class PayoutRiskAssessmentService
 
         $reasons = [];
         $score = 0;
-        $threshold = data_get((array) config('customer_kyc.risk.manual_review_thresholds', []), $country.'.SAT');
+        $marketPolicy = Schema::hasTable('payout_market_risk_policies')
+            ? PayoutMarketRiskPolicy::query()->where('country_code', $country)->where('currency_code', 'SAT')->first()
+            : null;
+        $threshold = $marketPolicy
+            ? ($marketPolicy->enabled ? $marketPolicy->manual_review_threshold_minor : null)
+            : data_get((array) config('customer_kyc.risk.manual_review_thresholds', []), $country.'.SAT');
         if (is_numeric($threshold) && (int) $threshold > 0 && $amount >= (int) $threshold) {
             $score += 50;
             $reasons[] = [
@@ -172,7 +188,12 @@ class PayoutRiskAssessmentService
             ];
         }
 
-        $velocity = (array) data_get((array) config('customer_kyc.risk.velocity_limits', []), $country.'.SAT', []);
+        $velocity = $marketPolicy
+            ? ($marketPolicy->enabled ? [
+                'max_transactions_per_hour' => $marketPolicy->max_transactions_per_hour,
+                'max_amount_per_hour' => $marketPolicy->max_amount_per_hour,
+            ] : [])
+            : (array) data_get((array) config('customer_kyc.risk.velocity_limits', []), $country.'.SAT', []);
         $windowStart = now()->subHour();
         $usage = \App\Models\TransactionLimitReservation::query()
             ->where('user_id', $user->getKey())

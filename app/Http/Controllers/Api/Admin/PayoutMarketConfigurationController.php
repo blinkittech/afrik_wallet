@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentSchema;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentTester;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutCurrencyRate;
 use App\Models\PayoutMarket;
 use App\Models\PayoutMarketCurrency;
@@ -12,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class PayoutMarketConfigurationController extends Controller
 {
@@ -24,7 +28,7 @@ class PayoutMarketConfigurationController extends Controller
             'currencies' => $market->currencies->map(fn ($currency) => [
                 'currency_code' => $currency->currency_code, 'currency_name' => $currency->currency_name,
                 'minor_unit_exponent' => $currency->minor_unit_exponent, 'enabled' => $currency->enabled,
-                'adapter_identifier' => $currency->adapter_identifier, 'payout_rail' => $currency->payout_rail,
+                'adapter_identifier' => $currency->adapter_identifier, 'routing_priority' => (int) $currency->routing_priority, 'payout_rail' => $currency->payout_rail,
                 'recipient_schema' => $currency->recipient_schema,
                 'active_rate' => ($rate = $currency->rates->first()) ? [
                     'rate_milli' => $rate->rate_milli, 'usd_exchange_rate' => number_format($rate->rate_milli / 1000, 3, '.', ''),
@@ -36,7 +40,7 @@ class PayoutMarketConfigurationController extends Controller
         ])->values()]);
     }
 
-    public function saveMarket(Request $request): JsonResponse
+    public function saveMarket(Request $request, PayoutProviderRegistry $providers, ActivityLogger $activity): JsonResponse
     {
         $data = $request->validate([
             'country_code' => ['required','string','size:2','regex:/^[A-Za-z]{2}$/'],
@@ -44,48 +48,92 @@ class PayoutMarketConfigurationController extends Controller
             'default_adapter' => ['nullable','string','max:64','regex:/^[a-z0-9_-]+$/'],
             'reason' => ['required','string','min:10','max:2000'],
         ]);
-        $market = PayoutMarket::query()->updateOrCreate(['country_code' => strtoupper($data['country_code'])], [
+        $country = strtoupper($data['country_code']);
+        $defaultAdapter = $data['default_adapter'] ?? null;
+        if ($defaultAdapter !== null) {
+            try { $adapter = $providers->get($defaultAdapter, false); }
+            catch (\Throwable) { throw ValidationException::withMessages(['default_adapter' => 'The selected adapter is not registered.']); }
+            if (! in_array($country, array_map('strtoupper', $adapter->countries()), true)) {
+                throw ValidationException::withMessages(['default_adapter' => 'The selected adapter does not support this country.']);
+            }
+        }
+        $market = PayoutMarket::query()->firstOrNew(['country_code' => $country]);
+        $before = $market->exists ? $market->only(['country_name', 'enabled', 'default_adapter']) : null;
+        $market->fill([
             'country_name' => $data['country_name'], 'enabled' => $data['enabled'],
-            'default_adapter' => $data['default_adapter'] ?? null, 'changed_by' => $request->user()->getKey(), 'change_reason' => $data['reason'],
-        ]);
-        return response()->json(['success' => true, 'data' => ['country_code' => $market->country_code, 'enabled' => $market->enabled]]);
+            'default_adapter' => $defaultAdapter, 'changed_by' => $request->user()->getKey(), 'change_reason' => trim($data['reason']),
+        ])->save();
+        $activity->log('payments.payout_market_updated', $request->user(), 'A payout country market was created or updated.', [
+            'country_code' => $country, 'before' => $before,
+            'after' => $market->only(['country_name', 'enabled', 'default_adapter']), 'reason' => trim($data['reason']),
+        ], $request);
+        return response()->json(['success' => true, 'data' => ['country_code' => $market->country_code, 'country_name' => $market->country_name, 'enabled' => $market->enabled, 'default_adapter' => $market->default_adapter]]);
     }
 
-    public function saveCurrency(Request $request): JsonResponse
+    public function saveCurrency(Request $request, PayoutProviderRegistry $providers, ActivityLogger $activity): JsonResponse
     {
         $data = $request->validate([
             'country_code' => ['required','string','size:2'], 'currency_code' => ['required','string','size:3','regex:/^[A-Za-z]{3}$/'],
             'currency_name' => ['required','string','max:120'], 'minor_unit_exponent' => ['required','integer','between:0,3'],
             'enabled' => ['required','boolean'], 'adapter_identifier' => ['required','string','max:64','regex:/^[a-z0-9_-]+$/'],
-            'payout_rail' => ['required','string','max:40','regex:/^[a-z0-9_-]+$/'], 'recipient_schema' => ['nullable','array'],
+            'payout_rail' => ['required','string','max:40','regex:/^[a-z0-9_-]+$/'], 'routing_priority' => ['sometimes','integer','min:0','max:1000000'], 'recipient_schema' => ['nullable','array'],
             'minimum_payout_minor' => ['nullable','integer','min:0'], 'maximum_payout_minor' => ['nullable','integer','min:1'],
             'reason' => ['required','string','min:10','max:2000'],
         ]);
         $market = PayoutMarket::query()->where('country_code', strtoupper($data['country_code']))->firstOrFail();
-        if ($data['maximum_payout_minor'] !== null && $data['minimum_payout_minor'] !== null && $data['maximum_payout_minor'] < $data['minimum_payout_minor']) {
+        try { $adapter = $providers->get(strtolower($data['adapter_identifier']), false); }
+        catch (\Throwable) { throw ValidationException::withMessages(['adapter_identifier' => 'The selected adapter is not registered.']); }
+        $countryCode = strtoupper($data['country_code']);
+        $currencyCode = strtoupper($data['currency_code']);
+        if (! in_array($countryCode, array_map('strtoupper', $adapter->countries()), true)
+            || ! in_array($currencyCode, array_map('strtoupper', $adapter->currencies()), true)) {
+            throw ValidationException::withMessages(['adapter_identifier' => 'The adapter does not support the selected country and currency.']);
+        }
+        if (! $adapter instanceof \App\Middleware\Contracts\Providers\PayoutRailCapabilities
+            || ! in_array(strtolower($data['payout_rail']), array_map('strtolower', $adapter->rails()), true)) {
+            throw ValidationException::withMessages(['payout_rail' => 'The adapter does not implement the selected payout rail.']);
+        }
+        $recipientSchema = $data['recipient_schema'] ?? [];
+        $operators = array_values(array_unique(array_map('strtoupper', (array) ($recipientSchema['operators'] ?? []))));
+        $supportedOperators = array_map('strtoupper', $adapter->operators());
+        if ($operators !== [] && array_diff($operators, $supportedOperators) !== []) {
+            throw ValidationException::withMessages(['recipient_schema.operators' => 'The configured operators must be supported by the selected adapter.']);
+        }
+        if (($data['maximum_payout_minor'] ?? null) !== null && ($data['minimum_payout_minor'] ?? null) !== null && $data['maximum_payout_minor'] < $data['minimum_payout_minor']) {
             throw ValidationException::withMessages(['maximum_payout_minor' => 'Maximum payout must be greater than or equal to the minimum.']);
         }
-        $currency = PayoutMarketCurrency::query()->updateOrCreate([
+        $currency = PayoutMarketCurrency::query()->firstOrNew([
             'payout_market_id' => $market->id, 'currency_code' => strtoupper($data['currency_code']),
             'adapter_identifier' => $data['adapter_identifier'], 'payout_rail' => $data['payout_rail'],
-        ], [
-            'currency_name' => $data['currency_name'], 'minor_unit_exponent' => $data['minor_unit_exponent'],
-            'enabled' => $data['enabled'], 'recipient_schema' => $data['recipient_schema'] ?? [],
-            'minimum_payout_minor' => $data['minimum_payout_minor'] ?? null, 'maximum_payout_minor' => $data['maximum_payout_minor'] ?? null,
         ]);
-        return response()->json(['success' => true, 'data' => ['id' => $currency->id]]);
+        $before = $currency->exists ? $currency->only(['currency_name', 'minor_unit_exponent', 'enabled', 'adapter_identifier', 'payout_rail', 'routing_priority', 'recipient_schema', 'minimum_payout_minor', 'maximum_payout_minor']) : null;
+        $currency->fill([
+            'currency_name' => $data['currency_name'], 'minor_unit_exponent' => $data['minor_unit_exponent'],
+            'enabled' => $data['enabled'], 'routing_priority' => $data['routing_priority'] ?? ($currency->routing_priority ?? 100), 'recipient_schema' => $recipientSchema,
+            'minimum_payout_minor' => $data['minimum_payout_minor'] ?? null, 'maximum_payout_minor' => $data['maximum_payout_minor'] ?? null,
+        ])->save();
+        $activity->log('payments.payout_market_currency_updated', $request->user(), 'A payout market currency and rail configuration was created or updated.', [
+            'country_code' => $market->country_code, 'currency_id' => $currency->id, 'before' => $before,
+            'after' => $currency->only(['currency_name', 'minor_unit_exponent', 'enabled', 'adapter_identifier', 'payout_rail', 'routing_priority', 'recipient_schema', 'minimum_payout_minor', 'maximum_payout_minor']),
+            'reason' => trim($data['reason']),
+        ], $request);
+        return response()->json(['success' => true, 'data' => ['id' => $currency->id, 'country_code' => $market->country_code, 'currency_code' => $currency->currency_code, 'adapter_identifier' => $currency->adapter_identifier, 'routing_priority' => (int) $currency->routing_priority, 'payout_rail' => $currency->payout_rail, 'enabled' => $currency->enabled]]);
     }
 
     /** Disable a country without deleting historical payout or audit references. */
-    public function disableMarket(Request $request, string $country): JsonResponse
+    public function disableMarket(Request $request, string $country, ActivityLogger $activity): JsonResponse
     {
         $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:2000']]);
         $market = PayoutMarket::query()->where('country_code', strtoupper($country))->firstOrFail();
+        $before = (bool) $market->enabled;
         $market->forceFill([
             'enabled' => false,
             'changed_by' => $request->user()->getKey(),
             'change_reason' => trim($data['reason']),
         ])->save();
+        $activity->log('payments.payout_market_disabled', $request->user(), 'A payout country market was disabled.', [
+            'country_code' => $market->country_code, 'before_enabled' => $before, 'after_enabled' => false, 'reason' => trim($data['reason']),
+        ], $request);
 
         return response()->json(['success' => true, 'data' => ['country_code' => $market->country_code, 'enabled' => false]]);
     }
@@ -114,7 +162,7 @@ class PayoutMarketConfigurationController extends Controller
         ]]);
     }
 
-    public function saveRate(Request $request): JsonResponse
+    public function saveRate(Request $request, ActivityLogger $activity): JsonResponse
     {
         $data = $request->validate([
             'market_currency_id' => ['required','integer','exists:payout_market_currencies,id'],
@@ -134,55 +182,283 @@ class PayoutMarketConfigurationController extends Controller
                 'effective_at' => $data['effective_at'] ?? now(), 'changed_by' => $request->user()->getKey(), 'change_reason' => $data['reason'],
             ]);
         });
+        $activity->log('payments.payout_market_rate_updated', $request->user(), 'A payout currency exchange rate and pricing configuration was updated.', ['rate_id' => $row->id, 'market_currency_id' => $row->payout_market_currency_id, 'rate_milli' => $row->rate_milli, 'transaction_charge_bps' => $row->transaction_charge_bps, 'fixed_charge_minor' => $row->fixed_charge_minor, 'enabled' => $row->enabled, 'reason' => trim($data['reason'])], $request);
         return response()->json(['success' => true, 'data' => ['id' => $row->id, 'rate_milli' => $row->rate_milli, 'transaction_charge_bps' => $row->transaction_charge_bps]]);
     }
 
-    public function saveEnvironment(Request $request, string $providerIdentifier): JsonResponse
-    {
-        $provider = strtolower($providerIdentifier);
+    public function saveEnvironment(
+        Request $request,
+        string $providerIdentifier,
+        PayoutProviderRegistry $providers,
+        ActivityLogger $activity,
+    ): JsonResponse {
+        $provider = strtolower(trim($providerIdentifier));
+        try {
+            $adapter = $providers->get($provider, false);
+        } catch (Throwable) {
+            return response()->json(['success' => false, 'error' => [
+                'code' => 'provider_adapter_not_registered',
+                'message' => 'No Middleware adapter is registered for this provider.',
+            ]], 404);
+        }
+        if (! $adapter instanceof PayoutProviderEnvironmentSchema) {
+            return response()->json(['success' => false, 'error' => [
+                'code' => 'provider_environment_schema_unsupported',
+                'message' => 'This adapter does not expose an administrator environment configuration schema.',
+            ]], 422);
+        }
+
         $data = $request->validate([
-            'environment' => ['required','in:sandbox,production'], 'enabled' => ['required','boolean'], 'active' => ['sometimes','boolean'],
-            'base_url' => ['nullable','url','max:500'], 'settings' => ['sometimes','array'],
-            'settings.*' => ['nullable','string','max:4096'], 'reason' => ['required','string','min:10','max:2000'],
+            'environment' => ['required', 'in:sandbox,production'],
+            'enabled' => ['required', 'boolean'],
+            'active' => ['sometimes', 'boolean'],
+            'base_url' => ['sometimes', 'nullable', 'url', 'max:500'],
+            'settings' => ['sometimes', 'array'],
+            'reason' => ['required', 'string', 'min:10', 'max:2000'],
         ]);
-        if (isset($data['base_url']) && ! str_starts_with(strtolower($data['base_url']), 'https://')) {
+        if (isset($data['base_url']) && $data['base_url'] !== null
+            && ! str_starts_with(strtolower($data['base_url']), 'https://')) {
             throw ValidationException::withMessages(['base_url' => 'Provider endpoints must use HTTPS.']);
         }
-        $allowed = ['api_key','signing_token','signing_secret','signing_mode','source_account_id','source_type','webhook_secret','callback_url'];
-        if (isset($data['settings']['signing_mode']) && ! in_array($data['settings']['signing_mode'], ['off', 'optional', 'required'], true)) {
-            throw ValidationException::withMessages(['settings.signing_mode' => 'Signing mode must be off, optional or required.']);
-        }
-        $unknown = array_diff(array_keys($data['settings'] ?? []), $allowed);
-        if ($unknown) throw ValidationException::withMessages(['settings' => 'Unsupported settings: '.implode(', ', $unknown)]);
         if (($data['active'] ?? false) && ! $data['enabled']) {
             throw ValidationException::withMessages(['active' => 'An active environment must also be enabled.']);
         }
-        if (($data['active'] ?? false) && $provider === 'graph') {
-            $existingRecord = PayoutProviderEnvironment::query()->where('provider_identifier', $provider)->where('environment', $data['environment'])->first();
-            $existingSettings = $existingRecord?->settings;
-            $existingSettings = is_array($existingSettings) ? $existingSettings : [];
-            $incomingSettings = $data['settings'] ?? [];
-            $apiKey = $incomingSettings['api_key'] ?? $existingSettings['api_key'] ?? null;
-            $signingSecret = $incomingSettings['signing_secret'] ?? $incomingSettings['signing_token'] ?? $existingSettings['signing_secret'] ?? $existingSettings['signing_token'] ?? null;
-            $sourceAccount = $incomingSettings['source_account_id'] ?? $existingSettings['source_account_id'] ?? null;
-            $signingMode = $incomingSettings['signing_mode'] ?? $existingSettings['signing_mode'] ?? ($data['environment'] === 'production' ? 'required' : 'optional');
-            if (empty($apiKey) || empty($signingSecret) || empty($sourceAccount)) {
-                throw ValidationException::withMessages(['active' => 'Graph requires an API key, signing secret and source account before activation.']);
+
+        $schema = $adapter->environmentSchema();
+        $fieldSchema = is_array($schema['settings'] ?? null) ? $schema['settings'] : [];
+        $incomingSettings = is_array($data['settings'] ?? null) ? $data['settings'] : [];
+        $unknown = array_diff(array_keys($incomingSettings), array_keys($fieldSchema));
+        if ($unknown !== []) {
+            throw ValidationException::withMessages([
+                'settings' => ['Unsupported adapter settings: '.implode(', ', $unknown).'.'],
+            ]);
+        }
+
+        foreach ($incomingSettings as $field => $value) {
+            $definition = $fieldSchema[$field];
+            if ($value === null) continue; // Null explicitly removes a stored setting.
+            $type = (string) ($definition['type'] ?? 'string');
+            $rules = ['required'];
+            if ($type === 'enum') {
+                $options = array_values(array_map('strval', (array) ($definition['options'] ?? [])));
+                if ($options === []) {
+                    throw new \LogicException("Adapter [{$provider}] has an enum setting without options.");
+                }
+                $rules[] = 'string';
+                $rules[] = 'in:'.implode(',', $options);
+            } elseif ($type === 'url') {
+                $rules[] = 'string';
+                $rules[] = 'url';
+            } elseif ($type === 'integer') {
+                $rules[] = 'integer';
+                if (isset($definition['min'])) $rules[] = 'min:'.$definition['min'];
+                if (isset($definition['max'])) $rules[] = 'max:'.$definition['max'];
+            } elseif ($type === 'boolean') {
+                $rules[] = 'boolean';
+            } else {
+                $rules[] = 'string';
+                $rules[] = 'min:1';
+                $rules[] = 'max:'.min(4096, max(1, (int) ($definition['max_length'] ?? 4096)));
             }
-            if ($data['environment'] === 'production' && $signingMode !== 'required') {
-                throw ValidationException::withMessages(['active' => 'Graph production must use required request signing.']);
+            $request->validate(['settings.'.$field => $rules]);
+        }
+
+        $record = PayoutProviderEnvironment::query()->firstOrNew([
+            'provider_identifier' => $provider,
+            'environment' => $data['environment'],
+        ]);
+        $mergedSettings = is_array($record->settings) ? $record->settings : [];
+        foreach ($incomingSettings as $field => $value) {
+            if ($value === null || $value === '') unset($mergedSettings[$field]);
+            else $mergedSettings[$field] = $value;
+        }
+
+        $nextActive = (bool) ($data['active'] ?? $record->active);
+        if (! $data['enabled']) $nextActive = false;
+        if ($nextActive) {
+            $this->assertEnvironmentCanBeActivated($schema, $fieldSchema, $mergedSettings, $data['base_url'] ?? $record->base_url, $data['environment']);
+        }
+        $before = [
+            'enabled' => (bool) $record->enabled,
+            'active' => (bool) $record->active,
+            'base_url' => $record->base_url,
+            'configured_settings' => array_fill_keys(array_keys(is_array($record->settings) ? $record->settings : []), true),
+        ];
+
+        DB::transaction(function () use ($provider, $record, $data, $mergedSettings, $request, $nextActive): void {
+            if ($nextActive) {
+                PayoutProviderEnvironment::query()
+                    ->where('provider_identifier', $provider)
+                    ->where('id', '<>', $record->id ?? 0)
+                    ->update(['active' => false]);
             }
-        }
-        $record = PayoutProviderEnvironment::query()->firstOrNew(['provider_identifier' => $provider, 'environment' => $data['environment']]);
-        $settings = is_array($record->settings) ? $record->settings : [];
-        foreach (($data['settings'] ?? []) as $key => $value) {
-            if ($value === null || $value === '') unset($settings[$key]); else $settings[$key] = $value;
-        }
-        if (($data['active'] ?? false) === true) {
-            PayoutProviderEnvironment::query()->where('provider_identifier', $provider)->update(['active' => false]);
-        }
-        $record->fill(['enabled' => $data['enabled'], 'active' => (bool) ($data['active'] ?? $record->active), 'base_url' => $data['base_url'] ?? $record->base_url, 'settings' => $settings, 'changed_by' => $request->user()->getKey(), 'change_reason' => $data['reason']]);
-        $record->save();
-        return response()->json(['success' => true, 'message' => 'Environment configuration saved. Secrets are write-only.', 'data' => ['provider' => $provider, 'environment' => $record->environment, 'enabled' => $record->enabled, 'active' => $record->active, 'base_url' => $record->base_url, 'configured_settings' => array_fill_keys(array_keys($settings), true)]]);
+            $record->fill([
+                'enabled' => (bool) $data['enabled'],
+                'active' => $nextActive,
+                'base_url' => array_key_exists('base_url', $data) ? $data['base_url'] : $record->base_url,
+                'settings' => $mergedSettings === [] ? null : $mergedSettings,
+                'changed_by' => $request->user()->getKey(),
+                'change_reason' => trim($data['reason']),
+            ]);
+            $record->save();
+        }, 3);
+        $record->refresh();
+
+        $after = [
+            'enabled' => (bool) $record->enabled,
+            'active' => (bool) $record->active,
+            'base_url' => $record->base_url,
+            'configured_settings' => array_fill_keys(array_keys(is_array($record->settings) ? $record->settings : []), true),
+        ];
+        $activity->log(
+            'payments.payout_provider_environment_updated',
+            $request->user(),
+            'A payout provider environment configuration was updated.',
+            [
+                'provider' => $provider,
+                'environment' => $record->environment,
+                'before' => $before,
+                'after' => $after,
+                'settings_updated' => array_keys($incomingSettings),
+                'reason' => trim($data['reason']),
+            ],
+            $request,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Environment configuration saved. Secret values are write-only.',
+            'data' => [
+                'provider' => $provider,
+                'environment' => $record->environment,
+                'enabled' => (bool) $record->enabled,
+                'active' => (bool) $record->active,
+                'base_url' => $record->base_url,
+                'configured_settings' => $after['configured_settings'],
+            ],
+        ]);
     }
+
+    /** Verify a configured environment without submitting a payout. */
+    public function testEnvironment(
+        Request $request,
+        string $providerIdentifier,
+        PayoutProviderRegistry $providers,
+        ActivityLogger $activity,
+    ): JsonResponse {
+        $data = $request->validate([
+            'environment' => ['required', 'in:sandbox,production'],
+            'reason' => ['required', 'string', 'min:10', 'max:2000'],
+        ]);
+        $provider = strtolower(trim($providerIdentifier));
+        try {
+            $adapter = $providers->get($provider, false);
+        } catch (Throwable) {
+            return response()->json(['success' => false, 'error' => [
+                'code' => 'provider_adapter_not_registered',
+                'message' => 'No Middleware adapter is registered for this provider.',
+            ]], 404);
+        }
+        if (! $adapter instanceof PayoutProviderEnvironmentTester) {
+            return response()->json(['success' => false, 'error' => [
+                'code' => 'provider_environment_test_unsupported',
+                'message' => 'This adapter does not implement a safe environment connectivity test.',
+            ]], 422);
+        }
+
+        try {
+            $result = $adapter->testEnvironment($data['environment']);
+        } catch (Throwable $exception) {
+            $activity->log(
+                'payments.payout_provider_environment_test_failed',
+                $request->user(),
+                'A payout provider environment verification failed.',
+                ['provider' => $provider, 'environment' => $data['environment'], 'reason' => trim($data['reason'])],
+                $request,
+            );
+            return response()->json(['success' => false, 'error' => [
+                'code' => 'provider_environment_verification_failed',
+                'message' => 'Provider verification failed. Check the endpoint and credentials, then retry.',
+            ]], 422);
+        }
+
+        $safeResult = [];
+        foreach ($result as $key => $value) {
+            if (preg_match('/secret|token|password|api[_-]?key|credential|private[_-]?key|raw/i', (string) $key)) continue;
+            if (is_scalar($value) || $value === null) $safeResult[$key] = $value;
+        }
+        $activity->log(
+            'payments.payout_provider_environment_test_passed',
+            $request->user(),
+            'A payout provider environment verification passed.',
+            ['provider' => $provider, 'environment' => $data['environment'], 'result' => $safeResult, 'reason' => trim($data['reason'])],
+            $request,
+        );
+        return response()->json(['success' => true, 'data' => [
+            'provider' => $provider,
+            'environment' => $data['environment'],
+            'verified' => true,
+            'result' => $safeResult,
+        ]]);
+    }
+
+    private function assertEnvironmentCanBeActivated(
+        array $schema,
+        array $fieldSchema,
+        array $settings,
+        ?string $baseUrl,
+        string $environment,
+    ): void {
+        if (($schema['base_url']['required_when_active'] ?? false) && trim((string) $baseUrl) === '') {
+            throw ValidationException::withMessages(['base_url' => 'A provider base URL is required before activation.']);
+        }
+        foreach ($fieldSchema as $field => $definition) {
+            if (($definition['required_when_active'] ?? false) && trim((string) ($settings[$field] ?? '')) === '') {
+                throw ValidationException::withMessages(['settings.'.$field => 'This setting is required before activation.']);
+            }
+        }
+        foreach ((array) ($schema['required_all_when_active'] ?? []) as $field) {
+            if (trim((string) ($settings[$field] ?? '')) === '') {
+                throw ValidationException::withMessages(['settings.'.$field => 'This setting is required before activation.']);
+            }
+        }
+        $requiredAnyGroups = array_values((array) ($schema['required_any'] ?? []));
+        if ($requiredAnyGroups !== []) {
+            $hasCompleteOption = false;
+            foreach ($requiredAnyGroups as $group) {
+                $fields = array_values((array) $group);
+                if ($fields === []) {
+                    continue;
+                }
+
+                $groupSatisfied = true;
+                foreach ($fields as $field) {
+                    if (trim((string) ($settings[$field] ?? '')) === '') {
+                        $groupSatisfied = false;
+                        break;
+                    }
+                }
+
+                if ($groupSatisfied) {
+                    $hasCompleteOption = true;
+                    break;
+                }
+            }
+
+            if (! $hasCompleteOption) {
+                throw ValidationException::withMessages(['settings' => 'Configure at least one complete authentication option required by this adapter.']);
+            }
+        }
+        foreach ((array) ($schema['required_by_environment'][$environment] ?? []) as $field) {
+            if (trim((string) ($settings[$field] ?? '')) === '') {
+                throw ValidationException::withMessages(['settings.'.$field => 'This setting is required for the selected environment.']);
+            }
+        }
+        foreach ((array) ($schema['required_values'][$environment] ?? []) as $field => $expected) {
+            if (($settings[$field] ?? null) !== $expected) {
+                throw ValidationException::withMessages(['settings.'.$field => 'This setting must be '.$expected.' for the selected environment.']);
+            }
+        }
+    }
+
 }

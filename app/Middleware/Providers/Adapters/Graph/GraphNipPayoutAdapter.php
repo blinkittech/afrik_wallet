@@ -5,10 +5,12 @@ namespace App\Middleware\Providers\Adapters\Graph;
 use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Models\PayoutTransaction;
 use App\Middleware\Contracts\Providers\PayoutRailCapabilities;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentSchema;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentTester;
 use RuntimeException;
 
 /** Nigerian NIP bank payout adapter. Provider payloads remain inside Middleware. */
-final class GraphNipPayoutAdapter implements PayoutProvider, PayoutRailCapabilities
+final class GraphNipPayoutAdapter implements PayoutProvider, PayoutRailCapabilities, PayoutProviderEnvironmentSchema, PayoutProviderEnvironmentTester
 {
     public function __construct(private readonly GraphApiClient $client) {}
 
@@ -17,6 +19,29 @@ final class GraphNipPayoutAdapter implements PayoutProvider, PayoutRailCapabilit
     public function currencies(): array { return ['NGN']; }
     public function operators(): array { return []; }
     public function rails(): array { return ['nip_bank_transfer']; }
+
+    public function environmentSchema(): array
+    {
+        return [
+            'base_url' => ['label' => 'API base URL', 'type' => 'url', 'required_when_active' => true],
+            'settings' => [
+                'api_key' => ['label' => 'API key', 'type' => 'secret', 'required_when_active' => true],
+                'signing_secret' => ['label' => 'Request signing secret', 'type' => 'secret', 'required_when_active' => false],
+                'source_account_id' => ['label' => 'Source account ID', 'type' => 'string', 'required_when_active' => true],
+                'source_type' => ['label' => 'Source account type', 'type' => 'enum', 'options' => ['wallet_account', 'bank_account'], 'required_when_active' => true],
+                'signing_mode' => ['label' => 'Request signing mode', 'type' => 'enum', 'options' => ['off', 'optional', 'required'], 'required_when_active' => true],
+            ],
+            'required_all_when_active' => ['api_key', 'source_account_id', 'source_type', 'signing_mode'],
+            'required_by_environment' => ['production' => ['signing_secret']],
+            'required_values' => ['production' => ['signing_mode' => 'required']],
+        ];
+    }
+
+    public function testEnvironment(string $environment): array
+    {
+        $banks = $this->client->banks($environment);
+        return ['connected' => true, 'authentication' => 'passed', 'bank_directory_entries' => count($banks)];
+    }
 
     public function banks(): array { return $this->client->banks(); }
 

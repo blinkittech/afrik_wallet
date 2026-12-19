@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Middleware\Contracts\Providers\ConfigurablePayoutProvider;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentSchema;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutProviderConfiguration;
 use App\Models\PayoutProviderEnvironment;
@@ -46,13 +47,16 @@ class PayoutProviderConfigurationController extends Controller
                     'supported_operators' => $adapter['supported_operators'] ?? [],
                     'rails' => $adapter['rails'] ?? [],
                     'credential_fields' => $this->credentialFieldsFor($providerInstance),
+                    'environment_schema' => $providerInstance instanceof PayoutProviderEnvironmentSchema
+                        ? $providerInstance->environmentSchema()
+                        : ['settings' => []],
                     'configured_credentials' => $this->configuredCredentialStatus($record, $providerInstance),
                     'effective' => $adapter !== null && (bool) $record->enabled
                         && ($adapter['countries'] ?? []) !== []
                         && ($adapter['currencies'] ?? []) !== []
-                        && ($adapter['operators'] ?? []) !== []
+                        && ($adapter['rails'] ?? []) !== []
                         && (bool) config('services.fiat_payouts.enabled', false)
-                        && (bool) config('services.'.$record->identifier.'.enabled', false),
+                        && $providers->isEnabled($record->identifier),
                     'diagnostics' => $providerInstance instanceof \App\Middleware\Contracts\Providers\PayoutProviderDiagnostics
                         ? $this->safeDiagnostics($providerInstance->diagnostics())
                         : ['diagnostics_supported' => false],

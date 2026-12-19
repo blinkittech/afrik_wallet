@@ -31,7 +31,7 @@ class MiddlewarePayoutProviderRegistryCapabilitiesTest extends TestCase
             'rails' => ['mobile_money'],
         ]], $registry->capabilities());
 
-        config(['services.campay.enabled' => false]);
+        config(['services.fiat_payouts.disabled_providers' => ['campay']]);
         PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => false]);
         $this->assertSame([], $registry->capabilities());
         $this->assertCount(1, $registry->capabilities(false));
@@ -48,7 +48,7 @@ class MiddlewarePayoutProviderRegistryCapabilitiesTest extends TestCase
         $this->assertCount(1, $registry->supporting('CM', 'XAF', 'ORANGE'));
         $this->assertCount(0, $registry->supporting('NG', 'NGN', 'MTN'));
 
-        config(['services.campay.enabled' => false]);
+        config(['services.fiat_payouts.disabled_providers' => ['campay']]);
         PayoutProviderConfiguration::query()->where('identifier', 'campay')->update(['enabled' => false]);
         $this->assertCount(0, $registry->supporting('CM', 'XAF', 'MTN'));
         $this->assertCount(1, $registry->supporting('CM', 'XAF', 'MTN', false));

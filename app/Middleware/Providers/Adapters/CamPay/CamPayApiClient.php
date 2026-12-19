@@ -5,11 +5,15 @@ namespace App\Middleware\Providers\Adapters\CamPay;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use App\Models\PayoutProviderConfiguration;
+use App\Models\PayoutProviderEnvironment;
+use App\Services\Payouts\PayoutProviderEnvironmentResolver;
 use Throwable;
 use RuntimeException;
 
 class CamPayApiClient
 {
+    public function __construct(private readonly PayoutProviderEnvironmentResolver $environments) {}
+
     public function identifier(): string
     {
         return 'campay';
@@ -32,58 +36,78 @@ class CamPayApiClient
 
 
     /**
-     * Provider credentials are encrypted in payout_provider_configurations.settings.
-     * Deployment environment values remain a backwards-compatible fallback for
-     * existing installations and emergency secret-store overrides.
+     * Environment-scoped settings are authoritative. Legacy provider-level
+     * credentials and deployment secrets remain a migration fallback only.
      */
+    private function environmentSettings(?string $environment = null): array
+    {
+        try {
+            return $this->environments->resolve($this->identifier(), $environment);
+        } catch (RuntimeException $exception) {
+            if ($environment !== null || PayoutProviderEnvironment::query()->where('provider_identifier', $this->identifier())->exists()) {
+                throw $exception;
+            }
+            return [
+                'provider' => $this->identifier(),
+                'environment' => 'legacy',
+                'base_url' => config('services.campay.base_url', 'https://campay.net/'),
+                'settings' => [],
+            ];
+        }
+    }
+
     private function storedCredentials(): array
     {
         try {
             $configuration = PayoutProviderConfiguration::query()
                 ->where('identifier', $this->identifier())
                 ->first();
-
             $settings = $configuration?->settings;
             $credentials = is_array($settings) ? ($settings['credentials'] ?? []) : [];
-
             return is_array($credentials) ? $credentials : [];
         } catch (Throwable) {
             return [];
         }
     }
 
-    private function credential(string $key): string
+    private function credential(string $key, ?string $environment = null): string
     {
+        $resolved = $this->environmentSettings($environment);
+        $settings = is_array($resolved['settings'] ?? null) ? $resolved['settings'] : [];
         $stored = $this->storedCredentials();
-        $value = $stored[$key] ?? config('services.campay.'.$key, '');
-
+        $value = $settings[$key] ?? $stored[$key] ?? config('services.campay.'.$key, '');
         return trim((string) $value);
     }
 
-    private function baseUrl(): string
+    private function baseUrl(?string $environment = null): string
     {
-        $url = trim((string) config('services.campay.base_url', 'https://campay.net/'));
+        $resolved = $this->environmentSettings($environment);
+        $url = trim((string) ($resolved['base_url'] ?? config('services.campay.base_url', 'https://campay.net/')));
+        if ($url === '') $url = 'https://campay.net/';
+        if (! str_starts_with(strtolower($url), 'https://')) {
+            throw new RuntimeException('CamPay API endpoint must use HTTPS.');
+        }
         return rtrim($url, '/');
     }
 
-    private function token(): string
+    private function token(?string $environment = null): string
     {
-        $configuredToken = $this->credential('token');
+        $configuredToken = $this->credential('token', $environment);
         if ($configuredToken !== '') {
             return $configuredToken;
         }
 
-        $username = $this->credential('username');
-        $password = $this->credential('password');
+        $username = $this->credential('username', $environment);
+        $password = $this->credential('password', $environment);
         if ($username === '' || $password === '') {
             throw new RuntimeException('CamPay requires CAMPAY_TOKEN or both CAMPAY_USERNAME and CAMPAY_PASSWORD.');
         }
 
-        return Cache::remember('campay:api-token:' . sha1($this->baseUrl() . '|' . $username . '|' . hash('sha256', $password)), now()->addMinutes(4), function () use ($username, $password) {
+        return Cache::remember('campay:api-token:' . sha1($this->baseUrl($environment) . '|' . ($environment ?? 'active') . '|' . $username . '|' . hash('sha256', $password)), now()->addMinutes(4), function () use ($username, $password, $environment) {
             $response = Http::acceptJson()
                 ->asJson()
                 ->timeout((int) config('services.campay.timeout', 15))
-                ->post($this->baseUrl() . '/token/', [
+                ->post($this->baseUrl($environment) . '/token/', [
                     'username' => $username,
                     'password' => $password,
                 ]);
@@ -98,11 +122,11 @@ class CamPayApiClient
         });
     }
 
-    private function request()
+    private function request(?string $environment = null)
     {
         return Http::acceptJson()
             ->asJson()
-            ->withToken($this->token(), 'Token')
+            ->withToken($this->token($environment), 'Token')
             ->timeout((int) config('services.campay.timeout', 15));
     }
 
@@ -210,9 +234,36 @@ class CamPayApiClient
         ];
     }
 
+    private function activeEnvironment(): ?string
+    {
+        try {
+            return $this->environments->resolve($this->identifier())['environment'];
+        } catch (RuntimeException) {
+            return null; // Backwards-compatible fallback for pre-environment installations.
+        }
+    }
+
+    /** Verify selected environment credentials without submitting a payout. */
+    public function testEnvironment(string $environment): array
+    {
+        $environment = strtolower(trim($environment));
+        if (! in_array($environment, ['sandbox', 'production'], true)) {
+            throw new RuntimeException('Unsupported CamPay environment.');
+        }
+        $this->request($environment)->get($this->baseUrl($environment) . '/balance/')->throw();
+        return [
+            'connected' => true,
+            'authentication' => 'passed',
+            'environment' => $environment,
+            'webhook_verification_configured' => $this->credential('webhook_key', $environment) !== '',
+            'provider_reachability_verified' => true,
+        ];
+    }
+
     public function submit(array $transfer): array
     {
-        $response = $this->request()->post($this->baseUrl() . '/withdraw/', [
+        $environment = $this->activeEnvironment();
+        $response = $this->request($environment)->post($this->baseUrl($environment) . '/withdraw/', [
             'amount' => (string) $transfer['amount'],
             'currency' => (string) $transfer['currency'],
             'to' => $transfer['recipient'],
@@ -225,8 +276,9 @@ class CamPayApiClient
 
     public function status(string $providerReference): array
     {
-        $response = $this->request()->get(
-            $this->baseUrl() . '/transaction/' . rawurlencode($providerReference) . '/'
+        $environment = $this->activeEnvironment();
+        $response = $this->request($environment)->get(
+            $this->baseUrl($environment) . '/transaction/' . rawurlencode($providerReference) . '/' 
         );
         $response->throw();
         return $response->json() ?? [];

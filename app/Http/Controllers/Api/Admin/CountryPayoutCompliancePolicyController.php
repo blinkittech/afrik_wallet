@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\CountryPayoutCompliancePolicy;
+use App\Models\PayoutMarket;
 use App\Services\Activity\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,9 +41,8 @@ class CountryPayoutCompliancePolicyController extends Controller
             'reason' => ['required', 'string', 'min:10', 'max:2000'],
         ]);
         $currency = strtoupper($data['currency_code']);
-        $configuredCurrency = $this->currencyFor($country);
-        if ($configuredCurrency === null || $currency !== $configuredCurrency) {
-            return response()->json(['success' => false, 'message' => 'The supplied currency does not match the configured currency for this country. Configure MIDDLEWARE_CURRENCY_BY_COUNTRY first.'], 422);
+        if (! $this->currencyConfiguredForCountry($country, $currency)) {
+            return response()->json(['success' => false, 'message' => 'The supplied currency is not configured for this payout country.'], 422);
         }
 
         $mandatory = array_map('strtoupper', (array) config('customer_kyc.payout_policy.mandatory_countries', []));
@@ -113,9 +113,28 @@ class CountryPayoutCompliancePolicyController extends Controller
 
     private function currencyFor(string $country): ?string
     {
+        $market = PayoutMarket::query()->with(['currencies' => fn ($query) => $query->orderBy('enabled', 'desc')->orderBy('id')])
+            ->where('country_code', strtoupper($country))->first();
+        $currency = $market?->currencies?->first()?->currency_code;
+        if (is_string($currency) && preg_match('/^[A-Z]{3}$/', strtoupper($currency))) {
+            return strtoupper($currency);
+        }
+
+        // Temporary compatibility for countries not yet imported into the
+        // database market catalogue. Database configuration always wins.
         $map = (array) config('middleware.market.currency_by_country', []);
-        $currency = $map[$country] ?? null;
+        $currency = $map[strtoupper($country)] ?? null;
         return is_string($currency) && preg_match('/^[A-Z]{3}$/', strtoupper($currency)) ? strtoupper($currency) : null;
+    }
+
+    private function currencyConfiguredForCountry(string $country, string $currency): bool
+    {
+        $market = PayoutMarket::query()->with('currencies')->where('country_code', strtoupper($country))->first();
+        if ($market && $market->currencies->isNotEmpty()) {
+            return $market->currencies->contains(fn ($row) => strtoupper((string) $row->currency_code) === strtoupper($currency));
+        }
+        $map = (array) config('middleware.market.currency_by_country', []);
+        return strtoupper((string) ($map[strtoupper($country)] ?? '')) === strtoupper($currency);
     }
 
     private function present(string $country, ?string $currency, bool $required, ?int $single, ?int $daily, ?int $monthly, ?string $updatedAt, ?string $reason, ?string $updatedBy): array

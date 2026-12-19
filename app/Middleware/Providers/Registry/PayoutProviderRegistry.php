@@ -105,11 +105,11 @@ class PayoutProviderRegistry
     /**
      * Effective enablement is deliberately fail-closed:
      *  - the adapter must be present in the code-owned registry;
-     *  - its deployment environment switch must be on;
+     *  - its optional emergency deployment kill switch must be on;
      *  - once the DB catalogue exists, its DB enablement must also be on.
      *
-     * This lets operations disable a provider immediately through deployment
-     * configuration, while the DB remains the explicit operational approval.
+     * Routine provider activation is database-managed. Deployment switches
+     * are reserved for emergency shutdown, not normal adapter configuration.
      */
     public function isEnabled(string $identifier): bool
     {
@@ -142,7 +142,7 @@ class PayoutProviderRegistry
         )));
     }
 
-    /** Global and provider deployment kill-switches plus DB approval. */
+    /** Global deployment switch, emergency provider denylist and DB approval. */
     public static function defaultEnabled(): bool
     {
         if (! (bool) config('services.fiat_payouts.enabled', false)) {
@@ -163,9 +163,11 @@ class PayoutProviderRegistry
 
     private static function deploymentEnabled(string $identifier): bool
     {
-        // Provider-specific deployment switch is a hard ceiling. It is not
-        // overridden by a database row that remains enabled.
-        return (bool) config('services.' . $identifier . '.enabled', false);
+        // Only an explicit emergency kill switch in deployment config can
+        // override database activation. Routine provider activation and
+        // credentials are managed through the administrator API.
+        $disabled = array_values(array_unique(array_map('strtolower', (array) config('services.fiat_payouts.disabled_providers', []))));
+        return ! in_array($identifier, $disabled, true);
     }
 
 

@@ -5,6 +5,7 @@ namespace App\Middleware\Compliance\Policies;
 use App\Models\BtcMobileMoneyPayout;
 use App\Models\PayoutTransaction;
 use App\Models\CountryPayoutCompliancePolicy;
+use App\Models\PayoutMarket;
 use App\Models\CustomerKycProfile;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
@@ -65,12 +66,14 @@ class CustomerKycEligibilityService
             ]);
         }
 
-        $currencyMap = (array) config('middleware.market.currency_by_country', []);
-        $currency = strtoupper((string) ($payout instanceof PayoutTransaction ? $payout->currency_code : ($policy?->currency_code ?: ($currencyMap[$country] ?? ''))));
+        $currency = strtoupper((string) ($payout instanceof PayoutTransaction ? $payout->currency_code : ($policy?->currency_code ?: '')));
+        if ($currency === '' && $payout instanceof BtcMobileMoneyPayout) {
+            $currency = strtoupper((string) (PayoutMarket::query()->where('country_code', $country)->with('currencies')->first()?->currencies?->first()?->currency_code ?? ''));
+        }
         $genericAmount = $payout->getAttribute('amount_minor');
         $amount = $payout instanceof PayoutTransaction
             ? (int) $payout->recipient_amount_minor
-            : (is_numeric($genericAmount) ? (int) $genericAmount : (($country === 'CM' && $currency === 'XAF') ? (int) $payout->payout_xaf : null));
+            : (is_numeric($genericAmount) ? (int) $genericAmount : ($payout instanceof BtcMobileMoneyPayout ? (int) $payout->payout_xaf : null));
 
         if ($currency === '' || $amount === null || $amount < 1) {
             throw ValidationException::withMessages([
@@ -103,6 +106,7 @@ class CustomerKycEligibilityService
             'kyc_verified' => $verified,
             'kyc_status' => $profile?->status ?? 'not_started',
             'unverified' => ! $verified,
+            'risk_status' => $risk['status'] ?? 'clear',
         ];
     }
 }
