@@ -15,6 +15,7 @@ final readonly class PayoutQuoteRequest
         public string $amountCurrency,
         public string $network,
         public string $reference,
+        public array $recipientDetails = [],
     ) {
         if (! preg_match('/^[A-Z]{2}$/', strtoupper(trim($countryCode)))
             || ! preg_match('/^[A-Z]{3}$/', strtoupper(trim($currencyCode)))

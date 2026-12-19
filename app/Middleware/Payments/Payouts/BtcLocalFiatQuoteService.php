@@ -384,10 +384,303 @@ class BtcLocalFiatQuoteService
         }, 3);
     }
 
+    /**
+     * Create an immutable quote for any fully configured market corridor.
+     * This path writes only the provider-neutral PayoutTransaction record.
+     * It never writes customer balances or bypasses core authorization,
+     * reservation, ledger settlement, or provider reconciliation services.
+     */
+    public function createCanonicalForCorridor(
+        User $user,
+        string $countryCode,
+        string $currencyCode,
+        string $payoutRail,
+        string $operator,
+        ?string $recipientReference,
+        array $recipientDetails,
+        string $amountMode,
+        string $amount,
+        string $walletSource = 'onchain',
+        array $sourceMetadata = [],
+        ?string $idempotencyKey = null,
+    ): PayoutTransaction {
+        if (! (bool) config('services.fiat_payouts.enabled', false)) {
+            throw ValidationException::withMessages(['amount' => 'Fiat payouts are currently disabled.']);
+        }
+
+        $markets = app(\App\Middleware\Capabilities\PayoutMarketRegistry::class);
+        $market = $markets->market($countryCode, $currencyCode, $payoutRail);
+        $operator = strtoupper(trim($operator));
+        $provider = $markets->resolveProvider($countryCode, $currencyCode, $payoutRail, $operator);
+        [$recipientReference, $recipientDetails] = $markets->validateRecipient(
+            $market,
+            $recipientDetails,
+            $recipientReference
+        );
+
+        $walletSource = strtolower(trim($walletSource));
+        if (! in_array($walletSource, ['onchain', 'lightning'], true)) {
+            throw ValidationException::withMessages([
+                'wallet_source' => 'Choose the on-chain or Lightning wallet.',
+            ]);
+        }
+        if ($walletSource === 'lightning' && ! (bool) config('bitcoin.lightning.enabled', false)) {
+            throw ValidationException::withMessages([
+                'wallet_source' => 'Lightning payouts are currently unavailable.',
+            ]);
+        }
+
+        $currency = $market['currency_code'];
+        $exponent = (int) $market['minor_unit_exponent'];
+        $mode = strtoupper(trim($amountMode));
+        if (! in_array($mode, ['BTC', $currency], true)) {
+            throw ValidationException::withMessages([
+                'amount_mode' => "Enter either BTC or {$currency}.",
+            ]);
+        }
+
+        $btc = $this->marketPrice->getBtcUsd();
+        if (! is_array($btc) || ! isset($btc['rate']) || ($btc['is_stale'] ?? true)) {
+            throw ValidationException::withMessages(['amount' => 'A fresh BTC/USD market price is unavailable. Please try again.']);
+        }
+        $fx = app(\App\Middleware\Pricing\FiatExchangeRateService::class)->getRate($currency);
+        $btcUsdCents = IntegerMoney::decimalToScaled((string) $btc['rate'], 2);
+        $usdCurrencyMilli = (int) $fx['rate_milli'];
+        $scale = 10 ** $exponent;
+        if ($btcUsdCents <= 0 || $usdCurrencyMilli <= 0
+            || $btcUsdCents > intdiv(PHP_INT_MAX, $usdCurrencyMilli)) {
+            throw new RuntimeException('The current exchange rates exceed supported calculation limits.');
+        }
+
+        $rateNumerator = $btcUsdCents * $usdCurrencyMilli;
+        if ($rateNumerator > intdiv(PHP_INT_MAX - 50_000, $scale)) {
+            throw new RuntimeException('The current exchange rate exceeds supported calculation limits.');
+        }
+        $marketMinorPerBtc = intdiv(($rateNumerator * $scale) + 50_000, 100_000);
+        $markup = max(0, (int) ($market['rail']['rate_markup_minor_per_btc'] ?? 0));
+        if ($marketMinorPerBtc <= 0 || $marketMinorPerBtc > PHP_INT_MAX - $markup) {
+            throw new RuntimeException('The adjusted exchange rate is invalid.');
+        }
+        $minorPerBtc = $marketMinorPerBtc + $markup;
+
+        $providerBps = max(0, min(5_000, (int) ($market['rail']['provider_fee_bps'] ?? 0)));
+        $platformBps = max(0, min(5_000, (int) ($market['rail']['platform_fee_bps'] ?? 0)));
+        $totalBps = $providerBps + $platformBps;
+        if ($totalBps >= 10_000) {
+            throw new RuntimeException('The configured payout fees are invalid.');
+        }
+
+        $requestedMinor = null;
+        if ($mode === 'BTC') {
+            try {
+                $amountSats = IntegerMoney::btcToSats($amount);
+            } catch (\Throwable) {
+                throw ValidationException::withMessages(['amount' => 'Enter a valid BTC amount with up to 8 decimal places.']);
+            }
+        } else {
+            $precisionPattern = $exponent === 0
+                ? '/^\\d{1,18}$/'
+                : '/^\\d{1,18}(?:\\.\\d{1,'.$exponent.'})?$/';
+            if (! preg_match($precisionPattern, trim($amount))) {
+                throw ValidationException::withMessages(['amount' => "Enter a {$currency} amount with no more than {$exponent} decimal places."]);
+            }
+            try {
+                $requestedMinor = IntegerMoney::decimalToScaled($amount, $exponent);
+            } catch (\Throwable) {
+                throw ValidationException::withMessages(['amount' => "Enter a valid {$currency} amount."]);
+            }
+            if ($requestedMinor <= 0) {
+                throw ValidationException::withMessages(['amount' => "Enter a {$currency} amount greater than zero."]);
+            }
+            if ($requestedMinor > intdiv(PHP_INT_MAX, 10_000)) {
+                throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
+            }
+            $grossTarget = self::ceilDiv($requestedMinor * 10_000, 10_000 - $totalBps);
+            if ($grossTarget > intdiv(PHP_INT_MAX, 100_000_000)) {
+                throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
+            }
+            $amountSats = self::ceilDiv($grossTarget * 100_000_000, $minorPerBtc);
+        }
+
+        $maxSats = max(1, (int) ($market['rail']['maximum_amount_sats'] ?? config('services.fiat_payouts.max_amount_sats', config('services.btc_mobile_money.max_amount_sats', 100_000_000))));
+        if ($amountSats <= 0 || $amountSats > $maxSats
+            || $amountSats > intdiv(PHP_INT_MAX - 50_000_000, $minorPerBtc)) {
+            throw ValidationException::withMessages(['amount' => 'The amount is outside the permitted transfer limit.']);
+        }
+
+        $grossMinor = intdiv(($amountSats * $minorPerBtc) + 50_000_000, 100_000_000);
+        $providerFee = self::ceilDiv($grossMinor * $providerBps, 10_000);
+        $platformFee = self::ceilDiv($grossMinor * $platformBps, 10_000);
+        $recipientMinor = $grossMinor - $providerFee - $platformFee;
+
+        $roundingGuard = 0;
+        while ($requestedMinor !== null && $recipientMinor < $requestedMinor && $roundingGuard < 100) {
+            $amountSats++;
+            if ($amountSats > $maxSats || $amountSats > intdiv(PHP_INT_MAX - 50_000_000, $minorPerBtc)) {
+                throw ValidationException::withMessages(['amount' => 'The requested amount exceeds the permitted transfer limit.']);
+            }
+            $grossMinor = intdiv(($amountSats * $minorPerBtc) + 50_000_000, 100_000_000);
+            $providerFee = self::ceilDiv($grossMinor * $providerBps, 10_000);
+            $platformFee = self::ceilDiv($grossMinor * $platformBps, 10_000);
+            $recipientMinor = $grossMinor - $providerFee - $platformFee;
+            $roundingGuard++;
+        }
+
+        if ($recipientMinor < max(1, (int) ($market['rail']['minimum_payout_minor'] ?? 1))) {
+            throw ValidationException::withMessages(['amount' => "The payout is below the minimum allowed {$currency} amount."]);
+        }
+        if ($requestedMinor !== null && $recipientMinor < $requestedMinor) {
+            throw new RuntimeException('Unable to safely round the requested fiat amount to satoshis.');
+        }
+
+        $network = $walletSource === 'lightning'
+            ? (string) config('bitcoin.lightning.network')
+            : (string) config('bitcoin.network');
+        if ($network === '') {
+            throw ValidationException::withMessages(['wallet_source' => 'The selected Bitcoin wallet network is not configured.']);
+        }
+        $wallet = Wallet::query()->where('user_id', $user->getKey())->where('asset', 'BTC')
+            ->where('network', $network)->where('status', 'active')->first();
+        if (! $wallet) {
+            throw ValidationException::withMessages(['amount' => 'Your active Bitcoin wallet is not available.']);
+        }
+
+        $reference = 'AFP-'.Str::upper(Str::random(18));
+        $idempotencyKey ??= (string) Str::uuid();
+        if (! Str::isUuid($idempotencyKey)) {
+            throw ValidationException::withMessages(['idempotency_key' => 'The idempotency key must be a UUID.']);
+        }
+        $expiresAt = now()->addSeconds($this->quoteTtlSeconds());
+        $quoteSnapshot = [
+            'pricing_model' => 'btc_usd_x_currency_integer_v1',
+            'btc_usd_cents' => $btcUsdCents,
+            'usd_currency_milli' => $usdCurrencyMilli,
+            'currency_code' => $currency,
+            'currency_minor_unit_exponent' => $exponent,
+            'market_minor_per_btc' => $marketMinorPerBtc,
+            'rate_markup_minor_per_btc' => $markup,
+            'minor_per_btc' => $minorPerBtc,
+            'btc_price_source' => 'CoinGecko BTC/USD',
+            'fx_rate_source' => $fx['source'],
+            'btc_usd_retrieved_at' => $btc['retrieved_at'] ?? now()->toIso8601String(),
+            'fx_retrieved_at' => $fx['retrieved_at'] ?? now()->toIso8601String(),
+            'input_mode' => $mode,
+            'requested_amount_minor' => $requestedMinor,
+            'provider_fee_bps' => $providerBps,
+            'platform_fee_bps' => $platformBps,
+        ];
+
+        $quoteRequest = new \App\Middleware\Payments\ValueObjects\PayoutQuoteRequest(
+            $market['country_code'],
+            $currency,
+            $market['payout_rail'],
+            $operator,
+            $recipientReference,
+            $mode === 'BTC' ? $amountSats : (int) $requestedMinor,
+            $mode === 'BTC' ? 'BTC' : $currency,
+            $network,
+            $reference,
+            $recipientDetails,
+        );
+
+        $normalizedQuote = $provider instanceof \App\Middleware\Contracts\Providers\PayoutQuoteProvider
+            ? $provider->quote($quoteRequest)
+            : new \App\Middleware\Payments\ValueObjects\PayoutQuote(
+                $currency, $grossMinor, $recipientMinor, $providerFee, $platformFee,
+                null, $expiresAt->toDateTimeImmutable(), $quoteSnapshot
+            );
+
+        if (strtoupper($normalizedQuote->currencyCode) !== $currency
+            || $normalizedQuote->recipientAmountMinor < 1
+            || $normalizedQuote->grossAmountMinor !== $grossMinor
+            || ($requestedMinor !== null && $normalizedQuote->recipientAmountMinor < $requestedMinor)
+            || $normalizedQuote->grossAmountMinor !== ($normalizedQuote->recipientAmountMinor
+                + $normalizedQuote->providerFeeMinor + $normalizedQuote->platformFeeMinor)) {
+            throw new RuntimeException("The selected provider returned an invalid {$currency} payout quote.");
+        }
+        if ($normalizedQuote->expiresAt !== null) {
+            $providerExpiry = Carbon::parse($normalizedQuote->expiresAt);
+            if ($providerExpiry->isPast()) {
+                throw new RuntimeException('The selected provider returned an expired payout quote.');
+            }
+            if ($providerExpiry->lt($expiresAt)) {
+                $expiresAt = $providerExpiry;
+            }
+        }
+
+        return DB::transaction(function () use (
+            $user, $wallet, $market, $operator, $recipientReference, $recipientDetails,
+            $walletSource, $amountSats, $quoteSnapshot, $normalizedQuote, $quoteRequest,
+            $provider, $reference, $idempotencyKey, $network, $expiresAt, $sourceMetadata,
+            $btc, $fx
+        ): PayoutTransaction {
+            $existing = PayoutTransaction::query()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
+            if ($existing) {
+                if ((string) $existing->user_id !== (string) $user->getKey()
+                    || (($existing->metadata['user_api']['request_hash'] ?? null) !== ($sourceMetadata['user_api']['request_hash'] ?? null))) {
+                    throw ValidationException::withMessages(['idempotency_key' => 'This idempotency key cannot be reused.']);
+                }
+                return $existing;
+            }
+
+            return PayoutTransaction::query()->create([
+                'user_id' => $user->getKey(),
+                'wallet_id' => $wallet->id,
+                'reference' => $reference,
+                'idempotency_key' => $idempotencyKey,
+                'network' => $network,
+                'country_code' => $market['country_code'],
+                'currency_code' => $market['currency_code'],
+                'payout_rail' => $market['payout_rail'],
+                'operator' => $operator,
+                'recipient_reference' => $recipientReference,
+                'recipient_details' => $recipientDetails,
+                'wallet_source' => $walletSource,
+                'funding_source' => 'internal',
+                'funding_status' => 'not_required',
+                'amount_sats' => $amountSats,
+                'gross_amount_minor' => $normalizedQuote->grossAmountMinor,
+                'recipient_amount_minor' => $normalizedQuote->recipientAmountMinor,
+                'provider_fee_minor' => $normalizedQuote->providerFeeMinor,
+                'platform_fee_minor' => $normalizedQuote->platformFeeMinor,
+                'quote_snapshot' => array_merge($quoteSnapshot, [
+                    'quote_request' => [
+                        'country_code' => $quoteRequest->countryCode,
+                        'currency_code' => $quoteRequest->currencyCode,
+                        'payout_rail' => $quoteRequest->payoutRail,
+                        'operator' => $quoteRequest->operator,
+                        'amount' => $quoteRequest->amount,
+                        'amount_currency' => $quoteRequest->amountCurrency,
+                        'network' => $quoteRequest->network,
+                    ],
+                    'quote_provider' => $provider->identifier(),
+                    'provider_quote_reference' => $normalizedQuote->providerQuoteReference,
+                    'provider_quote_metadata' => $normalizedQuote->metadata,
+                    'btc_price_source' => $btc['source'] ?? 'CoinGecko BTC/USD',
+                    'fx_rate_source' => $fx['source'],
+                ]),
+                'rate_retrieved_at' => Carbon::parse($btc['retrieved_at'] ?? now()),
+                'quote_expires_at' => $expiresAt,
+                'status' => PayoutTransaction::STATUS_PENDING_2FA,
+                'challenge_expires_at' => $expiresAt,
+                'challenge_attempts' => 0,
+                'metadata' => array_merge($sourceMetadata, [
+                    'quote_contract' => 'provider_neutral_v1',
+                    'market_name' => $market['country_name'],
+                    'currency_name' => $market['currency_name'],
+                    'currency_minor_unit_exponent' => $market['minor_unit_exponent'],
+                ]),
+            ]);
+        }, 3);
+    }
+
     /** Return the configured quote TTL, clamped defensively for non-API config sources. */
     private function quoteTtlSeconds(): int
     {
-        return max(30, min(1800, (int) config('services.btc_mobile_money.quote_ttl_seconds', 300)));
+        $configured = config('services.fiat_payouts.quote_ttl_seconds')
+            ?? config('services.btc_mobile_money.quote_ttl_seconds', 300);
+
+        return max(30, min(1800, (int) $configured));
     }
 
     private function calculate(string $amountMode, string $amount, bool $requireLegacySwitch = true): array
@@ -442,7 +735,7 @@ class BtcLocalFiatQuoteService
             $amountSats = self::ceilDiv($grossTarget * 100_000_000, $xafPerBtc);
         }
 
-        $maxSats = max(1, (int) config('services.btc_mobile_money.max_amount_sats', 100_000_000));
+        $maxSats = max(1, (int) config('services.fiat_payouts.max_amount_sats', config('services.btc_mobile_money.max_amount_sats', 100_000_000)));
         if ($amountSats <= 0 || $amountSats > $maxSats) {
             $field = $mode === 'BTC' ? 'amount_btc' : 'amount_xaf';
             throw ValidationException::withMessages([

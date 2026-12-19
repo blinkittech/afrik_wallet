@@ -3,6 +3,9 @@
 namespace Tests\Feature\Payouts;
 
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
+use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Contracts\Providers\PayoutRailCapabilities;
+use App\Models\PayoutProviderConfiguration;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -20,15 +23,23 @@ class CustomerPayoutCorridorCatalogueTest extends TestCase
             'services.usd_xaf.rate_milli' => 625000,
         ]);
 
-        $registry = Mockery::mock(PayoutProviderRegistry::class);
-        $registry->shouldReceive('capabilities')->once()->with(true)->andReturn([[
-            'identifier' => 'campay',
-            'countries' => ['CM'],
-            'currencies' => ['XAF'],
-            'operators' => ['MTN', 'ORANGE'],
-            'rails' => ['mobile_money'],
-        ]]);
+        $provider = new class implements PayoutProvider, PayoutRailCapabilities {
+            public function identifier(): string { return 'campay'; }
+            public function countries(): array { return ['CM']; }
+            public function currencies(): array { return ['XAF']; }
+            public function operators(): array { return ['MTN', 'ORANGE']; }
+            public function rails(): array { return ['mobile_money']; }
+            public function submit(array $transfer): array { return []; }
+            public function status(string $providerReference): array { return []; }
+        };
+        $registry = new PayoutProviderRegistry();
+        $registry->register($provider);
         $this->app->instance(PayoutProviderRegistry::class, $registry);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
+            'enabled' => true,
+            'is_default' => true,
+        ]);
+        config(['services.campay.enabled' => true]);
 
         $user = User::factory()->create([
             'email_verified_at' => now(),
@@ -57,7 +68,7 @@ class CustomerPayoutCorridorCatalogueTest extends TestCase
         ]);
 
         $registry = Mockery::mock(PayoutProviderRegistry::class);
-        $registry->shouldNotReceive('capabilities');
+        $registry->shouldNotReceive('supporting');
         $this->app->instance(PayoutProviderRegistry::class, $registry);
 
         $user = User::factory()->create([

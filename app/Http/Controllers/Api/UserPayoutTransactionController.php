@@ -21,12 +21,14 @@ final class UserPayoutTransactionController extends Controller
     public function quote(Request $request, BtcLocalFiatQuoteService $quotes, ActivityLogger $activity): JsonResponse
     {
         $data = $request->validate([
-            'country_code' => ['required', 'string', 'size:2', 'in:CM,cm'],
-            'currency_code' => ['required', 'string', 'size:3', 'in:XAF,xaf'],
-            'payout_rail' => ['required', 'string', 'in:mobile_money'],
-            'operator' => ['required', 'string', 'in:MTN,ORANGE,mtn,orange'],
-            'recipient_reference' => ['required', 'string', 'max:30'],
-            'amount_mode' => ['required', 'string', 'in:BTC,XAF'],
+            'country_code' => ['required', 'string', 'size:2', 'regex:/^[A-Za-z]{2}$/'],
+            'currency_code' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
+            'payout_rail' => ['required', 'string', 'max:40', 'regex:/^[a-zA-Z0-9_-]+$/'],
+            'operator' => ['required', 'string', 'max:64'],
+            'recipient_reference' => ['nullable', 'string', 'max:256'],
+            'recipient_details' => ['nullable', 'array'],
+            'recipient_details.*' => ['nullable', 'string', 'max:256'],
+            'amount_mode' => ['required', 'string', 'max:3'],
             'amount' => ['required', 'string', 'max:30'],
             'wallet_source' => ['nullable', 'string', 'in:onchain,lightning'],
         ]);
@@ -37,9 +39,11 @@ final class UserPayoutTransactionController extends Controller
         $payload = [
             'country_code' => strtoupper($data['country_code']),
             'currency_code' => strtoupper($data['currency_code']),
-            'payout_rail' => $data['payout_rail'],
+            'payout_rail' => strtolower($data['payout_rail']),
             'operator' => strtoupper($data['operator']),
-            'recipient_reference' => preg_replace('/[\s()+-]/', '', $data['recipient_reference']),
+            'recipient_reference' => isset($data['recipient_reference'])
+                ? trim($data['recipient_reference']) : null,
+            'recipient_details' => $data['recipient_details'] ?? [],
             'amount_mode' => strtoupper($data['amount_mode']),
             'amount' => trim($data['amount']),
             'wallet_source' => $data['wallet_source'] ?? 'onchain',
@@ -57,10 +61,19 @@ final class UserPayoutTransactionController extends Controller
         }
 
         try {
-            $payout = $quotes->createCanonical(
-                $request->user(), $payload['operator'], $payload['recipient_reference'],
-                $payload['amount_mode'], $payload['amount'], $payload['wallet_source'], 'internal',
-                ['source' => 'canonical_user_api', 'user_api' => ['request_hash' => $hash]], $key
+            $payout = $quotes->createCanonicalForCorridor(
+                $request->user(),
+                $payload['country_code'],
+                $payload['currency_code'],
+                $payload['payout_rail'],
+                $payload['operator'],
+                $payload['recipient_reference'],
+                $payload['recipient_details'],
+                $payload['amount_mode'],
+                $payload['amount'],
+                $payload['wallet_source'],
+                ['source' => 'canonical_user_api', 'user_api' => ['request_hash' => $hash]],
+                $key
             );
         } catch (ValidationException $exception) {
             throw $exception;
@@ -80,7 +93,7 @@ final class UserPayoutTransactionController extends Controller
         }
 
         $activity->log('bitcoin.fiat_payout.quote_created', $request->user(),
-            'A canonical provider-neutral Cameroon XAF payout quote was created.', [
+            'A canonical provider-neutral local-fiat payout quote was created.', [
                 'payout_transaction_id' => $payout->id,
                 'reference' => $payout->reference,
                 'country_code' => $payout->country_code,
@@ -162,23 +175,39 @@ final class UserPayoutTransactionController extends Controller
     {
         $snapshot = is_array($payout->quote_snapshot) ? $payout->quote_snapshot : [];
         $btcUsdCents = filter_var($snapshot['btc_usd_cents'] ?? null, FILTER_VALIDATE_INT);
-        $usdXafMilli = filter_var($snapshot['usd_xaf_milli'] ?? null, FILTER_VALIDATE_INT);
+        $currencyRateMilli = filter_var(
+            $snapshot['usd_currency_milli'] ?? $snapshot['usd_xaf_milli'] ?? null,
+            FILTER_VALIDATE_INT
+        );
+        $exponent = max(0, min(3, (int) ($snapshot['currency_minor_unit_exponent'] ?? 0)));
 
-        if ($btcUsdCents === false || $btcUsdCents <= 0 || $usdXafMilli === false || $usdXafMilli <= 0) {
+        if ($btcUsdCents === false || $btcUsdCents <= 0
+            || $currencyRateMilli === false || $currencyRateMilli <= 0) {
             return null;
         }
 
-        return [
+        $currency = strtoupper((string) ($snapshot['currency_code'] ?? $payout->currency_code));
+        $result = [
             'btc_usd_rate' => $this->formatScaledRate($btcUsdCents, 2),
             'btc_price_source' => $snapshot['btc_price_source'] ?? null,
-            'usd_xaf_rate' => $this->formatScaledRate($usdXafMilli, 3),
-            'usd_xaf_rate_source' => $snapshot['fx_rate_source'] ?? null,
+            'usd_currency_rate' => $this->formatScaledRate($currencyRateMilli, 3),
+            'currency_rate_source' => $snapshot['fx_rate_source'] ?? null,
+            'currency_code' => $currency,
+            'currency_minor_unit_exponent' => $exponent,
             'btc_debit_usd_minor' => $this->satsToUsdMinor((int) $payout->amount_sats, $btcUsdCents),
-            'gross_usd_minor' => $this->xafToUsdMinor((int) $payout->gross_amount_minor, $usdXafMilli),
-            'recipient_usd_minor' => $this->xafToUsdMinor((int) $payout->recipient_amount_minor, $usdXafMilli),
-            'provider_fee_usd_minor' => $this->xafToUsdMinor((int) $payout->provider_fee_minor, $usdXafMilli),
-            'platform_fee_usd_minor' => $this->xafToUsdMinor((int) $payout->platform_fee_minor, $usdXafMilli),
+            'gross_usd_minor' => $this->currencyMinorToUsdMinor((int) $payout->gross_amount_minor, $currencyRateMilli, $exponent),
+            'recipient_usd_minor' => $this->currencyMinorToUsdMinor((int) $payout->recipient_amount_minor, $currencyRateMilli, $exponent),
+            'provider_fee_usd_minor' => $this->currencyMinorToUsdMinor((int) $payout->provider_fee_minor, $currencyRateMilli, $exponent),
+            'platform_fee_usd_minor' => $this->currencyMinorToUsdMinor((int) $payout->platform_fee_minor, $currencyRateMilli, $exponent),
         ];
+
+        // Keep the original response keys for existing XAF consumers.
+        if ($currency === 'XAF') {
+            $result['usd_xaf_rate'] = $result['usd_currency_rate'];
+            $result['usd_xaf_rate_source'] = $result['currency_rate_source'];
+        }
+
+        return $result;
     }
 
     private function formatScaledRate(int $value, int $scale): string
@@ -213,14 +242,17 @@ final class UserPayoutTransactionController extends Controller
         return $wholeCents + $fractionCents;
     }
 
-    /** Convert XAF minor units to USD cents using the quote's captured FX rate. */
-    private function xafToUsdMinor(int $xafMinor, int $usdXafMilli): ?int
+    /** Convert fiat minor units to USD cents using the quote's captured FX rate. */
+    private function currencyMinorToUsdMinor(int $minor, int $currencyRateMilli, int $exponent): ?int
     {
-        if ($xafMinor < 0 || $usdXafMilli <= 0 || $xafMinor > intdiv(PHP_INT_MAX - intdiv($usdXafMilli, 2), 100_000)) {
+        $scale = 10 ** max(0, min(3, $exponent));
+        $denominator = $currencyRateMilli * $scale;
+        if ($minor < 0 || $currencyRateMilli <= 0 || $denominator <= 0
+            || $minor > intdiv(PHP_INT_MAX - intdiv($denominator, 2), 100_000)) {
             return null;
         }
 
-        return intdiv(($xafMinor * 100_000) + intdiv($usdXafMilli, 2), $usdXafMilli);
+        return intdiv(($minor * 100_000) + intdiv($denominator, 2), $denominator);
     }
 
     private function present(PayoutTransaction $payout): array
@@ -228,8 +260,11 @@ final class UserPayoutTransactionController extends Controller
         return [
             'id' => $payout->getKey(), 'reference' => $payout->reference,
             'country_code' => $payout->country_code, 'currency_code' => $payout->currency_code,
+            'currency_name' => $payout->metadata['currency_name'] ?? $payout->currency_code,
+            'currency_minor_unit_exponent' => (int) ($payout->metadata['currency_minor_unit_exponent'] ?? 0),
             'payout_rail' => $payout->payout_rail, 'operator' => $payout->operator,
             'recipient_reference' => $payout->recipient_reference,
+            'recipient_details' => $payout->recipient_details,
             'amount_sats' => (int) $payout->amount_sats,
             'gross_amount_minor' => (int) $payout->gross_amount_minor,
             'recipient_amount_minor' => (int) $payout->recipient_amount_minor,

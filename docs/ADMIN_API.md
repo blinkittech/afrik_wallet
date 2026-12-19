@@ -146,6 +146,18 @@ All endpoints below require an authenticated, active administrator account:
 CamPay status reflects adapter registration and credential presence only. It does not claim that the provider API is reachable.
 
 
+
+## Payout provider catalogue
+
+The provider catalogue is managed by Middleware and requires the route-specific permissions `providers.read` and `providers.manage`.
+
+- `GET /api/admin/payment-providers` lists code-registered providers, configured and adapter-supported countries/currencies/operators, payout rails, activation/default state, and safe credential-presence indicators.
+- `PATCH /api/admin/payment-providers/{providerIdentifier}` updates activation, default routing, corridor narrowing, and supported encrypted credentials.
+
+For the currently registered CamPay adapter, the configurable credential keys are `token`, `username`, `password`, and `webhook_key`. The endpoint never returns secret values. The encrypted settings are read by the CamPay middleware API client, with existing deployment credentials retained as fallback. Only code-registered adapters can be configured, and their database corridor settings cannot exceed capabilities declared by the adapter.
+
+See [Provider integration and self-hosted configuration](PROVIDER_INTEGRATION.md) for exact request examples, deployment switches, and adapter onboarding requirements.
+
 ## Roles and permissions
 
 All administrator routes retain the existing user bearer-token, account-readiness, 2FA and `users.is_admin` checks. Phase F adds route-specific permission checks.

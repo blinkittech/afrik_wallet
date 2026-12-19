@@ -7,7 +7,7 @@ This checklist separates source implementation from live operational verificatio
 - User authentication, email verification, profile completion, 2FA, recovery codes, and token revocation.
 - Customer Bitcoin wallet, balance, receiving addresses, transaction history, Bitcoin withdrawal preparation, authorization, and cancellation.
 - Customer Lightning invoice creation, outgoing payment preparation, TOTP authorization, status refresh, cancellation, and reconciliation.
-- Customer Cameroon BTC-to-XAF Mobile Money quote, funding, authorization, payout history, webhook settlement, and reconciliation.
+- Customer BTC-to-local-fiat canonical quote, authorization, payout history, provider settlement, and reconciliation. The active production corridor remains Cameroon/XAF through CamPay; the configurable market registry supports additional reviewed corridors.
 - Developer Mode activation, scoped API key creation, one-time secret display, rotation, revocation, and test-key deletion.
 - Developer API v1 wallet, deposits, transactions, payment requests, Bitcoin payouts, Lightning, Mobile Money, monitoring, and webhook routes.
 - Administrator user, KYC, developer compliance, provider configuration, payout policy, activity-log, and IP-block routes.
@@ -42,4 +42,4 @@ Route availability does not imply that every external system is connected or eve
 
 ## Live corridor boundary
 
-The current implemented local fiat payout corridor is Cameroon XAF through CamPay for MTN and Orange. Other African currencies and providers remain out of scope until the complete adapter and operational checklist is satisfied.
+The current production-enabled local-fiat corridor is Cameroon XAF through CamPay for MTN and Orange. The canonical quote and execution path is currency-precision-aware and market-configurable, but other countries remain disabled until a reviewed provider adapter, approved FX rate, recipient schema, country/currency compliance policy, limits, webhook/reconciliation tests and production approval are completed.

@@ -1,5 +1,8 @@
 <?php
 
+$fiatExchangeRates = json_decode((string) env('FIAT_EXCHANGE_RATES_JSON', '{}'), true);
+$fiatExchangeRates = is_array($fiatExchangeRates) ? $fiatExchangeRates : [];
+
 return [
     'n9ne' => ['url' => env('N9NE_URL')],
 
@@ -47,7 +50,9 @@ return [
         'cache_seconds' => env('COINGECKO_CACHE_SECONDS', 60),
     ],
 
-      'usd_xaf' => [
+    'fiat_exchange_rates' => $fiatExchangeRates,
+
+    'usd_xaf' => [
         // Admin-managed XAF per USD, stored as milli-XAF. Null disables fiat quotes until configured.
         'rate_milli' => env('USD_XAF_ADMIN_RATE_MILLI'),
     ],
@@ -65,6 +70,8 @@ return [
     'fiat_payouts' => [
         'enabled' => (bool) env('FIAT_PAYOUTS_ENABLED', env('BTC_MOBILE_MONEY_ENABLED', false)),
         'default_provider' => env('FIAT_PAYOUT_DEFAULT_PROVIDER', 'campay'),
+        'quote_ttl_seconds' => env('FIAT_PAYOUT_QUOTE_TTL_SECONDS'),
+        'max_amount_sats' => (int) env('FIAT_PAYOUT_MAX_AMOUNT_SATS', env('BTC_MOBILE_MONEY_MAX_SATS', 100000000)),
     ],
 
     'campay' => [

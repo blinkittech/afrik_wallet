@@ -135,7 +135,11 @@ class PayoutExecutionOrchestrator
             $result = $provider->submit([
                 'amount' => (int) $transaction->recipient_amount_minor,
                 'currency' => strtoupper((string) $transaction->currency_code),
+                'country_code' => strtoupper((string) $transaction->country_code),
+                'payout_rail' => strtolower((string) $transaction->payout_rail),
                 'recipient' => $recipient,
+                'recipient_reference' => $transaction->recipient_reference,
+                'recipient_details' => (array) $transaction->recipient_details,
                 'operator' => $transaction->operator,
                 'description' => 'AFRIK payout ' . $transaction->reference,
                 'external_reference' => $transaction->reference,

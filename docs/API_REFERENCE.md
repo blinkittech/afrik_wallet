@@ -74,7 +74,7 @@ All routes are relative to the deployed application host. The API prefix is `/ap
 | `POST` | `/api/mobile-money/quotes` | Customer bearer + ready account | `UserMobileMoneyController@quote` |
 | `POST` | `/api/mobile-money/quotes/preview` | Customer bearer + ready account | `UserMobileMoneyController@preview` |
 | `GET` | `/api/mobile-money/rates` | Customer bearer + ready account | `UserMobileMoneyController@rates` |
-| `GET` | `/api/payouts` | Customer bearer + ready account | `UserPayoutTransactionController@index` |
+| `GET` | `/api/payout-corridors` | Customer bearer + ready account | `UserPayoutCorridorController@index` |\n| `GET` | `/api/payouts` | Customer bearer + ready account | `UserPayoutTransactionController@index` |
 | `POST` | `/api/payouts/quotes` | Customer bearer + ready account | `UserPayoutTransactionController@quote` |
 | `GET` | `/api/payouts/{payout}` | Customer bearer + ready account | `UserPayoutTransactionController@show` |
 | `POST` | `/api/payouts/{payout}/authorize` | Customer bearer + ready account | `UserPayoutTransactionController@authorize` |
@@ -83,6 +83,31 @@ All routes are relative to the deployed application host. The API prefix is `/ap
 | `GET` | `/api/wallet` | Customer bearer + ready account | `UserWalletController@show` |
 | `POST` | `/api/wallet/address` | Customer bearer + ready account | `UserWalletController@address` |
 | `GET` | `/api/wallet/balance` | Customer bearer + ready account | `UserWalletController@balance` |
+
+## Multi-market local-fiat payout API
+
+`GET /api/payout-corridors` returns only corridors that are fully executable at the time of the request. A corridor must be enabled in `middleware.markets`, have a configured currency FX rate, and intersect with a registered and enabled provider adapter. The response includes country/currency metadata, minor-unit precision, payout rail, operators, provider identifiers and the configured recipient field schema.
+
+`POST /api/payouts/quotes` accepts the selected corridor and recipient details:
+
+```json
+{
+  "country_code": "CM",
+  "currency_code": "XAF",
+  "payout_rail": "mobile_money",
+  "operator": "MTN",
+  "recipient_details": {
+    "phone": "237670000000"
+  },
+  "amount_mode": "XAF",
+  "amount": "10000",
+  "wallet_source": "onchain"
+}
+```
+
+`amount_mode` must be `BTC` or the corridor currency code. Fiat input precision is limited to the configured ISO currency minor-unit exponent. `recipient_details` is restricted to the code-owned market schema. The API accepts an `Idempotency-Key` UUID and returns the immutable quote with integer minor-unit amounts and the captured BTC/USD and USD/fiat pricing snapshot.
+
+The legacy `/api/mobile-money/*` routes remain available for the Cameroon compatibility workflow. New country integrations must use the canonical `/api/payouts/*` lifecycle. See [Multi-market payout configuration](MULTI_MARKET_PAYOUTS.md) for the market and adapter onboarding process.
 
 ## Developer account and portal API
 
@@ -225,6 +250,31 @@ All routes are relative to the deployed application host. The API prefix is `/ap
 | `PATCH` | `/api/admin/users/{user}/account-status` | Admin bearer (`users.manage`) | `UserController@updateAccountStatus` |
 | `GET` | `/api/admin/users/{user}/roles` | Admin bearer (`roles.read`) | `AdminRoleController@userRoles` |
 | `PUT` | `/api/admin/users/{user}/roles` | Admin bearer (`roles.manage`) | `AdminRoleController@syncUserRoles` |
+
+## Payout provider configuration
+
+The administrator provider catalogue is backed by the Middleware adapter registry and `payout_provider_configurations`.
+
+- `GET /api/admin/payment-providers` requires `providers.read`. It returns registered adapters, enabled/default state, configured and adapter-supported country/currency/operator lists, payout rails, and safe credential-presence indicators.
+- `PATCH /api/admin/payment-providers/{providerIdentifier}` requires `providers.manage`. It accepts activation, default selection, capability narrowing, and credential updates for adapters that implement `ConfigurablePayoutProvider`.
+
+CamPay currently exposes these credential keys: `token`, `username`, `password`, and `webhook_key`.
+
+Example:
+
+```json
+{
+  "credentials": {
+    "token": "REPLACE_WITH_PROVIDER_TOKEN",
+    "webhook_key": "REPLACE_WITH_WEBHOOK_SIGNING_KEY"
+  },
+  "reason": "Configure provider credentials for the approved payout corridor."
+}
+```
+
+Credential values are encrypted at rest in the provider configuration's `settings` field. API responses expose only configured/not-configured booleans and never return secret values. A field can be cleared by explicitly sending `null`. The adapter must be registered in code before it can be configured. Database capability settings can narrow, but cannot expand, the adapter's implemented countries, currencies, operators, or rails.
+
+See [Provider integration and self-hosted configuration](PROVIDER_INTEGRATION.md) for the complete current contract and deployment gates.
 
 ## Provider webhooks
 

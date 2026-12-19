@@ -3,8 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Middleware\Contracts\Providers\PayoutProvider;
-use App\Middleware\Contracts\Providers\PayoutRailCapabilities;
+use App\Middleware\Contracts\Providers\ConfigurablePayoutProvider;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutProviderConfiguration;
 use App\Services\Activity\ActivityLogger;
@@ -23,8 +22,16 @@ class PayoutProviderConfigurationController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $records->map(function (PayoutProviderConfiguration $record) use ($registered): array {
+            'data' => $records->map(function (PayoutProviderConfiguration $record) use ($registered, $providers): array {
                 $adapter = $registered->get($record->identifier);
+                $providerInstance = null;
+                if ($adapter !== null) {
+                    try {
+                        $providerInstance = $providers->get($record->identifier, false);
+                    } catch (Throwable) {
+                        $providerInstance = null;
+                    }
+                }
                 return [
                     'identifier' => $record->identifier,
                     'registered' => $adapter !== null,
@@ -37,6 +44,8 @@ class PayoutProviderConfigurationController extends Controller
                     'supported_currencies' => $adapter['supported_currencies'] ?? [],
                     'supported_operators' => $adapter['supported_operators'] ?? [],
                     'rails' => $adapter['rails'] ?? [],
+                    'credential_fields' => $this->credentialFieldsFor($providerInstance),
+                    'configured_credentials' => $this->configuredCredentialStatus($record, $providerInstance),
                     'effective' => $adapter !== null && (bool) $record->enabled
                         && ($adapter['countries'] ?? []) !== []
                         && ($adapter['currencies'] ?? []) !== []
@@ -78,11 +87,30 @@ class PayoutProviderConfigurationController extends Controller
             'currencies.*' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/', 'distinct'],
             'operators' => ['sometimes', 'required', 'array', 'min:1', 'max:100'],
             'operators.*' => ['required', 'string', 'min:2', 'max:40', 'regex:/^[A-Za-z0-9_-]+$/', 'distinct'],
+            'credentials' => ['sometimes', 'required', 'array', 'min:1'],
             'reason' => ['required', 'string', 'min:10', 'max:2000'],
         ]);
 
+        $credentialFields = $provider instanceof ConfigurablePayoutProvider
+            ? $provider->credentialFields()
+            : [];
+        if (array_key_exists('credentials', $data)) {
+            $unknownCredentials = array_diff(array_keys($data['credentials']), array_keys($credentialFields));
+            if ($unknownCredentials !== []) {
+                throw ValidationException::withMessages([
+                    'credentials' => ['Unsupported credential fields: '.implode(', ', $unknownCredentials).'.'],
+                ]);
+            }
+
+            foreach (array_keys($credentialFields) as $field) {
+                $request->validate([
+                    'credentials.'.$field => ['sometimes', 'nullable', 'string', 'min:1', 'max:4096'],
+                ]);
+            }
+        }
+
         $routingFields = ['countries', 'currencies', 'operators'];
-        if (! array_intersect(array_keys($data), ['enabled', 'make_default', ...$routingFields])) {
+        if (! array_intersect(array_keys($data), ['enabled', 'make_default', ...$routingFields, 'credentials'])) {
             throw ValidationException::withMessages(['enabled' => 'Specify an activation, default-routing or corridor-routing change.']);
         }
 
@@ -152,6 +180,32 @@ class PayoutProviderConfigurationController extends Controller
                     $record->{$field} = $data[$field];
                 }
             }
+
+            $credentialChanges = [];
+            if (array_key_exists('credentials', $data)) {
+                $settings = is_array($record->settings) ? $record->settings : [];
+                $storedCredentials = is_array($settings['credentials'] ?? null)
+                    ? $settings['credentials']
+                    : [];
+
+                foreach ($data['credentials'] as $field => $value) {
+                    $credentialChanges[] = $field;
+                    if ($value === null) {
+                        unset($storedCredentials[$field]);
+                    } else {
+                        $storedCredentials[$field] = $value;
+                    }
+                }
+
+                if ($storedCredentials === []) {
+                    unset($settings['credentials']);
+                } else {
+                    $settings['credentials'] = $storedCredentials;
+                }
+
+                $record->settings = $settings === [] ? null : $settings;
+            }
+
             $record->changed_by = $request->user()->getKey();
             $record->change_reason = trim($data['reason']);
             $record->save();
@@ -161,11 +215,12 @@ class PayoutProviderConfigurationController extends Controller
             $activity->log(
                 'payments.payout_provider_configuration_updated',
                 $request->user(),
-                'Payout provider activation or corridor-routing configuration changed.',
+                'Payout provider credentials, activation, or corridor-routing configuration changed.',
                 [
                     'provider' => $identifier,
                     'before' => $before,
                     'after' => $after,
+                    'credential_fields_updated' => $credentialChanges,
                     'reason' => trim($data['reason']),
                 ],
                 $request,
@@ -191,9 +246,45 @@ class PayoutProviderConfigurationController extends Controller
                 'supported_currencies' => $capability['supported_currencies'] ?? [],
                 'supported_operators' => $capability['supported_operators'] ?? [],
                 'rails' => $capability['rails'] ?? [],
+                'credential_fields' => $this->credentialFieldsFor($provider),
+                'configured_credentials' => $this->configuredCredentialStatus($record, $provider),
                 'effective' => $providers->isEnabled($identifier) && (bool) config('services.fiat_payouts.enabled', false),
                 'audit' => ['before' => $result['before'], 'after' => $result['after']],
             ],
         ]);
+    }
+
+
+    /** @return array<string, string> */
+    private function credentialFieldsFor(mixed $provider): array
+    {
+        return $provider instanceof ConfigurablePayoutProvider
+            ? $provider->credentialFields()
+            : [];
+    }
+
+    /**
+     * Return only whether a credential exists, never its value.
+     *
+     * @return array<string, bool>
+     */
+    private function configuredCredentialStatus(PayoutProviderConfiguration $record, mixed $provider): array
+    {
+        if (! $provider instanceof ConfigurablePayoutProvider) {
+            return [];
+        }
+
+        $settings = is_array($record->settings) ? $record->settings : [];
+        $stored = is_array($settings['credentials'] ?? null) ? $settings['credentials'] : [];
+        $status = [];
+
+        foreach ($provider->credentialFields() as $field => $label) {
+            $databaseValue = $stored[$field] ?? null;
+            $environmentValue = config('services.'.$record->identifier.'.'.$field);
+            $status[$field] = (is_string($databaseValue) && trim($databaseValue) !== '')
+                || (is_string($environmentValue) && trim($environmentValue) !== '');
+        }
+
+        return $status;
     }
 }

@@ -3,11 +3,12 @@
 namespace App\Middleware\Providers\Adapters\CamPay;
 
 use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Contracts\Providers\ConfigurablePayoutProvider;
 use App\Middleware\Contracts\Providers\PayoutWebhookHandler;
 use App\Middleware\Contracts\Providers\PayoutProviderDiagnostics;
 
 /** Middleware adapter around the existing CamPay API implementation. */
-class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics, \App\Middleware\Contracts\Providers\PayoutRailCapabilities
+class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics, ConfigurablePayoutProvider, \App\Middleware\Contracts\Providers\PayoutRailCapabilities
 {
     public function __construct(private readonly CamPayApiClient $campay)
     {
@@ -16,6 +17,16 @@ class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, Payou
     public function identifier(): string
     {
         return $this->campay->identifier();
+    }
+
+    public function credentialFields(): array
+    {
+        return [
+            'token' => 'API token',
+            'username' => 'API username',
+            'password' => 'API password',
+            'webhook_key' => 'Webhook signing key',
+        ];
     }
 
     public function countries(): array

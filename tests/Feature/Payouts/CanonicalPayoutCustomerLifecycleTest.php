@@ -37,7 +37,7 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
         $payload = [
             'country_code' => 'CM', 'currency_code' => 'XAF',
             'payout_rail' => 'mobile_money', 'operator' => 'MTN',
-            'recipient_reference' => '+237 670 000 000',
+            'recipient_details' => ['phone' => '237670000000'],
             'amount_mode' => 'XAF', 'amount' => '10000',
         ];
         $payout = null;
@@ -45,16 +45,24 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
         $normalized = [
             'country_code' => 'CM', 'currency_code' => 'XAF',
             'payout_rail' => 'mobile_money', 'operator' => 'MTN',
-            'recipient_reference' => '237670000000',
+            'recipient_reference' => null,
+            'recipient_details' => ['phone' => '237670000000'],
             'amount_mode' => 'XAF', 'amount' => '10000', 'wallet_source' => 'onchain',
         ];
         $hash = hash('sha256', json_encode($normalized, JSON_THROW_ON_ERROR));
         $quotes = $this->mock(BtcLocalFiatQuoteService::class);
-        $quotes->shouldReceive('createCanonical')->once()->andReturnUsing(
-            function ($calledUser, $operator, $phone, $mode, $amount, $walletSource, $fundingSource, $metadata, $idempotency) use ($user, $wallet, $key, $hash, &$payout) {
+        $quotes->shouldReceive('createCanonicalForCorridor')->once()->andReturnUsing(
+            function ($calledUser, $country, $currency, $rail, $operator, $recipientReference, $recipientDetails, $mode, $amount, $walletSource, $metadata, $idempotency) use ($user, $wallet, $key, $hash, &$payout) {
                 $this->assertTrue($calledUser->is($user));
+                $this->assertSame('CM', $country);
+                $this->assertSame('XAF', $currency);
+                $this->assertSame('mobile_money', $rail);
                 $this->assertSame('MTN', $operator);
-                $this->assertSame('237670000000', $phone);
+                $this->assertNull($recipientReference);
+                $this->assertSame(['phone' => '237670000000'], $recipientDetails);
+                $this->assertSame('XAF', $mode);
+                $this->assertSame('10000', $amount);
+                $this->assertSame('onchain', $walletSource);
                 $this->assertSame($key, $idempotency);
                 $payout = PayoutTransaction::query()->create([
                     'legacy_btc_mobile_money_payout_id' => null,

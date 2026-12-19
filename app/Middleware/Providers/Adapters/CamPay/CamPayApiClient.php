@@ -4,6 +4,8 @@ namespace App\Middleware\Providers\Adapters\CamPay;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use App\Models\PayoutProviderConfiguration;
+use Throwable;
 use RuntimeException;
 
 class CamPayApiClient
@@ -28,6 +30,36 @@ class CamPayApiClient
         return ['MTN', 'ORANGE'];
     }
 
+
+    /**
+     * Provider credentials are encrypted in payout_provider_configurations.settings.
+     * Deployment environment values remain a backwards-compatible fallback for
+     * existing installations and emergency secret-store overrides.
+     */
+    private function storedCredentials(): array
+    {
+        try {
+            $configuration = PayoutProviderConfiguration::query()
+                ->where('identifier', $this->identifier())
+                ->first();
+
+            $settings = $configuration?->settings;
+            $credentials = is_array($settings) ? ($settings['credentials'] ?? []) : [];
+
+            return is_array($credentials) ? $credentials : [];
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    private function credential(string $key): string
+    {
+        $stored = $this->storedCredentials();
+        $value = $stored[$key] ?? config('services.campay.'.$key, '');
+
+        return trim((string) $value);
+    }
+
     private function baseUrl(): string
     {
         $url = trim((string) config('services.campay.base_url', 'https://campay.net/'));
@@ -36,13 +68,13 @@ class CamPayApiClient
 
     private function token(): string
     {
-        $configuredToken = trim((string) config('services.campay.token'));
+        $configuredToken = $this->credential('token');
         if ($configuredToken !== '') {
             return $configuredToken;
         }
 
-        $username = trim((string) config('services.campay.username'));
-        $password = (string) config('services.campay.password');
+        $username = $this->credential('username');
+        $password = $this->credential('password');
         if ($username === '' || $password === '') {
             throw new RuntimeException('CamPay requires CAMPAY_TOKEN or both CAMPAY_USERNAME and CAMPAY_PASSWORD.');
         }
@@ -77,7 +109,7 @@ class CamPayApiClient
     /** Verify CamPay's HS256 webhook JWT without exposing its secret. */
     public function verifyWebhook(array $payload): bool
     {
-        $secret = (string) config('services.campay.webhook_key');
+        $secret = $this->credential('webhook_key');
         $jwt = $payload['signature'] ?? null;
 
         if ($secret === '' || ! is_string($jwt) || $jwt === '') {
@@ -161,12 +193,12 @@ class CamPayApiClient
     /** Configuration-only diagnostics. This method performs no network request. */
     public function diagnostics(): array
     {
-        $tokenConfigured = trim((string) config('services.campay.token', '')) !== '';
+        $tokenConfigured = $this->credential('token') !== '';
         $credentialsConfigured = $tokenConfigured || (
-            trim((string) config('services.campay.username', '')) !== ''
-            && (string) config('services.campay.password', '') !== ''
+            $this->credential('username') !== ''
+            && $this->credential('password') !== ''
         );
-        $webhookConfigured = trim((string) config('services.campay.webhook_key', '')) !== '';
+        $webhookConfigured = $this->credential('webhook_key') !== '';
 
         return [
             'credentials_configured' => $credentialsConfigured,
