@@ -1,6 +1,6 @@
 # N9NE customer application integration guide
 
-This document is the implementation contract for the N9NE customer portal consuming AFRIK. AFRIK remains the system of record for identity, BTC custody, wallet balances, payout quotes, compliance decisions, transaction limits, provider routing, settlement and refunds. N9NE is a client application. It must not calculate authoritative payout fees, write ledger balances, call payment providers, or infer settlement from an HTTP success response.
+This document is the implementation contract for the N9NE customer portal consuming AFRIK. AFRIK remains the system of record for identity, BTC custody, wallet balances, payout quotes, compliance decisions, transaction limits, provider routing, settlement and refunds. N9NE is a client application. It must not calculate authoritative payout fees, write ledger balances, call payment providers, or infer settlement from an HTTP success response. N9NE customer sessions must use the customer bearer-token routes documented below, not `/api/v1/*` Developer API keys. The versioned Developer API is a separate product surface for third-party integrations.
 
 ## Base URL and authentication
 
@@ -255,3 +255,46 @@ Only `settled` is a successful completed payout. A provider acceptance, a queued
 8. Test unauthorized access, user isolation, duplicate submissions, key/payload mismatch, expired quote, invalid TOTP, insufficient BTC, KYC/limit blocks, provider timeout, delayed webhook, confirmed failure/refund and final settlement.
 
 The currently enabled production corridor remains Cameroon/XAF through CamPay. The generic API supports future configured corridors, but N9NE must display only what the live corridor catalogue returns. Nigeria/NGN in the integration examples is not currently an active production corridor.
+
+## N9NE administrator integration
+
+N9NE administrator screens must use AFRIK's administrator API, never customer wallet endpoints, for platform-wide information. Authenticate server-to-server using a dedicated administrator bearer identity stored only in N9NE's encrypted server-side configuration. Do not expose the administrator token to browser JavaScript.
+
+| N9NE workspace | AFRIK endpoint | Permission |
+|---|---|---|
+| Platform overview | `GET /api/admin/dashboard` | `dashboard.read` |
+| Global ledger balances | `GET /api/admin/ledger/balances` | `ledger.read` |
+| Global ledger journal search | `GET /api/admin/ledger/transactions` | `ledger.read` |
+| Global ledger journal detail | `GET /api/admin/ledger/transactions/{id}` | `ledger.read` |
+| Bitcoin operations | `GET /api/admin/operations/bitcoin` | `bitcoin.operations.read` |
+| Lightning operations | `GET /api/admin/operations/lightning` | `lightning.operations.read` |
+| Payout operations and reconciliation | `/api/admin/payout-transactions/*` | `payouts.read` / `payouts.operate` |
+| Market, FX and provider configuration | `/api/admin/payout-markets*`, `/api/admin/payment-providers*` | `providers.read` / `providers.manage` |
+| Runtime controls | `/api/admin/settings` | `settings.read` / `settings.manage` |
+| Customer KYC review | `/api/admin/kyc/*` | `kyc.read` / `kyc.review` |
+| Developer live-access review | `/api/admin/developer/compliance/*` | `developer_compliance.read` / `developer_compliance.review` |
+
+AFRIK remains the authority for all data and decisions. N9NE may format and filter the returned data, but must not derive platform balances from a single customer's wallet, edit ledger entries, or infer provider settlement from an HTTP success response. Node operation endpoints are read-only snapshots.
+
+### Nigeria NIP bank beneficiary flow
+
+The customer API exposes the Graph bank directory and account-name resolution for the Nigeria bank-transfer form:
+
+| Purpose | Method | Endpoint |
+|---|---|---|
+| Load Nigerian bank directory | `GET` | `/api/payouts/ng/banks` |
+| Resolve a 10-digit account | `POST` | `/api/payouts/ng/resolve-account` |
+
+Account resolution request:
+
+```json
+{
+  "account_number": "0123456789",
+  "bank_code": "058",
+  "account_type": "personal"
+}
+```
+
+Successful response returns `account_number`, `bank_code`, `beneficiary_name` and `account_type`. Only use the returned beneficiary name in the confirmation screen. The account resolution endpoint is throttled. Provider credentials and Graph sandbox/production selection are never supplied by N9NE.
+
+The Nigeria Graph adapter implements the `NG` / `NGN` `nip_bank_transfer` rail and supports operatorless corridor routing. A Nigeria corridor is not automatically available just because bank discovery works. An administrator must configure and approve the NG market, NGN currency/rail schema and FX rate, enable the Graph provider in the selected environment, and verify the corridor appears in `GET /api/payout-corridors`. Keep production disabled until all Graph operational acceptance gates, including fee semantics and reconciliation, are explicitly cleared.

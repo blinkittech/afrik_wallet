@@ -13,6 +13,10 @@ class LndNodeAdapter implements LightningNode
     }
 
     public function getInfo(): array { return $this->lnd->getInfo(); }
+    public function getWalletBalance(): array { return $this->lnd->getWalletBalance(); }
+    public function getChannelBalance(): array { return $this->lnd->getChannelBalance(); }
+    public function listChannels(): array { return $this->lnd->listChannels(); }
+    public function getPendingChannels(): array { return $this->lnd->getPendingChannels(); }
     public function createInvoice(int $amountSats, string $memo, int $expirySeconds): array { return $this->lnd->createInvoice($amountSats, $memo, $expirySeconds); }
     public function createInvoiceWithPreimage(int $amountSats, string $memo, int $expirySeconds, string $preimage): array { return $this->lnd->createInvoiceWithPreimage($amountSats, $memo, $expirySeconds, $preimage); }
     public function lookupInvoice(string $paymentHashHex): array { return $this->lnd->lookupInvoice($paymentHashHex); }

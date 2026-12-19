@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Middleware\Contracts\Providers\ConfigurablePayoutProvider;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutProviderConfiguration;
+use App\Models\PayoutProviderEnvironment;
 use App\Services\Activity\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -52,6 +53,23 @@ class PayoutProviderConfigurationController extends Controller
                         && ($adapter['operators'] ?? []) !== []
                         && (bool) config('services.fiat_payouts.enabled', false)
                         && (bool) config('services.'.$record->identifier.'.enabled', false),
+                    'diagnostics' => $providerInstance instanceof \App\Middleware\Contracts\Providers\PayoutProviderDiagnostics
+                        ? $this->safeDiagnostics($providerInstance->diagnostics())
+                        : ['diagnostics_supported' => false],
+                    'environments' => PayoutProviderEnvironment::query()
+                        ->where('provider_identifier', $record->identifier)
+                        ->orderBy('environment')
+                        ->get()
+                        ->map(fn (PayoutProviderEnvironment $environment) => [
+                            'environment' => $environment->environment,
+                            'enabled' => (bool) $environment->enabled,
+                            'active' => (bool) $environment->active,
+                            'base_url' => $environment->base_url,
+                            'configured_settings' => array_fill_keys(array_keys(is_array($environment->settings) ? $environment->settings : []), true),
+                            'changed_at' => $environment->updated_at?->toISOString(),
+                            'changed_by' => $environment->changed_by,
+                            'change_reason' => $environment->change_reason,
+                        ])->values(),
                     'changed_at' => $record->updated_at?->toISOString(),
                     'changed_by' => $record->changed_by,
                     'change_reason' => $record->change_reason,
@@ -60,6 +78,54 @@ class PayoutProviderConfigurationController extends Controller
             'global_execution_enabled' => (bool) config('services.fiat_payouts.enabled', false),
             'default_provider' => PayoutProviderRegistry::defaultIdentifier(),
         ]);
+    }
+
+    /** Safe live diagnostics for a registered adapter. Secrets are never returned. */
+    public function diagnostics(string $providerIdentifier, PayoutProviderRegistry $providers): JsonResponse
+    {
+        $identifier = strtolower(trim($providerIdentifier));
+        try {
+            $provider = $providers->get($identifier, false);
+        } catch (Throwable) {
+            return response()->json([
+                'success' => false,
+                'error' => ['code' => 'provider_adapter_not_registered', 'message' => 'No Middleware adapter is registered for this provider.'],
+            ], 404);
+        }
+
+        $report = $provider instanceof \App\Middleware\Contracts\Providers\PayoutProviderDiagnostics
+            ? $provider->diagnostics()
+            : ['diagnostics_supported' => false];
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'identifier' => $identifier,
+                'registered' => true,
+                'enabled' => $providers->isEnabled($identifier),
+                'diagnostics' => $this->safeDiagnostics($report),
+            ],
+        ]);
+    }
+
+    /** Remove secret-like fields from any adapter supplied diagnostic payload. */
+    private function safeDiagnostics(array $diagnostics): array
+    {
+        $safe = [];
+        foreach ($diagnostics as $key => $value) {
+            if (preg_match('/secret|token|password|api[_-]?key|credential|private[_-]?key/i', (string) $key)) {
+                if (is_bool($value)) {
+                    $safe[str_ends_with((string) $key, '_configured') ? $key : $key.'_configured'] = $value;
+                }
+                continue;
+            }
+            if (is_array($value)) {
+                $safe[$key] = $this->safeDiagnostics($value);
+            } elseif (is_scalar($value) || $value === null) {
+                $safe[$key] = $value;
+            }
+        }
+        return $safe;
     }
 
     public function update(

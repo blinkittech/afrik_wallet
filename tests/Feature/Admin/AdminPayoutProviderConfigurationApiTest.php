@@ -105,6 +105,46 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
             ->assertJsonPath('data.0.effective', true);
     }
 
+    public function test_admin_can_disable_a_country_market_without_deleting_it(): void
+    {
+        $market = \App\Models\PayoutMarket::query()->create([
+            'country_code' => 'NG',
+            'country_name' => 'Nigeria',
+            'enabled' => true,
+            'default_adapter' => 'graph',
+        ]);
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson('/api/admin/payout-markets/NG/disable', [
+                'reason' => 'Temporarily suspend this market during corridor configuration review.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.country_code', 'NG')
+            ->assertJsonPath('data.enabled', false);
+
+        $this->assertDatabaseHas('payout_markets', [
+            'id' => $market->id,
+            'country_code' => 'NG',
+            'enabled' => false,
+            'changed_by' => $admin->getKey(),
+        ]);
+    }
+
+    public function test_provider_diagnostics_endpoint_returns_safe_adapter_status(): void
+    {
+        config(['services.campay.enabled' => true]);
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->getJson('/api/admin/payment-providers/campay/diagnostics')
+            ->assertOk()
+            ->assertJsonPath('data.identifier', 'campay')
+            ->assertJsonPath('data.registered', true)
+            ->assertJsonMissingPath('data.diagnostics.token')
+            ->assertJsonMissingPath('data.diagnostics.webhook_key');
+    }
+
     private function admin(): User
     {
         return User::factory()->create([

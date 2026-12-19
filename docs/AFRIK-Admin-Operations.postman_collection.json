@@ -1,0 +1,124 @@
+{
+  "info": {
+    "name": "AFRIK Admin Platform Operations API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Read-only AFRIK platform reporting, financial ledger, Bitcoin and Lightning operations endpoints."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://api.example.com"
+    },
+    {
+      "key": "admin_token",
+      "value": ""
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{admin_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Platform Dashboard",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/admin/dashboard",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Ledger Balances",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/admin/ledger/balances",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Ledger Transactions",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/admin/ledger/transactions?per_page=25",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "ledger",
+            "transactions"
+          ],
+          "query": [
+            {
+              "key": "per_page",
+              "value": "25"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Ledger Transaction Detail",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/admin/ledger/transactions/1",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Bitcoin Operations Snapshot",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/admin/operations/bitcoin",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Lightning Operations Snapshot",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/admin/operations/lightning",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ]
+      }
+    }
+  ]
+}

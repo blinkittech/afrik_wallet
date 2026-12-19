@@ -5,41 +5,445 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "base_url", "value": "http://localhost:8000" },
-    { "key": "user_token", "value": "REPLACE_WITH_CUSTOMER_SESSION_TOKEN" },
-    { "key": "app_id", "value": "REPLACE_WITH_APP_ID" },
-    { "key": "key_id", "value": "REPLACE_WITH_KEY_ID" },
-    { "key": "webhook_id", "value": "REPLACE_WITH_WEBHOOK_ID" },
-    { "key": "delivery_id", "value": "REPLACE_WITH_DELIVERY_ID" }
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "user_token",
+      "value": "REPLACE_WITH_CUSTOMER_SESSION_TOKEN"
+    },
+    {
+      "key": "app_id",
+      "value": "REPLACE_WITH_APP_ID"
+    },
+    {
+      "key": "key_id",
+      "value": "REPLACE_WITH_KEY_ID"
+    },
+    {
+      "key": "webhook_id",
+      "value": "REPLACE_WITH_WEBHOOK_ID"
+    },
+    {
+      "key": "delivery_id",
+      "value": "REPLACE_WITH_DELIVERY_ID"
+    },
+    {
+      "key": "secret_key",
+      "value": "REPLACE_WITH_DEVELOPER_SECRET_KEY"
+    },
+    {
+      "key": "idempotency_key",
+      "value": "order-2026-000001"
+    },
+    {
+      "key": "payout_id",
+      "value": "REPLACE_WITH_LOCAL_PAYOUT_ID"
+    }
   ],
   "item": [
     {
       "name": "Applications",
       "item": [
-        { "name": "List apps", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps" } },
-        { "name": "Create app", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"My integration\",\n  \"description\": \"Integration description\",\n  \"website_url\": \"https://merchant.example.com\",\n  \"callback_url\": \"https://merchant.example.com/callback\"\n}" }, "url": "{{base_url}}/api/developer/apps" } },
-        { "name": "View app", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}" } },
-        { "name": "App usage", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/usage" } }
+        {
+          "name": "List apps",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps"
+          }
+        },
+        {
+          "name": "Create app",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"My integration\",\n  \"description\": \"Integration description\",\n  \"website_url\": \"https://merchant.example.com\",\n  \"callback_url\": \"https://merchant.example.com/callback\"\n}"
+            },
+            "url": "{{base_url}}/api/developer/apps"
+          }
+        },
+        {
+          "name": "View app",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}"
+          }
+        },
+        {
+          "name": "App usage",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/usage"
+          }
+        }
       ]
     },
     {
       "name": "App API keys",
       "item": [
-        { "name": "Create test key", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Backend test key\",\n  \"network\": \"test\",\n  \"scopes\": [\"wallet:read\", \"deposits:read\", \"transactions:read\"]\n}" }, "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys" } },
-        { "name": "List app keys", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys" } },
-        { "name": "Update key scopes and expiry", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"scopes\": [\"wallet:read\", \"transactions:read\"],\n  \"expires_at\": \"2027-06-30T23:59:59Z\"\n}" }, "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}" } },
-        { "name": "Rotate key", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}/rotate" } },
-        { "name": "Revoke key", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}/revoke" } }
+        {
+          "name": "Create test key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Backend test key\",\n  \"network\": \"test\",\n  \"scopes\": [\"wallet:read\", \"deposits:read\", \"transactions:read\"]\n}"
+            },
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys"
+          }
+        },
+        {
+          "name": "List app keys",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys"
+          }
+        },
+        {
+          "name": "Update key scopes and expiry",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scopes\": [\"wallet:read\", \"transactions:read\"],\n  \"expires_at\": \"2027-06-30T23:59:59Z\"\n}"
+            },
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}"
+          }
+        },
+        {
+          "name": "Rotate key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}/rotate"
+          }
+        },
+        {
+          "name": "Revoke key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/keys/{{key_id}}/revoke"
+          }
+        }
       ]
     },
     {
       "name": "App webhooks",
       "item": [
-        { "name": "Create test webhook", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Payments webhook\",\n  \"url\": \"https://merchant.example.com/webhooks/afrik\",\n  \"network\": \"test\",\n  \"events\": [\"payment.received\", \"payout.confirmed\", \"lightning.payment.succeeded\"]\n}" }, "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks" } },
-        { "name": "List app webhooks", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks" } },
-        { "name": "Webhook delivery history", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/deliveries" } },
-        { "name": "Retry failed delivery", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/deliveries/{{delivery_id}}/retry" } },
-        { "name": "Rotate webhook secret", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/rotate-secret" } }
+        {
+          "name": "Create test webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Payments webhook\",\n  \"url\": \"https://merchant.example.com/webhooks/afrik\",\n  \"network\": \"test\",\n  \"events\": [\"payment.received\", \"payout.confirmed\", \"lightning.payment.succeeded\"]\n}"
+            },
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks"
+          }
+        },
+        {
+          "name": "List app webhooks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks"
+          }
+        },
+        {
+          "name": "Webhook delivery history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/deliveries"
+          }
+        },
+        {
+          "name": "Retry failed delivery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/deliveries/{{delivery_id}}/retry"
+          }
+        },
+        {
+          "name": "Rotate webhook secret",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/developer/apps/{{app_id}}/webhooks/{{webhook_id}}/rotate-secret"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Provider-neutral local-fiat payouts",
+      "item": [
+        {
+          "name": "List enabled payout corridors",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payout-corridors",
+            "description": "Required scope: local_payouts:read"
+          }
+        },
+        {
+          "name": "List Nigerian banks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/ng/banks",
+            "description": "Required scope: local_payouts:read"
+          }
+        },
+        {
+          "name": "Resolve Nigerian bank account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/ng/resolve-account",
+            "description": "Required scope: local_payouts:quote",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"account_number\": \"0123456789\",\n  \"bank_code\": \"000001\",\n  \"account_type\": \"personal\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create local-fiat payout quote",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/quotes",
+            "description": "Required scope: local_payouts:quote",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"CM\",\n  \"currency_code\": \"XAF\",\n  \"payout_rail\": \"mobile_money\",\n  \"operator\": \"MTN\",\n  \"recipient_details\": {\n    \"phone\": \"237670000000\"\n  },\n  \"amount_mode\": \"XAF\",\n  \"amount\": \"10000\",\n  \"wallet_source\": \"onchain\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List local-fiat payouts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/local-payouts",
+            "description": "Required scope: local_payouts:read"
+          }
+        },
+        {
+          "name": "Read local-fiat payout",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/local-payouts/{{payout_id}}",
+            "description": "Required scope: local_payouts:read"
+          }
+        },
+        {
+          "name": "Authorize local-fiat payout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/local-payouts/{{payout_id}}/authorize",
+            "description": "Required scope: local_payouts:authorize",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
       ]
     }
   ]

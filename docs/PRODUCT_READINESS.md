@@ -9,7 +9,7 @@ This checklist separates source implementation from live operational verificatio
 - Customer Lightning invoice creation, outgoing payment preparation, TOTP authorization, status refresh, cancellation, and reconciliation.
 - Customer BTC-to-local-fiat canonical quote, authorization, payout history, provider settlement, and reconciliation. The active production corridor remains Cameroon/XAF through CamPay; the configurable market registry supports additional reviewed corridors.
 - Developer Mode activation, scoped API key creation, one-time secret display, rotation, revocation, and test-key deletion.
-- Developer API v1 wallet, deposits, transactions, payment requests, Bitcoin payouts, Lightning, Mobile Money, monitoring, and webhook routes.
+- Developer API v1 wallet, deposits, transactions, payment requests, Bitcoin payouts, Lightning, legacy Cameroon Mobile Money, provider-neutral multi-market local-fiat payouts, monitoring, and webhook routes.
 - Administrator user, KYC, developer compliance, provider configuration, payout policy, activity-log, and IP-block routes.
 
 Route availability does not imply that every external system is connected or every operation is enabled.

@@ -54,6 +54,30 @@ class LndRestClient implements LightningNode
         return $this->send('GET', '/v1/getinfo');
     }
 
+    /** Read-only LND on-chain wallet balance. */
+    public function getWalletBalance(): array
+    {
+        return $this->send('GET', '/v1/balance/block');
+    }
+
+    /** Read-only local and remote Lightning channel balances. */
+    public function getChannelBalance(): array
+    {
+        return $this->send('GET', '/v1/balance/channels');
+    }
+
+    /** Read-only channel inventory. */
+    public function listChannels(): array
+    {
+        return $this->send('GET', '/v1/channels');
+    }
+
+    /** Read-only pending channel operations. */
+    public function getPendingChannels(): array
+    {
+        return $this->send('GET', '/v1/channels/pending');
+    }
+
     /**
      * Legacy one-shot invoice helper. Durable application workflows should
      * persist their preimage first and call createInvoiceWithPreimage().

@@ -7,6 +7,14 @@ interface LightningNode
 {
     public function getInfo(): array;
 
+    public function getWalletBalance(): array;
+
+    public function getChannelBalance(): array;
+
+    public function listChannels(): array;
+
+    public function getPendingChannels(): array;
+
     public function createInvoice(int $amountSats, string $memo, int $expirySeconds): array;
 
     /** Create an invoice with a caller-supplied 32-byte preimage for safe recovery. */

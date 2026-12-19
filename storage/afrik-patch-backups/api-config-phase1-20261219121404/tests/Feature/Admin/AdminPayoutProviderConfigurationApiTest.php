@@ -1,0 +1,215 @@
+<?php
+
+namespace Tests\Feature\Admin;
+
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
+use App\Middleware\Providers\Adapters\CamPay\CamPayApiClient;
+use App\Models\PayoutProviderConfiguration;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class AdminPayoutProviderConfigurationApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_admin_can_disable_registered_provider_with_audited_reason(): void
+    {
+        config(['services.fiat_payouts.enabled' => true, 'services.campay.enabled' => true]);
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->patchJson('/api/admin/payment-providers/campay', [
+                'enabled' => false,
+                'reason' => 'Temporarily disable new CamPay payout dispatch during provider maintenance.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.enabled', false)
+            ->assertJsonPath('data.effective', false);
+
+        $this->assertFalse(app(PayoutProviderRegistry::class)->isEnabled('campay'));
+        $this->assertDatabaseHas('payout_provider_configurations', [
+            'identifier' => 'campay', 'enabled' => false, 'changed_by' => $admin->getKey(),
+        ]);
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $admin->getKey(),
+            'event' => 'payments.payout_provider_configuration_updated',
+        ]);
+    }
+
+    public function test_admin_can_narrow_provider_routing_to_code_supported_corridors_and_audit_before_after(): void
+    {
+        config(['services.fiat_payouts.enabled' => true, 'services.campay.enabled' => true]);
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->patchJson('/api/admin/payment-providers/campay', [
+                'operators' => ['MTN'],
+                'reason' => 'Temporarily route only MTN payouts while Orange is under maintenance.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.operators.0', 'MTN')
+            ->assertJsonPath('data.supported_operators.1', 'ORANGE');
+
+        $configuration = PayoutProviderConfiguration::query()->where('identifier', 'campay')->firstOrFail();
+        $this->assertSame(['MTN'], $configuration->operators);
+        $audit = \App\Models\ActivityLog::query()->where('event', 'payments.payout_provider_configuration_updated')->latest('id')->firstOrFail();
+        $this->assertSame(['MTN', 'ORANGE'], $audit->metadata['before']['campay']['operators']);
+        $this->assertSame(['MTN'], $audit->metadata['after']['campay']['operators']);
+        $this->assertSame($admin->getKey(), $configuration->changed_by);
+    }
+
+    public function test_admin_cannot_configure_provider_routing_beyond_registered_adapter_capabilities(): void
+    {
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->patchJson('/api/admin/payment-providers/campay', [
+                'countries' => ['NG'],
+                'reason' => 'Attempt to route payouts through an unsupported country.',
+            ])
+            ->assertUnprocessable();
+
+        $configuration = PayoutProviderConfiguration::query()->where('identifier', 'campay')->firstOrFail();
+        $this->assertSame(['CM'], $configuration->countries);
+    }
+
+    public function test_admin_cannot_activate_an_adapter_that_is_not_registered_in_code(): void
+    {
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->patchJson('/api/admin/payment-providers/unknown-provider', [
+                'enabled' => true,
+                'reason' => 'Attempt to enable an adapter without a reviewed implementation.',
+            ])
+            ->assertNotFound()
+            ->assertJsonPath('error.code', 'provider_adapter_not_registered');
+
+        $this->assertDatabaseMissing('payout_provider_configurations', ['identifier' => 'unknown-provider']);
+    }
+
+    public function test_provider_catalogue_read_reports_effective_enablement_independently_of_default_flag(): void
+    {
+        config(['services.fiat_payouts.enabled' => true, 'services.campay.enabled' => true]);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
+            'enabled' => true, 'is_default' => false,
+        ]);
+        $admin = $this->admin();
+
+        $this->withToken($this->issueToken($admin))
+            ->getJson('/api/admin/payment-providers')
+            ->assertOk()
+            ->assertJsonPath('data.0.identifier', 'campay')
+            ->assertJsonPath('data.0.effective', true);
+    }
+
+    private function admin(): User
+    {
+        return User::factory()->create([
+            'email_verified_at' => now(), 'profile_completed_at' => now(),
+            'two_factor_enabled_at' => now(), 'is_admin' => true,
+        ]);
+    }
+
+    public function test_admin_can_store_encrypted_campay_credentials_without_exposing_secret_values(): void
+    {
+        config([
+            'services.campay.token' => null,
+            'services.campay.username' => null,
+            'services.campay.password' => null,
+            'services.campay.webhook_key' => null,
+        ]);
+        $admin = $this->admin();
+        $secrets = [
+            'token' => 'campay-private-api-token',
+            'webhook_key' => 'campay-private-webhook-secret',
+        ];
+
+        $response = $this->withToken($this->issueToken($admin))
+            ->patchJson('/api/admin/payment-providers/campay', [
+                'credentials' => $secrets,
+                'reason' => 'Configure CamPay API and webhook credentials for the approved payout corridor.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.configured_credentials.token', true)
+            ->assertJsonPath('data.configured_credentials.webhook_key', true);
+
+        $response->assertDontSee('campay-private-api-token');
+        $response->assertDontSee('campay-private-webhook-secret');
+
+        $configuration = PayoutProviderConfiguration::query()->where('identifier', 'campay')->firstOrFail();
+        $this->assertSame($secrets, $configuration->settings['credentials']);
+
+        $rawSettings = \Illuminate\Support\Facades\DB::table('payout_provider_configurations')
+            ->where('identifier', 'campay')->value('settings');
+        $this->assertIsString($rawSettings);
+        $this->assertStringNotContainsString('campay-private-api-token', $rawSettings);
+        $this->assertStringNotContainsString('campay-private-webhook-secret', $rawSettings);
+
+        $audit = \App\Models\ActivityLog::query()
+            ->where('event', 'payments.payout_provider_configuration_updated')->latest('id')->firstOrFail();
+        $this->assertSame(['token', 'webhook_key'], $audit->metadata['credential_fields_updated']);
+        $this->assertStringNotContainsString('campay-private-api-token', json_encode($audit->metadata));
+    }
+
+    public function test_campay_adapter_uses_encrypted_database_credentials_and_reports_configuration(): void
+    {
+        config([
+            'services.campay.token' => null,
+            'services.campay.username' => null,
+            'services.campay.password' => null,
+            'services.campay.webhook_key' => null,
+        ]);
+
+        $configuration = PayoutProviderConfiguration::query()->where('identifier', 'campay')->firstOrFail();
+        $configuration->settings = [
+            'credentials' => [
+                'token' => 'database-campay-token',
+                'webhook_key' => 'database-webhook-secret',
+            ],
+        ];
+        $configuration->save();
+
+        $diagnostics = app(CamPayApiClient::class)->diagnostics();
+
+        $this->assertTrue($diagnostics['credentials_configured']);
+        $this->assertTrue($diagnostics['webhook_verification_configured']);
+        $this->assertArrayNotHasKey('token', $diagnostics);
+        $this->assertArrayNotHasKey('webhook_key', $diagnostics);
+    }
+
+    public function test_provider_catalogue_exposes_supported_countries_currencies_and_safe_credential_status(): void
+    {
+        config([
+            'services.campay.token' => null,
+            'services.campay.username' => null,
+            'services.campay.password' => null,
+            'services.campay.webhook_key' => null,
+        ]);
+        $configuration = PayoutProviderConfiguration::query()->where('identifier', 'campay')->firstOrFail();
+        $configuration->settings = ['credentials' => ['token' => 'private-token']];
+        $configuration->save();
+
+        $admin = $this->admin();
+        $this->withToken($this->issueToken($admin))
+            ->getJson('/api/admin/payment-providers')
+            ->assertOk()
+            ->assertJsonPath('data.0.supported_countries.0', 'CM')
+            ->assertJsonPath('data.0.supported_currencies.0', 'XAF')
+            ->assertJsonPath('data.0.credential_fields.token', 'API token')
+            ->assertJsonPath('data.0.configured_credentials.token', true)
+            ->assertJsonMissing(['token' => 'private-token']);
+    }
+
+    private function issueToken(User $user): string
+    {
+        $token = Str::random(80);
+        $user->forceFill([
+            'api_token_hash' => hash('sha256', $token),
+            'api_token_expires_at' => now()->addDay(),
+        ])->save();
+        return $token;
+    }
+}

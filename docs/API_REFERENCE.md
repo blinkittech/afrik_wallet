@@ -1,6 +1,6 @@
 # AFRIK API reference
 
-> Route inventory generated from this source archive using Laravel route registration. It documents **180 API routes**. The route table is authoritative for method, path, controller action, and middleware. Request validation and response fields are implemented in the referenced controller and Form Request classes. This document intentionally does not invent payload fields where the implementation does not declare them.
+> Route inventory generated from this source archive using Laravel route registration. It documents **186 API routes**. The route table is authoritative for method, path, controller action, and middleware. Request validation and response fields are implemented in the referenced controller and Form Request classes. This document intentionally does not invent payload fields where the implementation does not declare them.
 
 ## Base URL
 
@@ -75,6 +75,8 @@ All routes are relative to the deployed application host. The API prefix is `/ap
 | `POST` | `/api/mobile-money/quotes/preview` | Customer bearer + ready account | `UserMobileMoneyController@preview` |
 | `GET` | `/api/mobile-money/rates` | Customer bearer + ready account | `UserMobileMoneyController@rates` |
 | `GET` | `/api/payout-corridors` | Customer bearer + ready account | `UserPayoutCorridorController@index` |
+| `GET` | `/api/payouts/ng/banks` | Customer bearer + ready account | `GraphNipController@banks` |
+| `POST` | `/api/payouts/ng/resolve-account` | Customer bearer + ready account | `GraphNipController@resolveAccount` |
 | `GET` | `/api/payouts` | Customer bearer + ready account | `UserPayoutTransactionController@index` |
 | `POST` | `/api/payouts/quotes` | Customer bearer + ready account | `UserPayoutTransactionController@quote` |
 | `GET` | `/api/payouts/{payout}` | Customer bearer + ready account | `UserPayoutTransactionController@show` |
@@ -156,6 +158,17 @@ The legacy `/api/mobile-money/*` routes remain available for the Cameroon compat
 
 ## Versioned Developer API v1
 
+Provider-neutral local-fiat payout routes:
+
+| `GET` | `/api/v1/payout-corridors` | Developer key + `local_payouts:read` | `DeveloperLocalPayoutsController@corridors` |
+| `GET` | `/api/v1/payouts/ng/banks` | Developer key + `local_payouts:read` | `GraphNipController@banks` |
+| `POST` | `/api/v1/payouts/ng/resolve-account` | Developer key + `local_payouts:quote` | `GraphNipController@resolveAccount` |
+| `POST` | `/api/v1/payouts/quotes` | Developer key + `local_payouts:quote` | `DeveloperLocalPayoutsController@quote` |
+| `GET` | `/api/v1/local-payouts` | Developer key + `local_payouts:read` | `DeveloperLocalPayoutsController@index` |
+| `GET` | `/api/v1/local-payouts/{payout}` | Developer key + `local_payouts:read` | `DeveloperLocalPayoutsController@show` |
+| `POST` | `/api/v1/local-payouts/{payout}/authorize` | Developer key + `local_payouts:authorize` | `DeveloperLocalPayoutsController@authorize` |
+
+
 | Method | Endpoint | Access | Handler |
 |---|---|---|---|
 | `GET` | `/api/v1/deposits` | Developer API key | `DeveloperDepositsController@index` |
@@ -232,6 +245,11 @@ The legacy `/api/mobile-money/*` routes remain available for the Cameroon compat
 | `POST` | `/api/admin/kyc/applications/{profile}/suspend` | Admin bearer (`kyc.review`) | `CustomerKycController@suspend` |
 | `GET` | `/api/admin/me/permissions` | Admin bearer | `AdminRoleController@mine` |
 | `GET` | `/api/admin/payment-providers` | Admin bearer (`providers.read`) | `PayoutProviderConfigurationController@index` |
+| `GET` | `/api/admin/payout-markets` | Admin bearer (`providers.read`) | `PayoutMarketConfigurationController@index` |
+| `PUT` | `/api/admin/payout-markets` | Admin bearer (`providers.manage`) | `PayoutMarketConfigurationController@saveMarket` |
+| `PUT` | `/api/admin/payout-markets/currencies` | Admin bearer (`providers.manage`) | `PayoutMarketConfigurationController@saveCurrency` |
+| `POST` | `/api/admin/payout-markets/rates` | Admin bearer (`providers.manage`) | `PayoutMarketConfigurationController@saveRate` |
+| `PUT` | `/api/admin/payment-providers/{providerIdentifier}/environment` | Admin bearer (`providers.manage`) | `PayoutMarketConfigurationController@saveEnvironment` |
 | `PATCH` | `/api/admin/payment-providers/{providerIdentifier}` | Admin bearer (`providers.manage`) | `PayoutProviderConfigurationController@update` |
 | `GET` | `/api/admin/payout-transactions` | Admin bearer (`payouts.read`) | `PayoutTransactionController@index` |
 | `GET` | `/api/admin/payout-transactions/{payout}` | Admin bearer (`payouts.read`) | `PayoutTransactionController@show` |
@@ -294,3 +312,17 @@ See [Provider integration and self-hosted configuration](PROVIDER_INTEGRATION.md
 - [API testing](API_TESTING.md)
 - [Lightning integration](LIGHTNING-INTEGRATION.md)
 - [Provider registry](PROVIDER_INTEGRATION.md)
+
+
+## Platform reporting and node operations (Phase 13)
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/api/admin/dashboard` | Admin bearer + `dashboard.read` | Platform counts, payout status counts and posted ledger balances |
+| `GET` | `/api/admin/ledger/balances` | Admin bearer + `ledger.read` | Journal-derived balances by account type, asset and network |
+| `GET` | `/api/admin/ledger/transactions` | Admin bearer + `ledger.read` | Filtered and paginated posted global journals |
+| `GET` | `/api/admin/ledger/transactions/{id}` | Admin bearer + `ledger.read` | Posted journal detail and entries |
+| `GET` | `/api/admin/operations/bitcoin` | Admin bearer + `bitcoin.operations.read` | Read-only Bitcoin Core chain, network and wallet snapshot |
+| `GET` | `/api/admin/operations/lightning` | Admin bearer + `lightning.operations.read` | Read-only LND node, balance and channel snapshot |
+
+These operations endpoints are read-only. They never submit transactions, payments, payouts, or ledger mutations. See [Platform administrator API](PLATFORM_ADMIN_API.md) and [Administrator API](ADMIN_API.md).

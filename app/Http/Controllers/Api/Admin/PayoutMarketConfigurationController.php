@@ -7,6 +7,7 @@ use App\Models\PayoutCurrencyRate;
 use App\Models\PayoutMarket;
 use App\Models\PayoutMarketCurrency;
 use App\Models\PayoutProviderEnvironment;
+use App\Services\Activity\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +74,44 @@ class PayoutMarketConfigurationController extends Controller
             'minimum_payout_minor' => $data['minimum_payout_minor'] ?? null, 'maximum_payout_minor' => $data['maximum_payout_minor'] ?? null,
         ]);
         return response()->json(['success' => true, 'data' => ['id' => $currency->id]]);
+    }
+
+    /** Disable a country without deleting historical payout or audit references. */
+    public function disableMarket(Request $request, string $country): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:2000']]);
+        $market = PayoutMarket::query()->where('country_code', strtoupper($country))->firstOrFail();
+        $market->forceFill([
+            'enabled' => false,
+            'changed_by' => $request->user()->getKey(),
+            'change_reason' => trim($data['reason']),
+        ])->save();
+
+        return response()->json(['success' => true, 'data' => ['country_code' => $market->country_code, 'enabled' => false]]);
+    }
+
+    /** Disable a currency/rail configuration without deleting historical references. */
+    public function disableCurrency(Request $request, string $country, int $currency, ActivityLogger $activity): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:2000']]);
+        $market = PayoutMarket::query()->where('country_code', strtoupper($country))->firstOrFail();
+        $record = PayoutMarketCurrency::query()->where('payout_market_id', $market->id)->findOrFail($currency);
+        $record->forceFill(['enabled' => false])->save();
+        $activity->log(
+            'payments.payout_market_currency_disabled',
+            $request->user(),
+            'A payout market currency and rail configuration was disabled.',
+            ['country_code' => $market->country_code, 'currency_code' => $record->currency_code, 'adapter_identifier' => $record->adapter_identifier, 'payout_rail' => $record->payout_rail, 'reason' => trim($data['reason'])],
+            $request,
+        );
+
+        return response()->json(['success' => true, 'data' => [
+            'country_code' => $market->country_code,
+            'currency_code' => $record->currency_code,
+            'adapter_identifier' => $record->adapter_identifier,
+            'payout_rail' => $record->payout_rail,
+            'enabled' => false,
+        ]]);
     }
 
     public function saveRate(Request $request): JsonResponse

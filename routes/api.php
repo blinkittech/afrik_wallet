@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\V1\DeveloperPaymentRequestsController;
 use App\Http\Controllers\Api\V1\DeveloperPayoutsController;
 use App\Http\Controllers\Api\V1\DeveloperLightningController;
 use App\Http\Controllers\Api\V1\DeveloperMobileMoneyController;
+use App\Http\Controllers\Api\V1\DeveloperLocalPayoutsController;
 
 use Illuminate\Support\Facades\Route;
 
@@ -196,6 +197,12 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     ->name('api.admin.')
     ->group(function (): void {
         Route::get('/me/permissions', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'mine'])->name('me.permissions');
+        Route::get('/dashboard', [\App\Http\Controllers\Api\Admin\PlatformReportingController::class, 'overview'])->middleware('admin.permission:dashboard.read')->name('dashboard');
+        Route::get('/ledger/balances', [\App\Http\Controllers\Api\Admin\PlatformReportingController::class, 'balances'])->middleware('admin.permission:ledger.read')->name('ledger.balances');
+        Route::get('/ledger/transactions', [\App\Http\Controllers\Api\Admin\PlatformReportingController::class, 'transactions'])->middleware('admin.permission:ledger.read')->name('ledger.transactions.index');
+        Route::get('/ledger/transactions/{ledgerTransaction}', [\App\Http\Controllers\Api\Admin\PlatformReportingController::class, 'show'])->whereNumber('ledgerTransaction')->middleware('admin.permission:ledger.read')->name('ledger.transactions.show');
+        Route::get('/operations/bitcoin', [\App\Http\Controllers\Api\Admin\BitcoinOperationsController::class, 'show'])->middleware('admin.permission:bitcoin.operations.read')->name('operations.bitcoin');
+        Route::get('/operations/lightning', [\App\Http\Controllers\Api\Admin\LightningOperationsController::class, 'show'])->middleware('admin.permission:lightning.operations.read')->name('operations.lightning');
         Route::get('/permissions', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'permissions'])->middleware('admin.permission:roles.read')->name('permissions.index');
         Route::get('/roles', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'index'])->middleware('admin.permission:roles.read')->name('roles.index');
         Route::get('/roles/{role}', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'show'])->middleware('admin.permission:roles.read')->name('roles.show');
@@ -223,11 +230,14 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
         });
 
         Route::get('/payment-providers', [PayoutProviderConfigurationController::class, 'index'])->middleware('admin.permission:providers.read')->name('payment-providers.index');
+        Route::get('/payment-providers/{providerIdentifier}/diagnostics', [PayoutProviderConfigurationController::class, 'diagnostics'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.read')->name('payment-providers.diagnostics');
         Route::patch('/payment-providers/{providerIdentifier}', [PayoutProviderConfigurationController::class, 'update'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.manage')->name('payment-providers.update');
 
         Route::get('/payout-markets', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'index'])->middleware('admin.permission:providers.read')->name('payout-markets.index');
         Route::put('/payout-markets', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveMarket'])->middleware('admin.permission:providers.manage')->name('payout-markets.save');
+        Route::post('/payout-markets/{country}/disable', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'disableMarket'])->where('country', '[A-Za-z]{2}')->middleware('admin.permission:providers.manage')->name('payout-markets.disable');
         Route::put('/payout-markets/currencies', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveCurrency'])->middleware('admin.permission:providers.manage')->name('payout-markets.currencies.save');
+        Route::post('/payout-markets/{country}/currencies/{currency}/disable', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'disableCurrency'])->where('country', '[A-Za-z]{2}')->whereNumber('currency')->middleware('admin.permission:providers.manage')->name('payout-markets.currencies.disable');
         Route::post('/payout-markets/rates', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveRate'])->middleware('admin.permission:providers.manage')->name('payout-markets.rates.save');
         Route::put('/payment-providers/{providerIdentifier}/environment', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveEnvironment'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.manage')->name('payment-providers.environment.save');
 
@@ -457,6 +467,22 @@ Route::prefix('v1')
         Route::post('/lightning/invoices/{payment}/cancel', [DeveloperLightningController::class, 'cancelInvoice'])
             ->whereNumber('payment')
             ->middleware(EnsureDeveloperApiScope::class . ':lightning:receive');
+
+        // Provider-neutral local-fiat payouts. These routes are isolated by developer app/key metadata.
+        Route::get('/payout-corridors', [DeveloperLocalPayoutsController::class, 'corridors'])
+            ->middleware(EnsureDeveloperApiScope::class . ':local_payouts:read');
+        Route::get('/payouts/ng/banks', [\App\Http\Controllers\Api\GraphNipController::class, 'banks'])
+            ->middleware(EnsureDeveloperApiScope::class . ':local_payouts:read');
+        Route::post('/payouts/ng/resolve-account', [\App\Http\Controllers\Api\GraphNipController::class, 'resolveAccount'])
+            ->middleware([EnsureDeveloperApiScope::class . ':local_payouts:quote', 'throttle:20,1']);
+        Route::post('/payouts/quotes', [DeveloperLocalPayoutsController::class, 'quote'])
+            ->middleware(EnsureDeveloperApiScope::class . ':local_payouts:quote');
+        Route::get('/local-payouts', [DeveloperLocalPayoutsController::class, 'index'])
+            ->middleware(EnsureDeveloperApiScope::class . ':local_payouts:read');
+        Route::get('/local-payouts/{payout}', [DeveloperLocalPayoutsController::class, 'show'])
+            ->whereNumber('payout')->middleware(EnsureDeveloperApiScope::class . ':local_payouts:read');
+        Route::post('/local-payouts/{payout}/authorize', [DeveloperLocalPayoutsController::class, 'authorize'])
+            ->whereNumber('payout')->middleware(EnsureDeveloperApiScope::class . ':local_payouts:authorize');
 
         // Cameroon BTC-to-XAF Mobile Money payouts. Only internal wallet
         // funding is exposed through the Developer API in this release.

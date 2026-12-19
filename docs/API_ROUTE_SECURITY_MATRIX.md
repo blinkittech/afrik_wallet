@@ -1,6 +1,6 @@
 # API route security matrix
 
-This matrix is generated from the registered route table in this source snapshot (180 API routes). It is a route-level access inventory, not a substitute for controller authorization and validation.
+This matrix is generated from the registered route table in this source snapshot (186 API routes). It is a route-level access inventory, not a substitute for controller authorization and validation.
 
 ## Customer identity and authentication
 
@@ -108,6 +108,15 @@ This matrix is generated from the registered route table in this source snapshot
 
 ## Versioned Developer API v1
 
+| `GET` | `/api/v1/payout-corridors` | Developer API key, app/key isolation, `local_payouts:read` |
+| `GET` | `/api/v1/payouts/ng/banks` | Developer API key, `local_payouts:read`, provider environment configuration |
+| `POST` | `/api/v1/payouts/ng/resolve-account` | Developer API key, `local_payouts:quote`, 20/minute throttle, provider environment configuration |
+| `POST` | `/api/v1/payouts/quotes` | Developer API key, app/key isolation, `local_payouts:quote`, scoped idempotency |
+| `GET` | `/api/v1/local-payouts` | Developer API key, app/key isolation, `local_payouts:read` |
+| `GET` | `/api/v1/local-payouts/{payout}` | Developer API key, app/key isolation, `local_payouts:read` |
+| `POST` | `/api/v1/local-payouts/{payout}/authorize` | Developer API key, app/key isolation, `local_payouts:authorize`, TOTP, rate limit, canonical compliance and ledger controls |
+
+
 | Method | Endpoint | Required access |
 |---|---|---|
 | `GET` | `/api/v1/deposits` | Developer API key |
@@ -184,6 +193,11 @@ This matrix is generated from the registered route table in this source snapshot
 | `POST` | `/api/admin/kyc/applications/{profile}/suspend` | Admin bearer (`kyc.review`) |
 | `GET` | `/api/admin/me/permissions` | Admin bearer |
 | `GET` | `/api/admin/payment-providers` | Admin bearer (`providers.read`) |
+| `GET` | `/api/admin/payout-markets` | Admin bearer (`providers.read`) |
+| `PUT` | `/api/admin/payout-markets` | Admin bearer (`providers.manage`) |
+| `PUT` | `/api/admin/payout-markets/currencies` | Admin bearer (`providers.manage`) |
+| `POST` | `/api/admin/payout-markets/rates` | Admin bearer (`providers.manage`) |
+| `PUT` | `/api/admin/payment-providers/{providerIdentifier}/environment` | Admin bearer (`providers.manage`) |
 | `PATCH` | `/api/admin/payment-providers/{providerIdentifier}` | Admin bearer (`providers.manage`) |
 | `GET` | `/api/admin/payout-transactions` | Admin bearer (`payouts.read`) |
 | `GET` | `/api/admin/payout-transactions/{payout}` | Admin bearer (`payouts.read`) |
@@ -219,3 +233,15 @@ This matrix is generated from the registered route table in this source snapshot
 - Mainnet Developer API access requires explicit live-compliance approval.
 - Administrator access is not a separate login identity. It is an elevated capability on an existing user account and is further restricted by permission middleware.
 - Provider webhooks are not customer or developer endpoints. The callback handler verifies the provider signature, requires the previously recorded canonical provider reference, queries the provider status API, and refuses to change payout state when the provider lookup is unavailable or disagrees with the callback. The route is throttled at 300 requests per minute per source IP.
+
+
+## Platform reporting and node operations
+
+| Method | Endpoint | Required access |
+|---|---|---|
+| `GET` | `/api/admin/dashboard` | Admin bearer (`dashboard.read`) |
+| `GET` | `/api/admin/ledger/balances` | Admin bearer (`ledger.read`) |
+| `GET` | `/api/admin/ledger/transactions` | Admin bearer (`ledger.read`) |
+| `GET` | `/api/admin/ledger/transactions/{ledgerTransaction}` | Admin bearer (`ledger.read`) |
+| `GET` | `/api/admin/operations/bitcoin` | Admin bearer (`bitcoin.operations.read`) |
+| `GET` | `/api/admin/operations/lightning` | Admin bearer (`lightning.operations.read`) |

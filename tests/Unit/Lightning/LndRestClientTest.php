@@ -81,6 +81,30 @@ class LndRestClientTest extends TestCase
     }
 
 
+    public function test_it_exposes_read_only_wallet_and_channel_operation_endpoints(): void
+    {
+        Http::fake([
+            'https://127.0.0.1:8080/v1/balance/block' => Http::response(['confirmed_balance' => '5000', 'unconfirmed_balance' => '10']),
+            'https://127.0.0.1:8080/v1/balance/channels' => Http::response(['balance' => '3000', 'pending_open_balance' => '200']),
+            'https://127.0.0.1:8080/v1/channels' => Http::response(['channels' => [['active' => true]]]),
+            'https://127.0.0.1:8080/v1/channels/pending' => Http::response(['pending_open_channels' => []]),
+        ]);
+
+        $client = new LndRestClient();
+        $this->assertSame('5000', $client->getWalletBalance()['confirmed_balance']);
+        $this->assertSame('3000', $client->getChannelBalance()['balance']);
+        $this->assertCount(1, $client->listChannels()['channels']);
+        $this->assertSame([], $client->getPendingChannels()['pending_open_channels']);
+
+        foreach ([
+            '/v1/balance/block', '/v1/balance/channels', '/v1/channels', '/v1/channels/pending',
+        ] as $path) {
+            Http::assertSent(fn ($request) => $request->method() === 'GET'
+                && parse_url($request->url(), PHP_URL_PATH) === $path
+                && $request->hasHeader('Grpc-Metadata-macaroon', bin2hex('test-macaroon-bytes')));
+        }
+    }
+
     public function test_it_looks_up_invoice_using_hex_payment_hash_path_parameter(): void
     {
         $paymentHash = str_repeat('ab', 32);

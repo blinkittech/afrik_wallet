@@ -220,3 +220,7 @@ The customer authorizes the immutable quote with the existing TOTP workflow. The
 ## Current production availability
 
 The code in this release ships with Cameroon (`CM`), XAF, Mobile Money, MTN/Orange and the CamPay adapter. The generic market registry and quote path are implemented, but other countries are not production-enabled by this patch. A new country requires its own reviewed adapter and the complete operational, compliance and sandbox validation listed above.
+
+## Nigeria Graph NIP adapter status
+
+The Graph adapter is implemented and registered for `NG`, `NGN`, and the operatorless `nip_bank_transfer` rail. Customer bank discovery and account-name resolution are available through `/api/payouts/ng/banks` and `/api/payouts/ng/resolve-account`. The NG corridor is configured through the database-backed administrator market/currency/rate APIs and is not enabled by adapter registration alone. Production activation remains gated on provider fee clarification, sandbox reconciliation, environment isolation, timeout recovery and duplicate/mismatch protection.

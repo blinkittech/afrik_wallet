@@ -4,7 +4,7 @@ Build Bitcoin payment and wallet integrations using AFRIK infrastructure.
 
 ## 1. Overview
 
-The AFRIK Developer API provides programmatic access to Bitcoin wallet operations, receiving addresses, transaction history, payment requests, and Bitcoin payouts.
+The AFRIK Developer API provides programmatic access to Bitcoin wallet operations, receiving addresses, transaction history, payment requests, Bitcoin payouts, Lightning operations, and provider-neutral local-fiat payouts.
 
 All API responses use JSON.
 
@@ -75,6 +75,9 @@ Each API key is limited to its assigned scopes.
 | `mobile_money:quote` | Create Cameroon BTC-to-XAF local-fiat quotes |
 | `mobile_money:read` | Read Mobile Money payout status and history |
 | `mobile_money:authorize` | Authorize Mobile Money payout workflows |
+| `local_payouts:read` | Read enabled provider-neutral payout corridors and payout status |
+| `local_payouts:quote` | Create local-fiat payout quotes and resolve supported beneficiaries |
+| `local_payouts:authorize` | Authorize local-fiat payouts with account 2FA |
 
 A request without the required scope is rejected.
 
@@ -700,9 +703,65 @@ The quote idempotency claim is stored independently from payment records. Reusin
 
 ### Corridor availability
 
-Cameroon XAF, MTN and Orange are the only local Mobile Money corridor currently exposed. NGN (Nigeria), KES (Kenya) and GHS (Ghana) are coming soon and are not enabled for payouts.
+These legacy Mobile Money endpoints are limited to the Cameroon XAF corridor. Other configured markets must use the provider-neutral local-fiat payout API described above.
 
 ---
+
+## Provider-neutral local-fiat payout API
+
+New multi-market integrations should use the canonical local-fiat API rather than the legacy Cameroon-only `/mobile-money/*` endpoints. These endpoints use the same configured corridor registry, FX rates, fee configuration, quote expiry, TOTP authorization, KYC, transaction limits, risk review, ledger debit, provider dispatch and reconciliation as the AFRIK customer API. A Developer API key cannot bypass any of those controls.
+
+| Method | Endpoint | Scope |
+|---|---|---|
+| `GET` | `/api/v1/payout-corridors` | `local_payouts:read` |
+| `GET` | `/api/v1/payouts/ng/banks` | `local_payouts:read` |
+| `POST` | `/api/v1/payouts/ng/resolve-account` | `local_payouts:quote` |
+| `POST` | `/api/v1/payouts/quotes` | `local_payouts:quote` |
+| `GET` | `/api/v1/local-payouts` | `local_payouts:read` |
+| `GET` | `/api/v1/local-payouts/{payout}` | `local_payouts:read` |
+| `POST` | `/api/v1/local-payouts/{payout}/authorize` | `local_payouts:authorize` |
+
+The corridor catalogue is the live allowlist. Do not hardcode countries, currencies, operators, rails or recipient fields. Nigerian bank discovery and account resolution are available through the scoped endpoints above when the Graph/NIP corridor is configured. They do not enable the corridor or enable Graph production.
+
+Quote request fields: `country_code`, `currency_code`, `payout_rail`, optional `operator` (empty for operatorless rails), optional `recipient_reference`, `recipient_details`, `amount_mode` (`BTC` or the corridor currency), `amount` as a decimal string, and optional `wallet_source` (`onchain` or `lightning`). Set a client `Idempotency-Key` containing 8 to 120 letters, digits, dots, underscores, colons or hyphens. AFRIK deterministically scopes the key to the developer application (or individual legacy key) and account. An identical retry returns the existing quote. Reusing the key with a different payload returns HTTP 409.
+
+Example quote:
+
+```http
+POST /api/v1/payouts/quotes
+Authorization: Bearer YOUR_SECRET_KEY
+Idempotency-Key: order-2026-000001
+Content-Type: application/json
+```
+
+```json
+{
+  "country_code": "CM",
+  "currency_code": "XAF",
+  "payout_rail": "mobile_money",
+  "operator": "MTN",
+  "recipient_details": {"phone": "237670000000"},
+  "amount_mode": "XAF",
+  "amount": "10000",
+  "wallet_source": "onchain"
+}
+```
+
+The response returns integer satoshis and fiat minor-unit amounts, the fees, recipient details, provider-neutral reference, quote expiry and current lifecycle status. The quote does not debit the wallet. Authorize with the owning AFRIK account's current six-digit authenticator code:
+
+```http
+POST /api/v1/local-payouts/123/authorize
+Authorization: Bearer YOUR_SECRET_KEY
+Content-Type: application/json
+```
+
+```json
+{"code":"123456"}
+```
+
+The list and detail routes are isolated to the API key's developer app. Legacy account-level keys are isolated to the individual key. A different app or key cannot read or authorize the record. On-chain payouts are bound to the API key's Bitcoin network. Lightning payouts are bound to the key's configured Lightning network.
+
+`processing`, `provider_unknown` and `compliance_review` are non-terminal. Always read the payout detail endpoint after authorization and do not submit a second quote because a request timed out. Only `settled` confirms successful provider delivery. `failed` is terminal only after AFRIK has reconciled the provider outcome and any required refund.
 
 ## Multiple applications and app-scoped credentials
 

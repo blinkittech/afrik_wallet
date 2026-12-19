@@ -24,6 +24,9 @@ final class DeveloperApiScopeCatalog
             'mobile_money:quote' => ['label' => 'Quote Mobile Money payouts', 'description' => 'Request supported BTC-to-local-fiat payout quotes.'],
             'mobile_money:read' => ['label' => 'Read Mobile Money payouts', 'description' => 'Read Mobile Money payout records and status.'],
             'mobile_money:authorize' => ['label' => 'Authorize Mobile Money payouts', 'description' => 'Authorize eligible Mobile Money payouts under existing compliance and security controls.'],
+            'local_payouts:read' => ['label' => 'Read local-fiat payouts', 'description' => 'Read enabled provider-neutral payout corridors and local-fiat payout status for this application.'],
+            'local_payouts:quote' => ['label' => 'Create local-fiat payout quotes', 'description' => 'Create provider-neutral local-fiat payout quotes for enabled corridors.'],
+            'local_payouts:authorize' => ['label' => 'Authorize local-fiat payouts', 'description' => 'Authorize eligible local-fiat payouts using the account second factor and existing compliance controls.'],
         ];
     }
 
