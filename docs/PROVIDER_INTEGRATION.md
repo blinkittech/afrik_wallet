@@ -24,6 +24,7 @@ The current implementation includes:
 - `PayoutWebhookHandler`, the optional webhook contract.
 - `PayoutProviderDiagnostics`, the optional provider diagnostics contract.
 - `PayoutRailCapabilities`, the optional payout-rail declaration.
+- `PayoutRecipientSchema`, the adapter-owned recipient field contract.
 - `ConfigurablePayoutProvider`, the optional contract for administrator-managed credential fields.
 - `PayoutProviderRegistry`, the explicit runtime registry and capability filter.
 - `PayoutProviderConfiguration`, the database-backed operational configuration model.
@@ -33,24 +34,22 @@ The current implementation includes:
 
 ### Currently registered adapter
 
-The current `config/middleware.php` registers only `campay`, using `CamPayPayoutAdapter`.
-
-The adapter declares:
+The current `config/middleware.php` registers the reviewed `campay` and `graph` adapters. Their declared capabilities are:
 - Country: `CM`.
 - Currency: `XAF`.
 - Operators: `MTN`, `ORANGE`.
 - Rail: `mobile_money`.
 
-These are the adapter's implemented capabilities, not an unrestricted list of corridors. Database configuration can narrow these lists. It cannot add unsupported values.
+Graph declares Nigeria (NG), Nigerian naira (NGN), and `nip_bank_transfer`. CamPay declares Cameroon (CM), XAF, MTN/ORANGE and `mobile_money`. These are adapter capabilities, not an unrestricted list of corridors. Database configuration can narrow them, but cannot add unsupported values.
 
-Customer-facing corridors are now resolved from the code-owned `middleware.markets` catalogue intersected with registered, enabled provider capabilities and an approved FX rate. A corridor is advertised only when all of these are true:
+Customer-facing corridors are resolved from database-backed `payout_markets` and `payout_market_currencies`, intersected with registered, enabled provider capabilities and an approved FX rate. The legacy static `middleware.markets` catalogue is not a runtime source. A corridor is advertised only when all of these are true:
 
-1. The market, currency and payout rail are enabled in code configuration.
+1. The market, currency and payout rail are enabled in the database.
 2. The adapter is explicitly registered in `config/middleware.php`.
 3. The adapter declares the country, currency, operator and rail.
 4. The provider deployment switch and database approval are enabled.
 5. An administrator/deployment-approved USD-to-currency rate is configured.
-6. The market defines a recipient schema, currency minor-unit exponent, fees and amount bounds.
+6. The market defines an adapter-compatible recipient schema, currency minor-unit exponent, fees and amount bounds.
 
 Customer applications retrieve executable corridors from `GET /api/payout-corridors`. The response includes country/currency names, minor-unit precision, rails, enabled operators, provider identifiers and recipient field metadata. Adapter capabilities alone are never advertised as an executable customer corridor.
 
@@ -67,6 +66,7 @@ To add another payment provider:
 5. Implement `PayoutWebhookHandler` if the provider uses webhooks.
 6. Implement `PayoutProviderDiagnostics` if the adapter can report configuration or operational diagnostics.
 7. Implement `PayoutRailCapabilities` to declare supported rails.
+8. Implement `PayoutRecipientSchema` to declare adapter-owned required and optional recipient fields.
 8. Implement `ConfigurablePayoutProvider` if administrator-managed encrypted credentials are required. Return only the allowed credential keys and safe labels from `credentialFields()`.
 9. Add the adapter class to `middleware.payout_providers` in `config/middleware.php`.
 10. Register required adapter dependencies in `AppServiceProvider` if they are not automatically resolvable.

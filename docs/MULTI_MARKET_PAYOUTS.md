@@ -8,7 +8,7 @@ Adding a country must not require adding country-specific execution logic to the
 
 ## What is shipped
 
-- A code-owned market registry at `middleware.markets`.
+- Database-backed country, currency, corridor and payout-rail configuration in `payout_markets` and `payout_market_currencies`.
 - Country, currency, payout-rail and operator definitions.
 - Currency minor-unit precision, from zero to three decimal places.
 - Per-corridor recipient field schemas and validation patterns.
@@ -25,18 +25,18 @@ The customer-facing legacy `/api/mobile-money/*` endpoints remain for backwards 
 
 A corridor is not available merely because a provider advertises a country. All of the following are required:
 
-1. The country, currency and payout rail are present and enabled in `config/middleware.php`.
+1. The country, currency and payout rail are present and enabled in the database-backed Admin configuration.
 2. The provider adapter is reviewed and explicitly registered in `middleware.payout_providers`.
 3. The adapter declares the exact country, currency, operator and rail.
 4. Its provider deployment switch is enabled.
 5. Its database provider catalogue record is synchronized and explicitly enabled.
-6. The required USD-to-currency rate is configured.
+6. The required database-backed USD-to-currency rate is configured.
 7. Recipient fields and validation are defined.
 8. Country/currency compliance policy and transaction limits are configured.
 9. Provider credentials, webhook verification and status reconciliation are tested.
 10. End-to-end tests pass in a sandbox before production activation.
 
-The provider database configuration may narrow code-declared adapter capabilities. It cannot expand them.
+The provider database configuration may narrow code-declared adapter capabilities. It cannot expand them. The legacy static market catalogue is imported for compatibility but is not consulted for runtime corridor discovery, quoting or execution.
 
 ## Configure a currency rate
 
@@ -54,7 +54,7 @@ Rates must be obtained from the deployment's approved source and updated through
 
 ## Define a market
 
-Add a market definition to `config/middleware.php` under `markets`. Example only, this does not register or enable a Nigeria provider:
+Create or update a country and its currencies/rails through the protected AFRIK Admin API. Do not add new runtime corridors to `config/middleware.php`. The following historical configuration example is retained only to explain the shape of the original imported market catalogue, it is not the active configuration workflow:
 
 ```php
 'NG' => [

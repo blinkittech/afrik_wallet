@@ -41,11 +41,24 @@ class ReleaseHygieneTests(unittest.TestCase):
         self.assertFalse(packager.should_exclude(Path(".env.example"), Path(".env.example")))
         self.assertFalse(packager.should_exclude(Path("routes/api.php"), Path("routes/api.php")))
 
+    def test_runtime_laravel_logs_are_not_reported_as_release_artifacts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".gitignore").write_text(".env\n/storage/logs/*\n/storage/app/*\n/vendor/\n")
+            (root / ".env.example").write_text("APP_ENV=local\n")
+            (root / "storage/logs").mkdir(parents=True)
+            (root / "storage/logs/laravel.log").write_text("runtime log\n")
+            audit = module.Audit(root)
+            audit.check_repository_hygiene()
+            finding = next((item for item in audit.findings if item.code == "REPO-004"), None)
+            self.assertIsNone(finding)
+
     def test_route_baseline_matches_documented_snapshot(self):
         baseline = json.loads((Path(__file__).parents[1] / "route_baseline.json").read_text())
-        self.assertEqual(baseline["route_count"], 183)
-        self.assertEqual(len(baseline["routes"]), 183)
-        self.assertEqual(sum(1 for route in baseline["routes"] if route["uri"].startswith("api/")), 180)
+        self.assertEqual(baseline["route_count"], 212)
+        self.assertEqual(len(baseline["routes"]), 212)
+        self.assertEqual(sum(1 for route in baseline["routes"] if route["uri"].startswith("api/")), 209)
         provider_webhook = next(
             route for route in baseline["routes"]
             if route["uri"] == "api/webhooks/{providerIdentifier}/btc-mobile-money"

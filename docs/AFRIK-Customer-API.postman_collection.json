@@ -1,0 +1,2298 @@
+{
+  "info": {
+    "_postman_id": "afrik-customer-api-2026-12-19",
+    "name": "AFRIK Customer API, N9NE Integration",
+    "description": "Customer bearer-token API for the N9NE portal. Generated from 2026-12-19 Laravel route registration. Current production local payout corridor is Cameroon/XAF via CamPay. Replace the baseUrl and customerToken variables before use. Example financial payloads are illustrative; AFRIK validation and live corridor discovery are authoritative.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{customerToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://api.example.com",
+      "type": "string"
+    },
+    {
+      "key": "customerToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "challengeToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "payout",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "payment",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "deposit",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "02 Wallet, activity and settings",
+      "item": [
+        {
+          "name": "GET /activity",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserActivityController@index\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/activity",
+              "path": [
+                "api",
+                "activity"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /settings/transaction-limits",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\CustomerTransactionLimitsController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/transaction-limits",
+              "path": [
+                "api",
+                "settings",
+                "transaction-limits"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /transactions",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserWalletController@transactions\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/transactions",
+              "path": [
+                "api",
+                "transactions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /wallet",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserWalletController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/wallet",
+              "path": [
+                "api",
+                "wallet"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /wallet/address",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserWalletController@address\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/wallet/address",
+              "path": [
+                "api",
+                "wallet",
+                "address"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /wallet/balance",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserWalletController@balance\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/wallet/balance",
+              "path": [
+                "api",
+                "wallet",
+                "balance"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "01 Identity, onboarding and KYC",
+      "item": [
+        {
+          "name": "POST /auth/email/resend",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@resendVerification\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1, throttle:3,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/email/resend",
+              "path": [
+                "api",
+                "auth",
+                "email",
+                "resend"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /auth/email/verify/{uuid}/{hash}",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@verifyEmail\nRegistered middleware: api, signed:relative, throttle:6,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/email/verify/{{uuid}}/{{hash}}",
+              "path": [
+                "api",
+                "auth",
+                "email",
+                "verify",
+                "{{uuid}}",
+                "{{hash}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /auth/kyc",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\CustomerKycController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/kyc",
+              "path": [
+                "api",
+                "auth",
+                "kyc"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/kyc/additional-information",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\CustomerKycController@submitAdditionalInformation\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/kyc/additional-information",
+              "path": [
+                "api",
+                "auth",
+                "kyc",
+                "additional-information"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/kyc/documents",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\CustomerKycController@uploadDocument\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/kyc/documents",
+              "path": [
+                "api",
+                "auth",
+                "kyc",
+                "documents"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /auth/kyc/profile",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\CustomerKycController@saveIdentity\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/kyc/profile",
+              "path": [
+                "api",
+                "auth",
+                "kyc",
+                "profile"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/kyc/submit",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\CustomerKycController@submit\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/kyc/submit",
+              "path": [
+                "api",
+                "auth",
+                "kyc",
+                "submit"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/login",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@login\nRegistered middleware: api, throttle:10,1",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"person@example.com\",\n  \"password\": \"Replace-With-Password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/logout",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@logout\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /auth/me",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@me\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/password/change",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@changePassword\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/password/change",
+              "path": [
+                "api",
+                "auth",
+                "password",
+                "change"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/password/forgot",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@forgotPassword\nRegistered middleware: api, throttle:3,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/password/forgot",
+              "path": [
+                "api",
+                "auth",
+                "password",
+                "forgot"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/password/reset",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@resetPassword\nRegistered middleware: api, throttle:5,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/password/reset",
+              "path": [
+                "api",
+                "auth",
+                "password",
+                "reset"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /auth/profile",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@completeProfile\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1",
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/profile",
+              "path": [
+                "api",
+                "auth",
+                "profile"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Example Customer\",\n  \"phone\": \"+237670000123\",\n  \"country_code\": \"CM\",\n  \"city\": \"Douala\",\n  \"address_line_1\": \"Example Street\",\n  \"address_line_2\": null,\n  \"postal_code\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/register",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@register\nRegistered middleware: api, throttle:5,1",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"person@example.com\",\n  \"phone\": \"+237670000123\",\n  \"password\": \"Replace-With-Long-Password\",\n  \"password_confirmation\": \"Replace-With-Long-Password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/two-factor/challenge",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@completeTwoFactorChallenge\nRegistered middleware: api, throttle:10,1",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/two-factor/challenge",
+              "path": [
+                "api",
+                "auth",
+                "two-factor",
+                "challenge"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_token\": \"{{challengeToken}}\",\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/two-factor/confirm",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@confirmTwoFactor\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1, throttle:5,1",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/two-factor/confirm",
+              "path": [
+                "api",
+                "auth",
+                "two-factor",
+                "confirm"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/two-factor/disable",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@disableTwoFactor\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1, throttle:5,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/two-factor/disable",
+              "path": [
+                "api",
+                "auth",
+                "two-factor",
+                "disable"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/two-factor/recovery-codes",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@regenerateRecoveryCodes\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1, throttle:5,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/two-factor/recovery-codes",
+              "path": [
+                "api",
+                "auth",
+                "two-factor",
+                "recovery-codes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/two-factor/setup",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserAuthController@setupTwoFactor\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/two-factor/setup",
+              "path": [
+                "api",
+                "auth",
+                "two-factor",
+                "setup"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 Bitcoin",
+      "item": [
+        {
+          "name": "GET /bitcoin/deposits",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserBitcoinDepositController@index\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bitcoin/deposits",
+              "path": [
+                "api",
+                "bitcoin",
+                "deposits"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /bitcoin/deposits/{deposit}",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserBitcoinDepositController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bitcoin/deposits/{{deposit}}",
+              "path": [
+                "api",
+                "bitcoin",
+                "deposits",
+                "{{deposit}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /bitcoin/payouts",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@index\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bitcoin/payouts",
+              "path": [
+                "api",
+                "bitcoin",
+                "payouts"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /bitcoin/payouts",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@store\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bitcoin/payouts",
+              "path": [
+                "api",
+                "bitcoin",
+                "payouts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /bitcoin/payouts/fee-estimate",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@feeEstimate\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bitcoin/payouts/fee-estimate",
+              "path": [
+                "api",
+                "bitcoin",
+                "payouts",
+                "fee-estimate"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /bitcoin/payouts/{payout}",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bitcoin/payouts/{{payout}}",
+              "path": [
+                "api",
+                "bitcoin",
+                "payouts",
+                "{{payout}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /bitcoin/payouts/{payout}/authorize",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@authorize\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bitcoin/payouts/{{payout}}/authorize",
+              "path": [
+                "api",
+                "bitcoin",
+                "payouts",
+                "{{payout}}",
+                "authorize"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /bitcoin/payouts/{payout}/cancel",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@cancel\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bitcoin/payouts/{{payout}}/cancel",
+              "path": [
+                "api",
+                "bitcoin",
+                "payouts",
+                "{{payout}}",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 Other customer endpoints",
+      "item": [
+        {
+          "name": "GET /developer",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\DeveloperAccountController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/developer",
+              "path": [
+                "api",
+                "developer"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 Lightning",
+      "item": [
+        {
+          "name": "POST /lightning/invoices",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserLightningController@createInvoice\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/lightning/invoices",
+              "path": [
+                "api",
+                "lightning",
+                "invoices"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /lightning/invoices/{payment}/cancel",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserLightningController@cancelInvoice\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/lightning/invoices/{{payment}}/cancel",
+              "path": [
+                "api",
+                "lightning",
+                "invoices",
+                "{{payment}}",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /lightning/payments",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserLightningController@index\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/lightning/payments",
+              "path": [
+                "api",
+                "lightning",
+                "payments"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /lightning/payments",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserLightningController@preparePayment\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/lightning/payments",
+              "path": [
+                "api",
+                "lightning",
+                "payments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /lightning/payments/{payment}",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserLightningController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/lightning/payments/{{payment}}",
+              "path": [
+                "api",
+                "lightning",
+                "payments",
+                "{{payment}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /lightning/payments/{payment}/authorize",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserLightningController@authorizePayment\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/lightning/payments/{{payment}}/authorize",
+              "path": [
+                "api",
+                "lightning",
+                "payments",
+                "{{payment}}",
+                "authorize"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /lightning/payments/{payment}/cancel",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserLightningController@cancelPayment\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/lightning/payments/{{payment}}/cancel",
+              "path": [
+                "api",
+                "lightning",
+                "payments",
+                "{{payment}}",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /lightning/payments/{payment}/refresh",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserLightningController@refresh\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/lightning/payments/{{payment}}/refresh",
+              "path": [
+                "api",
+                "lightning",
+                "payments",
+                "{{payment}}",
+                "refresh"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 Local payouts",
+      "item": [
+        {
+          "name": "GET /mobile-money/payouts",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserMobileMoneyController@index\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nLegacy Cameroon compatibility endpoint. Prefer provider-neutral /api/payouts/* for new integrations.",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile-money/payouts",
+              "path": [
+                "api",
+                "mobile-money",
+                "payouts"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /mobile-money/payouts/{payout}",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserMobileMoneyController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nLegacy Cameroon compatibility endpoint. Prefer provider-neutral /api/payouts/* for new integrations.",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile-money/payouts/{{payout}}",
+              "path": [
+                "api",
+                "mobile-money",
+                "payouts",
+                "{{payout}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /mobile-money/payouts/{payout}/authorize",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserMobileMoneyController@authorize\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.\nLegacy Cameroon compatibility endpoint. Prefer provider-neutral /api/payouts/* for new integrations.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile-money/payouts/{{payout}}/authorize",
+              "path": [
+                "api",
+                "mobile-money",
+                "payouts",
+                "{{payout}}",
+                "authorize"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /mobile-money/quotes",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserMobileMoneyController@quote\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.\nLegacy Cameroon compatibility endpoint. Prefer provider-neutral /api/payouts/* for new integrations.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile-money/quotes",
+              "path": [
+                "api",
+                "mobile-money",
+                "quotes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /mobile-money/quotes/preview",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserMobileMoneyController@preview\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.\nLegacy Cameroon compatibility endpoint. Prefer provider-neutral /api/payouts/* for new integrations.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile-money/quotes/preview",
+              "path": [
+                "api",
+                "mobile-money",
+                "quotes",
+                "preview"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /mobile-money/rates",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserMobileMoneyController@rates\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nLegacy Cameroon compatibility endpoint. Prefer provider-neutral /api/payouts/* for new integrations.",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile-money/rates",
+              "path": [
+                "api",
+                "mobile-money",
+                "rates"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /payout-corridors",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserPayoutCorridorController@index\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payout-corridors",
+              "path": [
+                "api",
+                "payout-corridors"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /payouts",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserPayoutTransactionController@index\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payouts",
+              "path": [
+                "api",
+                "payouts"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /payouts/ng/banks",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\GraphNipController@banks\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payouts/ng/banks",
+              "path": [
+                "api",
+                "payouts",
+                "ng",
+                "banks"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /payouts/ng/resolve-account",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\GraphNipController@resolveAccount\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1, throttle:20,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payouts/ng/resolve-account",
+              "path": [
+                "api",
+                "payouts",
+                "ng",
+                "resolve-account"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /payouts/quotes",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserPayoutTransactionController@quote\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payouts/quotes",
+              "path": [
+                "api",
+                "payouts",
+                "quotes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"CM\",\n  \"currency_code\": \"XAF\",\n  \"payout_rail\": \"mobile_money\",\n  \"operator\": \"MTN\",\n  \"recipient_details\": {\n    \"phone\": \"237670000000\"\n  },\n  \"amount_mode\": \"XAF\",\n  \"amount\": \"10000\",\n  \"wallet_source\": \"onchain\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /payouts/{payout}",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserPayoutTransactionController@show\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1",
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payouts/{{payout}}",
+              "path": [
+                "api",
+                "payouts",
+                "{{payout}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /payouts/{payout}/authorize",
+          "request": {
+            "description": "Laravel handler: App\\Http\\Controllers\\Api\\UserPayoutTransactionController@authorize\nRegistered middleware: api, App\\Http\\Middleware\\AuthenticateUserApiToken, App\\Http\\Middleware\\EnsureUserAccountReady, throttle:120,1\nReplace the empty/example JSON body with the exact request fields documented in USER_API.md or N9NE_INTEGRATION.md.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payouts/{{payout}}/authorize",
+              "path": [
+                "api",
+                "payouts",
+                "{{payout}}",
+                "authorize"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

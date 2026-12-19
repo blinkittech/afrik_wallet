@@ -93,6 +93,10 @@ class PayoutTransaction extends Model
             if ($transaction->getOriginal('provider') !== null && $transaction->isDirty('provider')) {
                 throw new \LogicException('The provider assigned to a payout transaction is immutable.');
             }
+
+            if ($transaction->getOriginal('provider_environment') !== null && $transaction->isDirty('provider_environment')) {
+                throw new \LogicException('The provider environment assigned to a payout transaction is immutable.');
+            }
         });
     }
 

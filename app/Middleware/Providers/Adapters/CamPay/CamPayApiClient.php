@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use App\Models\PayoutProviderConfiguration;
 use App\Models\PayoutProviderEnvironment;
+use App\Models\PayoutTransaction;
+use Illuminate\Support\Facades\DB;
 use App\Services\Payouts\PayoutProviderEnvironmentResolver;
 use Throwable;
 use RuntimeException;
@@ -131,9 +133,9 @@ class CamPayApiClient
     }
 
     /** Verify CamPay's HS256 webhook JWT without exposing its secret. */
-    public function verifyWebhook(array $payload): bool
+    public function verifyWebhook(array $payload, ?string $environment = null): bool
     {
-        $secret = $this->credential('webhook_key');
+        $secret = $this->credential('webhook_key', $environment);
         $jwt = $payload['signature'] ?? null;
 
         if ($secret === '' || ! is_string($jwt) || $jwt === '') {
@@ -195,6 +197,11 @@ class CamPayApiClient
     {
         return [
             'provider' => $this->identifier(),
+            // Preserve the environment pinned to the canonical payout. The
+            // adapter's stable result must not discard this security boundary.
+            'environment' => isset($response['environment'])
+                ? strtolower(trim((string) $response['environment']))
+                : null,
             'status' => strtoupper(trim((string) ($response['status'] ?? ''))),
             'currency' => strtoupper(trim((string) ($response['currency'] ?? ''))),
             'external_reference' => (string) ($response['external_reference'] ?? ''),
@@ -260,27 +267,89 @@ class CamPayApiClient
         ];
     }
 
+    /** Pin the canonical payout to one environment before any provider request. */
+    private function pinPayoutEnvironment(string $externalReference, ?string $environment): void
+    {
+        if ($environment === null) {
+            return;
+        }
+        DB::transaction(function () use ($externalReference, $environment): void {
+            $transaction = PayoutTransaction::query()->where('reference', $externalReference)->lockForUpdate()->first();
+            if (! $transaction) {
+                return; // Compatibility for direct adapter tests and legacy callers.
+            }
+            if ($transaction->provider !== null && strtolower((string) $transaction->provider) !== $this->identifier()) {
+                throw new RuntimeException('CamPay cannot submit a payout assigned to another provider.');
+            }
+            $existing = strtolower(trim((string) $transaction->provider_environment));
+            if ($existing !== '' && $existing !== $environment) {
+                throw new RuntimeException('The CamPay payout is already pinned to a different provider environment.');
+            }
+            if ($existing === '') {
+                $transaction->forceFill(['provider_environment' => $environment])->save();
+            }
+        }, 3);
+    }
+
+    private function payoutEnvironment(string $providerReference): ?string
+    {
+        $transaction = PayoutTransaction::query()->where('provider', $this->identifier())
+            ->where('provider_reference', $providerReference)->first();
+        if (! $transaction) {
+            return null;
+        }
+        $environment = strtolower(trim((string) $transaction->provider_environment));
+        if (! in_array($environment, ['sandbox', 'production'], true)) {
+            throw new RuntimeException('The CamPay payout has no pinned provider environment. Refusing to query the currently active environment.');
+        }
+        return $environment;
+    }
+
+    /** Webhooks must be authenticated with the environment that owns the payout. */
+    public function verifyPayoutWebhook(array $payload): bool
+    {
+        $externalReference = trim((string) ($payload['external_reference'] ?? ''));
+        if ($externalReference === '') {
+            return false;
+        }
+        $transaction = PayoutTransaction::query()->where('reference', $externalReference)
+            ->where('provider', $this->identifier())->first();
+        if (! $transaction) {
+            return false;
+        }
+        $environment = strtolower(trim((string) $transaction->provider_environment));
+        if (! in_array($environment, ['sandbox', 'production'], true)) {
+            return false;
+        }
+        return $this->verifyWebhook($payload, $environment);
+    }
+
     public function submit(array $transfer): array
     {
         $environment = $this->activeEnvironment();
+        $externalReference = trim((string) ($transfer['external_reference'] ?? ''));
+        if ($externalReference === '') {
+            throw new RuntimeException('CamPay requires the canonical AFRIK payout reference.');
+        }
+        $this->pinPayoutEnvironment($externalReference, $environment);
         $response = $this->request($environment)->post($this->baseUrl($environment) . '/withdraw/', [
             'amount' => (string) $transfer['amount'],
             'currency' => (string) $transfer['currency'],
             'to' => $transfer['recipient'],
             'description' => $transfer['description'],
-            'external_reference' => $transfer['external_reference'],
+            'external_reference' => $externalReference,
         ]);
         $response->throw();
-        return $response->json() ?? [];
+        return ($response->json() ?? []) + ['environment' => $environment];
     }
 
     public function status(string $providerReference): array
     {
-        $environment = $this->activeEnvironment();
+        $environment = $this->payoutEnvironment($providerReference) ?? $this->activeEnvironment();
         $response = $this->request($environment)->get(
             $this->baseUrl($environment) . '/transaction/' . rawurlencode($providerReference) . '/' 
         );
         $response->throw();
-        return $response->json() ?? [];
+        return ($response->json() ?? []) + ['environment' => $environment];
     }
 }

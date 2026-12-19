@@ -10,7 +10,7 @@ use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentTester;
 use RuntimeException;
 
 /** Nigerian NIP bank payout adapter. Provider payloads remain inside Middleware. */
-final class GraphNipPayoutAdapter implements PayoutProvider, PayoutRailCapabilities, PayoutProviderEnvironmentSchema, PayoutProviderEnvironmentTester
+final class GraphNipPayoutAdapter implements PayoutProvider, PayoutRailCapabilities, PayoutProviderEnvironmentSchema, PayoutProviderEnvironmentTester, \App\Middleware\Contracts\Providers\PayoutRecipientSchema
 {
     public function __construct(private readonly GraphApiClient $client) {}
 
@@ -19,6 +19,19 @@ final class GraphNipPayoutAdapter implements PayoutProvider, PayoutRailCapabilit
     public function currencies(): array { return ['NGN']; }
     public function operators(): array { return []; }
     public function rails(): array { return ['nip_bank_transfer']; }
+
+    public function recipientFields(string $country, string $currency, string $rail): array
+    {
+        if (strtoupper($country) !== 'NG' || strtoupper($currency) !== 'NGN' || strtolower($rail) !== 'nip_bank_transfer') {
+            return [];
+        }
+        return [
+            'account_number' => ['label' => 'Bank account number', 'type' => 'string', 'required' => true, 'pattern' => '^[0-9]{10}$', 'max_length' => 10],
+            'bank_code' => ['label' => 'Bank code', 'type' => 'string', 'required' => true, 'max_length' => 32],
+            'beneficiary_name' => ['label' => 'Beneficiary name', 'type' => 'string', 'required' => true, 'max_length' => 120],
+            'account_type' => ['label' => 'Account type', 'type' => 'enum', 'required' => false, 'options' => ['personal', 'business']],
+        ];
+    }
 
     public function environmentSchema(): array
     {

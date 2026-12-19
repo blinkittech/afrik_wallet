@@ -94,6 +94,44 @@ class PayoutMarketConfigurationController extends Controller
             throw ValidationException::withMessages(['payout_rail' => 'The adapter does not implement the selected payout rail.']);
         }
         $recipientSchema = $data['recipient_schema'] ?? [];
+        if ($adapter instanceof \App\Middleware\Contracts\Providers\PayoutRecipientSchema) {
+            $supportedFields = $adapter->recipientFields($countryCode, $currencyCode, strtolower($data['payout_rail']));
+            $configuredFields = $recipientSchema['recipient_fields'] ?? $recipientSchema['fields'] ?? null;
+            if (! is_array($configuredFields)) {
+                throw ValidationException::withMessages(['recipient_schema.recipient_fields' => 'Recipient fields must be selected from the adapter-owned schema.']);
+            }
+            $unknownFields = array_diff(array_keys($configuredFields), array_keys($supportedFields));
+            if ($unknownFields !== []) {
+                throw ValidationException::withMessages(['recipient_schema.recipient_fields' => 'The selected adapter does not support one or more configured recipient fields.']);
+            }
+            $primaryField = (string) ($recipientSchema['recipient_reference_field'] ?? '');
+            if ($primaryField === '') {
+                $primaryField = isset($supportedFields['phone']) ? 'phone' : (isset($supportedFields['account_number']) ? 'account_number' : '');
+            }
+            if ($primaryField === '' || ! isset($supportedFields[$primaryField]) || ! (($supportedFields[$primaryField]['required'] ?? false) === true)) {
+                throw ValidationException::withMessages(['recipient_schema.recipient_reference_field' => 'The recipient reference field must be a required field declared by the selected adapter.']);
+            }
+            $recipientSchema['recipient_reference_field'] = $primaryField;
+            foreach ($configuredFields as $field => $rules) {
+                if (! is_array($rules)) {
+                    throw ValidationException::withMessages(["recipient_schema.recipient_fields.{$field}" => 'Recipient field rules must be an object.']);
+                }
+                foreach (['type', 'pattern', 'options', 'max_length'] as $rule) {
+                    if (array_key_exists($rule, $rules) && ($rules[$rule] !== ($supportedFields[$field][$rule] ?? null))) {
+                        throw ValidationException::withMessages(["recipient_schema.recipient_fields.{$field}.{$rule}" => 'Recipient validation rules are controlled by the selected adapter.']);
+                    }
+                }
+                if (($supportedFields[$field]['required'] ?? false) && ($rules['required'] ?? false) !== true) {
+                    throw ValidationException::withMessages(["recipient_schema.recipient_fields.{$field}.required" => 'This recipient field is mandatory for the selected adapter.']);
+                }
+            }
+            foreach ($supportedFields as $field => $rules) {
+                if (($rules['required'] ?? false) && ! (($configuredFields[$field]['required'] ?? false) === true)) {
+                    throw ValidationException::withMessages(["recipient_schema.recipient_fields.{$field}" => 'All mandatory adapter recipient fields must be configured.']);
+                }
+            }
+            $recipientSchema['recipient_fields'] = $configuredFields;
+        }
         $operators = array_values(array_unique(array_map('strtoupper', (array) ($recipientSchema['operators'] ?? []))));
         $supportedOperators = array_map('strtoupper', $adapter->operators());
         if ($operators !== [] && array_diff($operators, $supportedOperators) !== []) {

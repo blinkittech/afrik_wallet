@@ -10,7 +10,7 @@ use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentSchema;
 use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentTester;
 
 /** Middleware adapter around the existing CamPay API implementation. */
-class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics, ConfigurablePayoutProvider, PayoutProviderEnvironmentSchema, PayoutProviderEnvironmentTester, \App\Middleware\Contracts\Providers\PayoutRailCapabilities
+class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, PayoutProviderDiagnostics, ConfigurablePayoutProvider, PayoutProviderEnvironmentSchema, PayoutProviderEnvironmentTester, \App\Middleware\Contracts\Providers\PayoutRailCapabilities, \App\Middleware\Contracts\Providers\PayoutRecipientSchema
 {
     public function __construct(private readonly CamPayApiClient $campay)
     {
@@ -70,6 +70,14 @@ class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, Payou
         return ['mobile_money'];
     }
 
+    public function recipientFields(string $country, string $currency, string $rail): array
+    {
+        if (strtoupper($country) !== 'CM' || strtoupper($currency) !== 'XAF' || strtolower($rail) !== 'mobile_money') {
+            return [];
+        }
+        return ['phone' => ['label' => 'Recipient phone number', 'type' => 'phone', 'required' => true, 'pattern' => '^\+?[0-9]{9,15}$', 'max_length' => 16]];
+    }
+
     public function submit(array $transfer): array
     {
         return $this->campay->normalizeResult($this->campay->submit($transfer));
@@ -82,7 +90,7 @@ class CamPayPayoutAdapter implements PayoutProvider, PayoutWebhookHandler, Payou
 
     public function verifyWebhook(array $payload): bool
     {
-        return $this->campay->verifyWebhook($payload);
+        return $this->campay->verifyPayoutWebhook($payload);
     }
 
     public function normalizeWebhook(array $payload): array

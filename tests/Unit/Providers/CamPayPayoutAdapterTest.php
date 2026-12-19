@@ -36,6 +36,8 @@ class CamPayPayoutAdapterTest extends TestCase
         $this->assertSame(['CM'], $provider->countries());
         $this->assertSame(['XAF'], $provider->currencies());
         $this->assertSame(['MTN', 'ORANGE'], $provider->operators());
+        $this->assertSame(['phone'], array_keys($provider->recipientFields('CM', 'XAF', 'mobile_money')));
+        $this->assertSame([], $provider->recipientFields('NG', 'NGN', 'nip_bank_transfer'));
     }
 
     public function test_direct_configured_token_is_used_without_token_exchange(): void

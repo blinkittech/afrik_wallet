@@ -1,6 +1,6 @@
 {
-  "description": "API and application route contract captured from AFRIK source archive 2026-12-17, updated for dedicated 2FA and provider webhook throttling.",
-  "route_count": 183,
+  "description": "AFRIK route contract captured from the verified source tree on 2026-12-19 using php artisan route:list --json. Includes all registered application routes, including 209 API routes.",
+  "route_count": 212,
   "routes": [
     {
       "domain": null,
@@ -12,7 +12,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -27,7 +28,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:activity_logs.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -42,7 +44,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:activity_logs.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -57,7 +60,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_policy.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -72,7 +76,56 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_policy.manage"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/compliance/market-risk-policies",
+      "name": "api.admin.compliance.market-risk-policies.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketRiskPolicyController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_policy.read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/compliance/markets/{country}/{currency}/risk-policy",
+      "name": "api.admin.compliance.market-risk-policy.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketRiskPolicyController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_policy.read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "api/admin/compliance/markets/{country}/{currency}/risk-policy",
+      "name": "api.admin.compliance.market-risk-policy.update",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketRiskPolicyController@update",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:payout_policy.manage"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -87,7 +140,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_risk.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -102,7 +156,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_risk.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -117,7 +172,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_risk.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -132,7 +188,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_risk.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -147,7 +204,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_risk.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -162,7 +220,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_risk.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -177,7 +236,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_policy.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -192,7 +252,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_policy.manage"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -207,7 +268,24 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payout_policy.manage"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/dashboard",
+      "name": "api.admin.dashboard",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PlatformReportingController@overview",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:dashboard.read"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -222,7 +300,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:developer_compliance.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -237,7 +316,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:developer_compliance.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -252,7 +332,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:developer_compliance.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -267,7 +348,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:developer_compliance.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -282,7 +364,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:developer_compliance.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -297,7 +380,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:developer_compliance.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -312,7 +396,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:developer_compliance.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -327,7 +412,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:developer_compliance.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -342,7 +428,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:ip_blocks.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -357,7 +444,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:ip_blocks.manage"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -372,7 +460,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:ip_blocks.manage"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -387,7 +476,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:ip_blocks.manage"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -402,7 +492,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -417,7 +508,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -432,7 +524,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -447,7 +540,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -462,7 +556,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -477,7 +572,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -492,7 +588,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -507,7 +604,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -522,7 +620,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -537,7 +636,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.review"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -552,7 +652,56 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:kyc.review"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/ledger/balances",
+      "name": "api.admin.ledger.balances",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PlatformReportingController@balances",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:ledger.read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/ledger/transactions",
+      "name": "api.admin.ledger.transactions.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PlatformReportingController@transactions",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:ledger.read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/ledger/transactions/{ledgerTransaction}",
+      "name": "api.admin.ledger.transactions.show",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PlatformReportingController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:ledger.read"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -566,7 +715,40 @@
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/operations/bitcoin",
+      "name": "api.admin.operations.bitcoin",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\BitcoinOperationsController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:bitcoin.operations.read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/operations/lightning",
+      "name": "api.admin.operations.lightning",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\LightningOperationsController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:lightning.operations.read"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -581,7 +763,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:providers.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -596,7 +779,153 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:providers.manage"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/payment-providers/{providerIdentifier}/diagnostics",
+      "name": "api.admin.payment-providers.diagnostics",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutProviderConfigurationController@diagnostics",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "api/admin/payment-providers/{providerIdentifier}/environment",
+      "name": "api.admin.payment-providers.environment.save",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketConfigurationController@saveEnvironment",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.manage"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/payment-providers/{providerIdentifier}/environment/test",
+      "name": "api.admin.payment-providers.environment.test",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketConfigurationController@testEnvironment",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.manage",
+        "throttle:5,1"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/admin/payout-markets",
+      "name": "api.admin.payout-markets.index",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketConfigurationController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "api/admin/payout-markets",
+      "name": "api.admin.payout-markets.save",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketConfigurationController@saveMarket",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.manage"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "PUT",
+      "uri": "api/admin/payout-markets/currencies",
+      "name": "api.admin.payout-markets.currencies.save",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketConfigurationController@saveCurrency",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.manage"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/payout-markets/rates",
+      "name": "api.admin.payout-markets.rates.save",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketConfigurationController@saveRate",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.manage"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/payout-markets/{country}/currencies/{currency}/disable",
+      "name": "api.admin.payout-markets.currencies.disable",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketConfigurationController@disableCurrency",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.manage"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/admin/payout-markets/{country}/disable",
+      "name": "api.admin.payout-markets.disable",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\PayoutMarketConfigurationController@disableMarket",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:providers.manage"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -611,7 +940,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payouts.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -626,7 +956,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:payouts.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -642,7 +973,8 @@
         "throttle:120,1",
         "admin.permission:payouts.operate",
         "throttle:10,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -658,7 +990,8 @@
         "throttle:120,1",
         "admin.permission:payouts.operate",
         "throttle:10,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -674,7 +1007,8 @@
         "throttle:120,1",
         "admin.permission:payouts.operate",
         "throttle:5,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -689,7 +1023,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:roles.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -704,7 +1039,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:roles.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -719,22 +1055,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:roles.manage"
-      ]
-    },
-    {
-      "domain": null,
-      "method": "DELETE",
-      "uri": "api/admin/roles/{role}",
-      "name": "api.admin.roles.destroy",
-      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@destroy",
-      "middleware": [
-        "api",
-        "App\\Http\\Middleware\\AuthenticateUserApiToken",
-        "App\\Http\\Middleware\\EnsureUserAccountReady",
-        "App\\Http\\Middleware\\EnsureAdminUser",
-        "throttle:120,1",
-        "admin.permission:roles.manage"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -749,7 +1071,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:roles.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -764,7 +1087,24 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:roles.manage"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "DELETE",
+      "uri": "api/admin/roles/{role}",
+      "name": "api.admin.roles.destroy",
+      "action": "App\\Http\\Controllers\\Api\\Admin\\AdminRoleController@destroy",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "App\\Http\\Middleware\\EnsureAdminUser",
+        "throttle:120,1",
+        "admin.permission:roles.manage"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -779,7 +1119,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:settings.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -795,7 +1136,8 @@
         "throttle:120,1",
         "admin.permission:settings.manage",
         "throttle:10,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -811,7 +1153,8 @@
         "throttle:120,1",
         "admin.permission:system.diagnostics.run",
         "throttle:5,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -826,7 +1169,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:system.health.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -841,7 +1185,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:users.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -856,7 +1201,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:users.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -872,7 +1218,8 @@
         "throttle:120,1",
         "admin.permission:users.manage",
         "throttle:10,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -887,7 +1234,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:roles.read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -902,7 +1250,8 @@
         "App\\Http\\Middleware\\EnsureAdminUser",
         "throttle:120,1",
         "admin.permission:roles.manage"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -915,7 +1264,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1",
         "throttle:3,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -925,9 +1275,10 @@
       "action": "App\\Http\\Controllers\\Api\\UserAuthController@verifyEmail",
       "middleware": [
         "api",
-        "signed",
+        "signed:relative",
         "throttle:6,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -939,7 +1290,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -951,7 +1303,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -963,7 +1316,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -975,7 +1329,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -987,7 +1342,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -998,7 +1354,8 @@
       "middleware": [
         "api",
         "throttle:10,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1010,7 +1367,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1022,7 +1380,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1034,7 +1393,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1045,7 +1405,8 @@
       "middleware": [
         "api",
         "throttle:3,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1056,7 +1417,8 @@
       "middleware": [
         "api",
         "throttle:5,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1068,7 +1430,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1079,7 +1442,8 @@
       "middleware": [
         "api",
         "throttle:5,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1090,7 +1454,8 @@
       "middleware": [
         "api",
         "throttle:10,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1103,7 +1468,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1",
         "throttle:5,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1116,7 +1482,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1",
         "throttle:5,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1129,7 +1496,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1",
         "throttle:5,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1141,7 +1509,8 @@
         "api",
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1154,7 +1523,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1167,7 +1537,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1180,7 +1551,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1193,7 +1565,22 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/bitcoin/payouts/fee-estimate",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserBitcoinPayoutController@feeEstimate",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1206,7 +1593,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1219,7 +1607,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1232,7 +1621,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1245,7 +1635,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1258,7 +1649,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1271,7 +1663,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1284,7 +1677,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1297,7 +1691,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1310,7 +1705,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1323,7 +1719,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1336,7 +1733,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1349,7 +1747,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1362,7 +1761,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1375,7 +1775,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1388,7 +1789,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1401,7 +1803,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1414,7 +1817,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1427,7 +1831,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1440,7 +1845,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1453,7 +1859,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1466,7 +1873,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1479,7 +1887,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": "routes/api.php:154"
     },
     {
       "domain": null,
@@ -1492,20 +1901,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
-    },
-    {
-      "domain": null,
-      "method": "DELETE",
-      "uri": "api/developer/apps/{app}/webhooks/{webhook}",
-      "name": "api.developer.apps.webhooks.destroy",
-      "action": "Closure",
-      "middleware": [
-        "api",
-        "App\\Http\\Middleware\\AuthenticateUserApiToken",
-        "App\\Http\\Middleware\\EnsureUserAccountReady",
-        "throttle:120,1"
-      ]
+      ],
+      "path": "routes/api.php:155"
     },
     {
       "domain": null,
@@ -1518,7 +1915,22 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": "routes/api.php:156"
+    },
+    {
+      "domain": null,
+      "method": "DELETE",
+      "uri": "api/developer/apps/{app}/webhooks/{webhook}",
+      "name": "api.developer.apps.webhooks.destroy",
+      "action": "Closure",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ],
+      "path": "routes/api.php:161"
     },
     {
       "domain": null,
@@ -1531,7 +1943,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": "routes/api.php:159"
     },
     {
       "domain": null,
@@ -1544,7 +1957,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": "routes/api.php:160"
     },
     {
       "domain": null,
@@ -1557,7 +1971,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": "routes/api.php:158"
     },
     {
       "domain": null,
@@ -1570,7 +1985,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": "routes/api.php:157"
     },
     {
       "domain": null,
@@ -1583,7 +1999,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1596,7 +2013,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1609,7 +2027,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1622,7 +2041,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1635,7 +2055,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1648,7 +2069,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1661,7 +2083,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1674,7 +2097,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1687,7 +2111,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1700,7 +2125,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1713,7 +2139,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1726,7 +2153,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1739,7 +2167,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1752,7 +2181,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1765,7 +2195,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1778,7 +2209,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1791,7 +2223,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1804,7 +2237,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1817,7 +2251,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1830,7 +2265,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1843,7 +2279,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1856,7 +2293,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1869,7 +2307,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1882,7 +2321,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1895,7 +2335,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1908,7 +2349,22 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/payout-corridors",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\UserPayoutCorridorController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1921,7 +2377,37 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/payouts/ng/banks",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\GraphNipController@banks",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/payouts/ng/resolve-account",
+      "name": null,
+      "action": "App\\Http\\Controllers\\Api\\GraphNipController@resolveAccount",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\AuthenticateUserApiToken",
+        "App\\Http\\Middleware\\EnsureUserAccountReady",
+        "throttle:120,1",
+        "throttle:20,1"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1934,7 +2420,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1947,7 +2434,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1960,7 +2448,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1973,7 +2462,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1986,7 +2476,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -1999,7 +2490,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:deposits:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2012,7 +2504,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:deposits:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2025,7 +2518,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2038,7 +2532,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:receive"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2051,7 +2546,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:receive"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2064,7 +2560,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2077,7 +2574,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:pay"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2090,7 +2588,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2103,7 +2602,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:pay"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2116,7 +2616,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:pay"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2129,7 +2630,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2142,7 +2644,50 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:lightning:read"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/local-payouts",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLocalPayoutsController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:local_payouts:read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/local-payouts/{payout}",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLocalPayoutsController@show",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:local_payouts:read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/local-payouts/{payout}/authorize",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLocalPayoutsController@authorize",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:local_payouts:authorize"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2154,7 +2699,8 @@
         "api",
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2167,7 +2713,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2180,7 +2727,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2193,7 +2741,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:authorize"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2206,7 +2755,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:quote"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2219,20 +2769,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:mobile_money:read"
-      ]
-    },
-    {
-      "domain": null,
-      "method": "GET|HEAD",
-      "uri": "api/v1/payment-requests",
-      "name": "api.v1.",
-      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPaymentRequestsController@index",
-      "middleware": [
-        "api",
-        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
-        "App\\Http\\Middleware\\LogDeveloperApiRequest",
-        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payment_requests:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2245,7 +2783,22 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:payment_requests:write"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/payment-requests",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPaymentRequestsController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payment_requests:read"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2258,20 +2811,22 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:payment_requests:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
       "method": "GET|HEAD",
-      "uri": "api/v1/payouts",
+      "uri": "api/v1/payout-corridors",
       "name": "api.v1.",
-      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPayoutsController@index",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLocalPayoutsController@corridors",
       "middleware": [
         "api",
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
-        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:read"
-      ]
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:local_payouts:read"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2284,7 +2839,65 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:write"
-      ]
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/payouts",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperPayoutsController@index",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "GET|HEAD",
+      "uri": "api/v1/payouts/ng/banks",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\GraphNipController@banks",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:local_payouts:read"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/payouts/ng/resolve-account",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\GraphNipController@resolveAccount",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:local_payouts:quote",
+        "throttle:20,1"
+      ],
+      "path": null
+    },
+    {
+      "domain": null,
+      "method": "POST",
+      "uri": "api/v1/payouts/quotes",
+      "name": "api.v1.",
+      "action": "App\\Http\\Controllers\\Api\\V1\\DeveloperLocalPayoutsController@quote",
+      "middleware": [
+        "api",
+        "App\\Http\\Middleware\\EnsureDeveloperApiKey",
+        "App\\Http\\Middleware\\LogDeveloperApiRequest",
+        "App\\Http\\Middleware\\EnsureDeveloperApiScope:local_payouts:quote"
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2297,7 +2910,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2310,7 +2924,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:payouts:write"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2323,7 +2938,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:requests:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2336,7 +2952,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:transactions:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2349,7 +2966,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:usage:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2362,7 +2980,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:wallet:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2375,7 +2994,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:wallet:receive"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2388,7 +3008,8 @@
         "App\\Http\\Middleware\\EnsureDeveloperApiKey",
         "App\\Http\\Middleware\\LogDeveloperApiRequest",
         "App\\Http\\Middleware\\EnsureDeveloperApiScope:wallet:read"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2401,7 +3022,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2414,7 +3036,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2427,7 +3050,8 @@
         "App\\Http\\Middleware\\AuthenticateUserApiToken",
         "App\\Http\\Middleware\\EnsureUserAccountReady",
         "throttle:120,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2438,7 +3062,8 @@
       "middleware": [
         "api",
         "throttle:300,1"
-      ]
+      ],
+      "path": null
     },
     {
       "domain": null,
@@ -2446,7 +3071,8 @@
       "uri": "storage/{path}",
       "name": "storage.local",
       "action": "Closure",
-      "middleware": []
+      "middleware": [],
+      "path": "vendor/laravel/framework/src/Illuminate/Filesystem/FilesystemServiceProvider.php:111"
     },
     {
       "domain": null,
@@ -2454,7 +3080,8 @@
       "uri": "storage/{path}",
       "name": "storage.local.upload",
       "action": "Closure",
-      "middleware": []
+      "middleware": [],
+      "path": "vendor/laravel/framework/src/Illuminate/Filesystem/FilesystemServiceProvider.php:119"
     },
     {
       "domain": null,
@@ -2462,7 +3089,8 @@
       "uri": "up",
       "name": null,
       "action": "Closure",
-      "middleware": []
+      "middleware": [],
+      "path": "vendor/laravel/framework/src/Illuminate/Foundation/Configuration/ApplicationBuilder.php:224"
     }
   ]
 }

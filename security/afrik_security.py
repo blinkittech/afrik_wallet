@@ -96,6 +96,11 @@ class Audit:
                 # It is excluded from release archives by package_release.py.
                 if rel.startswith("storage/app/private/afrik-security-patch-backups/") or rel.startswith("storage/app/private/afrik-security-docs-backups/") or rel.startswith("storage/app/private/afrik-application-security-backups/"):
                     continue
+                # Standard Laravel storage/logs/*.log files are expected runtime output.
+                # They are ignored by .gitignore and excluded by package_release.py.
+                # Keep flagging logs elsewhere, as well as backup/database/key artifacts.
+                if rel.startswith("storage/logs/") and p.suffix.lower() == ".log":
+                    continue
                 if p.suffix.lower() in {".log", ".sql", ".dump", ".bak", ".backup", ".pem", ".key", ".p12", ".pfx", ".sqlite", ".sqlite3", ".db"}:
                     sensitive_candidates.append(rel)
                 if "/backup" in rel.lower() or "-backup-" in rel.lower() or "backups/" in rel.lower():
