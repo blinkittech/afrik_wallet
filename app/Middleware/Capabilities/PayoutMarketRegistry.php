@@ -198,6 +198,7 @@ final class PayoutMarketRegistry
                         'minor_unit_exponent' => (int) $dbCurrency->minor_unit_exponent,
                         'payout_rail' => strtolower($dbCurrency->payout_rail), 'operators' => $operators,
                         'providers' => [],
+                        'recipient_reference_field' => (string) ($schema['recipient_reference_field'] ?? ''),
                         'recipient_fields' => $schema['recipient_fields'] ?? $schema['fields'] ?? [],
                     ];
                     $items[$key]['providers'][] = $provider->identifier();

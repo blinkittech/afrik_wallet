@@ -57,7 +57,8 @@ class CustomerPayoutCorridorCatalogueTest extends TestCase
             ->assertJsonPath('data.available', true)
             ->assertJsonPath('data.corridors.0.country_code', 'CM')
             ->assertJsonPath('data.corridors.0.currency_code', 'XAF')
-            ->assertJsonPath('data.corridors.0.operators.0', 'MTN');
+            ->assertJsonPath('data.corridors.0.operators.0', 'MTN')
+            ->assertJsonPath('data.corridors.0.recipient_reference_field', 'phone');
     }
 
     public function test_customer_corridor_catalogue_fails_closed_without_admin_rate(): void
