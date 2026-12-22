@@ -24,6 +24,19 @@ return [
 
     'deposit_confirmations' => env('BITCOIN_DEPOSIT_CONFIRMATIONS', 1),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Customer-specific descriptor wallets
+    |--------------------------------------------------------------------------
+    | Disabled by default until the customer-wallet deposit scanner and
+    | withdrawal UTXO ownership rollout has been completed.
+    */
+    'customer_wallets' => [
+        'enabled' => (bool) env('BITCOIN_CUSTOMER_CUSTODY_WALLETS_ENABLED', false),
+        'master_key' => env('BITCOIN_CUSTOMER_WALLET_MASTER_KEY'),
+        'unlock_timeout' => (int) env('BITCOIN_CUSTOMER_WALLET_UNLOCK_TIMEOUT', 60),
+    ],
+
     'pending_alert_minutes' => env('BITCOIN_PENDING_ALERT_MINUTES', 60),
 
     /*

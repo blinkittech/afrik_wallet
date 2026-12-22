@@ -66,12 +66,16 @@ class BitcoinDepositAddressService
             }
 
             if (!$forceNew) {
-                $availableAddress = $wallet->generalDepositAddresses()
+                $availableQuery = $wallet->generalDepositAddresses()
                     ->where('developer_app_id', $developerAppId)
                     ->where('status', 'active')
-                    ->where('is_used', false)
-                    ->latest('id')
-                    ->first();
+                    ->where('is_used', false);
+
+                if ((bool) config('bitcoin.customer_wallets.enabled', false)) {
+                    $availableQuery->where('label', 'like', 'afrik-customer-custody-%');
+                }
+
+                $availableAddress = $availableQuery->latest('id')->first();
 
                 if ($availableAddress) {
                     return [
@@ -95,12 +99,19 @@ class BitcoinDepositAddressService
 
             if (!$attempt) {
                 $attemptId = (string) Str::uuid();
-                $label = sprintf(
-                    'afrik-user-%s-app-%s-receive-%s',
-                    $lockedUser->getKey(),
-                    $developerAppId ?? 'customer',
-                    $attemptId
-                );
+                $label = (bool) config('bitcoin.customer_wallets.enabled', false)
+                    ? sprintf(
+                        'afrik-customer-custody-%s-app-%s-receive-%s',
+                        substr(hash('sha256', (string) $lockedUser->getKey()), 0, 16),
+                        $developerAppId ?? 'customer',
+                        $attemptId
+                    )
+                    : sprintf(
+                        'afrik-user-%s-app-%s-receive-%s',
+                        $lockedUser->getKey(),
+                        $developerAppId ?? 'customer',
+                        $attemptId
+                    );
 
                 $attempt = BitcoinAddressGenerationAttempt::query()->create([
                     'wallet_id' => $wallet->getKey(),
@@ -134,6 +145,11 @@ class BitcoinDepositAddressService
             );
         }
 
+        if ((bool) config('bitcoin.customer_wallets.enabled', false)) {
+            $wallet = Wallet::query()->whereKey($prepared['wallet_id'])->firstOrFail();
+            app(BitcoinCustomerCustodyWalletService::class)->ensureProvisioned($wallet);
+        }
+
         if ($prepared['address'] instanceof WalletAddress) {
             return $prepared['address'];
         }
@@ -150,8 +166,30 @@ class BitcoinDepositAddressService
      */
     private function completeGenerationAttempt(int $attemptId): WalletAddress
     {
+        $walletId = BitcoinAddressGenerationAttempt::query()
+            ->whereKey($attemptId)
+            ->value('wallet_id');
+        $wallet = $walletId ? Wallet::query()->find($walletId) : null;
+
+        if ($wallet?->custody_wallet_name) {
+            return app(BitcoinCustomerCustodyWalletService::class)->withWalletUnlocked(
+                $wallet->custody_wallet_name,
+                fn (): WalletAddress => $this->completeGenerationAttemptUsingWallet(
+                    $attemptId,
+                    $wallet->custody_wallet_name
+                )
+            );
+        }
+
+        return $this->completeGenerationAttemptUsingWallet($attemptId, null);
+    }
+
+    private function completeGenerationAttemptUsingWallet(
+        int $attemptId,
+        ?string $walletName
+    ): WalletAddress {
         try {
-            $result = DB::transaction(function () use ($attemptId) {
+            $result = DB::transaction(function () use ($attemptId, $walletName) {
                 $attempt = BitcoinAddressGenerationAttempt::query()
                     ->whereKey($attemptId)
                     ->lockForUpdate()
@@ -173,7 +211,7 @@ class BitcoinDepositAddressService
                     );
                 }
 
-                $labels = $this->bitcoin->call('listlabels', [], true);
+                $labels = $this->rpcCall($walletName, 'listlabels', []);
 
                 if (!is_array($labels)) {
                     throw new RuntimeException(
@@ -184,10 +222,10 @@ class BitcoinDepositAddressService
                 $address = null;
 
                 if (in_array($attempt->label, $labels, true)) {
-                    $labelledAddresses = $this->bitcoin->call(
+                    $labelledAddresses = $this->rpcCall(
+                        $walletName,
                         'getaddressesbylabel',
-                        [$attempt->label],
-                        true
+                        [$attempt->label]
                     );
 
                     if (!is_array($labelledAddresses) || empty($labelledAddresses)) {
@@ -204,10 +242,10 @@ class BitcoinDepositAddressService
 
                     $address = array_key_first($labelledAddresses);
                 } else {
-                    $address = $this->bitcoin->call(
+                    $address = $this->rpcCall(
+                        $walletName,
                         'getnewaddress',
-                        [$attempt->label, 'bech32'],
-                        true
+                        [$attempt->label, 'bech32']
                     );
                 }
 
@@ -217,10 +255,10 @@ class BitcoinDepositAddressService
                     );
                 }
 
-                $addressInfo = $this->bitcoin->call(
+                $addressInfo = $this->rpcCall(
+                    $walletName,
                     'getaddressinfo',
-                    [$address],
-                    true
+                    [$address]
                 );
 
                 if (
@@ -263,11 +301,19 @@ class BitcoinDepositAddressService
                 }
 
                 // Keep the new address active before retiring older display addresses.
-                $wallet->generalDepositAddresses()
+                $olderAddresses = $wallet->generalDepositAddresses()
                     ->where('developer_app_id', $attempt->developer_app_id)
                     ->where('id', '<>', $walletAddress->getKey())
-                    ->where('status', 'active')
-                    ->update(['status' => 'inactive']);
+                    ->where('status', 'active');
+
+                if ((bool) config('bitcoin.customer_wallets.enabled', false)) {
+                    // Keep legacy shared-wallet addresses active. The next
+                    // scanner phase must continue monitoring them alongside
+                    // the newly isolated customer descriptor wallet.
+                    $olderAddresses->where('label', 'like', 'afrik-customer-custody-%');
+                }
+
+                $olderAddresses->update(['status' => 'inactive']);
 
                 $attempt->update([
                     'address' => $address,
@@ -317,6 +363,19 @@ class BitcoinDepositAddressService
         }
 
         return $result['wallet_address'];
+    }
+
+    private function rpcCall(?string $walletName, string $method, array $params = []): mixed
+    {
+        if ($walletName !== null) {
+            if (! method_exists($this->bitcoin, 'callForWallet')) {
+                throw new RuntimeException('Wallet-scoped Bitcoin RPC is unavailable.');
+            }
+
+            return $this->bitcoin->callForWallet($walletName, $method, $params);
+        }
+
+        return $this->bitcoin->call($method, $params, true);
     }
 
     private function configuredNetwork(): string

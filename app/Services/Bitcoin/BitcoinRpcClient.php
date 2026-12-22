@@ -21,40 +21,61 @@ class BitcoinRpcClient implements BitcoinNode
         array $params = [],
         bool $useWallet = false
     ): mixed {
-        if (!config('bitcoin.enabled')) {
-            throw new RuntimeException(
-                'Bitcoin RPC integration is disabled.'
-            );
+        $walletName = $useWallet ? (string) config('bitcoin.wallet') : null;
+
+        if ($useWallet && $walletName === '') {
+            throw new RuntimeException('Bitcoin RPC wallet is not configured.');
         }
 
-        $baseUrl = rtrim(config('bitcoin.url'), '/');
+        return $this->perform($method, $params, $walletName);
+    }
 
+    /**
+     * Execute an RPC against a specific loaded Bitcoin Core wallet.
+     * Wallet names are selected by trusted server-side records only.
+     */
+    public function callForWallet(
+        string $walletName,
+        string $method,
+        array $params = []
+    ): mixed {
+        $walletName = trim($walletName);
+
+        if (
+            $walletName === ''
+            || strlen($walletName) > 128
+            || ! preg_match('/^[A-Za-z0-9._-]+$/', $walletName)
+        ) {
+            throw new RuntimeException('The requested Bitcoin Core wallet name is invalid.');
+        }
+
+        return $this->perform($method, $params, $walletName);
+    }
+
+    private function perform(
+        string $method,
+        array $params,
+        ?string $walletName
+    ): mixed {
+        if (!config('bitcoin.enabled')) {
+            throw new RuntimeException('Bitcoin RPC integration is disabled.');
+        }
+
+        $baseUrl = rtrim((string) config('bitcoin.url'), '/');
         $username = config('bitcoin.username');
         $password = config('bitcoin.password');
 
         if (empty($username) || empty($password)) {
-            throw new RuntimeException(
-                'Bitcoin RPC credentials are not configured.'
-            );
+            throw new RuntimeException('Bitcoin RPC credentials are not configured.');
         }
 
         $url = $baseUrl . '/';
 
-        if ($useWallet) {
-            $wallet = config('bitcoin.wallet');
-
-            if (empty($wallet)) {
-                throw new RuntimeException(
-                    'Bitcoin RPC wallet is not configured.'
-                );
-            }
-
-            $url .= 'wallet/' . rawurlencode($wallet);
+        if ($walletName !== null) {
+            $url .= 'wallet/' . rawurlencode($walletName);
         }
 
-        $response = Http::timeout(
-            (int) config('bitcoin.timeout', 20)
-        )
+        $response = Http::timeout((int) config('bitcoin.timeout', 20))
             ->withBasicAuth($username, $password)
             ->acceptJson()
             ->asJson()
@@ -65,46 +86,24 @@ class BitcoinRpcClient implements BitcoinNode
                 'params' => $params,
             ]);
 
-        /*
-         * Bitcoin Core can return HTTP 500 for a valid JSON-RPC error.
-         * Read the response body before interpreting the HTTP status.
-         */
         $payload = $response->json();
 
         if (!is_array($payload)) {
             $this->validateHttpResponse($response);
-
-            throw new RuntimeException(
-                'Bitcoin Core returned an invalid JSON response.'
-            );
+            throw new RuntimeException('Bitcoin Core returned an invalid JSON response.');
         }
 
-        /*
-         * Extract the actual Bitcoin Core RPC error.
-         */
-        if (
-            array_key_exists('error', $payload)
-            && !empty($payload['error'])
-        ) {
+        if (array_key_exists('error', $payload) && !empty($payload['error'])) {
             $error = $payload['error'];
-
             $code = $error['code'] ?? 'unknown';
             $message = $error['message'] ?? 'Unknown Bitcoin RPC error';
-
-            throw new RuntimeException(
-                "Bitcoin RPC error ({$code}): {$message}"
-            );
+            throw new RuntimeException("Bitcoin RPC error ({$code}): {$message}");
         }
 
-        /*
-         * Handle HTTP failures that did not contain a usable RPC error.
-         */
         $this->validateHttpResponse($response);
 
         if (!array_key_exists('result', $payload)) {
-            throw new RuntimeException(
-                'Bitcoin RPC response does not contain a result.'
-            );
+            throw new RuntimeException('Bitcoin RPC response does not contain a result.');
         }
 
         return $payload['result'];

@@ -24,6 +24,11 @@ class BitcoinCoreNodeAdapter implements BitcoinNode
         return $this->rpc->call($method, $params);
     }
 
+    public function callForWallet(string $walletName, string $method, array $params = []): mixed
+    {
+        return $this->rpc->callForWallet($walletName, $method, $params);
+    }
+
     public function getBlockchainInfo(): array
     {
         return $this->rpc->getBlockchainInfo();

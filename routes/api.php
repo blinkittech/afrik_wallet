@@ -88,6 +88,7 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
     Route::get('/wallet', [UserWalletController::class, 'show']);
     Route::get('/wallet/balance', [UserWalletController::class, 'balance']);
     Route::post('/wallet/address', [UserWalletController::class, 'address']);
+    Route::post('/wallet/xpub', [UserWalletController::class, 'xpub'])->middleware('throttle:5,5');
     Route::get('/transactions', [UserWalletController::class, 'transactions']);
     Route::get('/bitcoin/deposits', [UserBitcoinDepositController::class, 'index']);
     Route::get('/bitcoin/deposits/{deposit}', [UserBitcoinDepositController::class, 'show'])->whereNumber('deposit');

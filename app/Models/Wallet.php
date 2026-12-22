@@ -14,7 +14,23 @@ class Wallet extends Model
         'asset',
         'network',
         'status',
+        'custody_wallet_name',
+        'account_xpub',
+        'receive_descriptor',
+        'change_descriptor',
+        'custody_wallet_status',
+        'custody_wallet_provisioned_at',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'account_xpub' => 'encrypted',
+            'receive_descriptor' => 'encrypted',
+            'change_descriptor' => 'encrypted',
+            'custody_wallet_provisioned_at' => 'datetime',
+        ];
+    }
 
     public function user(): BelongsTo
     {
@@ -34,7 +50,10 @@ class Wallet extends Model
     public function generalDepositAddresses(): HasMany
     {
         return $this->addresses()
-            ->where('label', 'like', 'afrik-user-%');
+            ->where(function ($query): void {
+                $query->where('label', 'like', 'afrik-user-%')
+                    ->orWhere('label', 'like', 'afrik-customer-custody-%');
+            });
     }
 
     public function activeAddress(): HasMany
