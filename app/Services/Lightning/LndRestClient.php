@@ -19,8 +19,10 @@ class LndRestClient implements LightningNode
             default => throw new RuntimeException('Unsupported Lightning network selection.'),
         };
         $profile = config('bitcoin.lightning_profiles.' . $profileName);
-        if (! is_array($profile)) {
-            throw new RuntimeException('The requested LND network profile is unavailable.');
+        if (! is_array($profile)
+            || ! (bool) ($profile['enabled'] ?? false)
+            || (string) ($profile['network'] ?? '') !== $profileName) {
+            throw new RuntimeException('The requested LND network profile is disabled or misconfigured.');
         }
 
         $previous = config('bitcoin.lightning');

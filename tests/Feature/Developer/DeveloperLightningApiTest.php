@@ -83,19 +83,19 @@ class DeveloperLightningApiTest extends TestCase
         return [$key, $prefix . '.' . $secret];
     }
 
-    private function createLightningPayment(User $user, string $direction, string $status): LightningPayment
+    private function createLightningPayment(User $user, string $direction, string $status, string $network = 'mainnet'): LightningPayment
     {
         $wallet = Wallet::query()->firstOrCreate([
             'user_id' => $user->getKey(),
             'asset' => 'BTC',
-            'network' => 'mainnet',
+            'network' => $network,
         ], ['status' => 'active']);
 
         return LightningPayment::query()->create([
             'user_id' => $user->getKey(),
             'wallet_id' => $wallet->id,
             'reference' => 'LN-API-' . Str::upper(Str::random(16)),
-            'network' => 'mainnet',
+            'network' => $network,
             'direction' => $direction,
             'payment_hash' => bin2hex(random_bytes(32)),
             'payment_request' => 'lnbc' . str_repeat('a', 45),
@@ -142,6 +142,120 @@ class DeveloperLightningApiTest extends TestCase
         $this->withToken($token)->getJson('/api/v1/lightning/status')
             ->assertForbidden()
             ->assertJsonPath('error.code', 'lightning_not_permitted');
+    }
+
+
+
+    public function test_testnet4_sandbox_status_uses_its_own_lnd_profile_and_restores_mainnet_config(): void
+    {
+        config([
+            'bitcoin.lightning.network' => 'mainnet',
+            'bitcoin.networks.testnet4.enabled' => true,
+            'bitcoin.networks.testnet4.expected_chain' => 'testnet4',
+            'bitcoin.networks.testnet4.url' => 'http://127.0.0.1:48332',
+            'bitcoin.networks.testnet4.username' => 'test-testnet4-rpc',
+            'bitcoin.networks.testnet4.password' => 'test-testnet4-rpc-password',
+            'bitcoin.networks.testnet4.wallet' => 'custody_testnet4',
+            'bitcoin.lightning_profiles.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.network' => 'testnet4',
+            'bitcoin.lightning_profiles.testnet4.rest_host' => '127.0.0.1',
+            'bitcoin.lightning_profiles.testnet4.rest_port' => 18080,
+        ]);
+
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:read'], 'testnet4', 'testnet4');
+
+        $this->mock(LightningWalletService::class, function ($mock) {
+            $mock->shouldReceive('isReady')->once()->andReturnUsing(function (): bool {
+                $this->assertSame('testnet4', config('bitcoin.lightning.network'));
+                $this->assertSame(18080, config('bitcoin.lightning.rest_port'));
+                return true;
+            });
+        });
+
+        $this->withToken($token)->getJson('/api/v1/lightning/status')
+            ->assertOk()
+            ->assertJsonPath('data.enabled', true)
+            ->assertJsonPath('data.ready', true)
+            ->assertJsonPath('data.network', 'testnet4');
+
+        $this->assertSame('mainnet', config('bitcoin.lightning.network'));
+    }
+
+    public function test_mainnet_live_key_remains_bound_to_mainnet_lnd_profile(): void
+    {
+        config([
+            'bitcoin.lightning_profiles.mainnet.enabled' => true,
+            'bitcoin.lightning_profiles.mainnet.network' => 'mainnet',
+            'bitcoin.lightning_profiles.mainnet.rest_port' => 8080,
+            'bitcoin.lightning_profiles.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.network' => 'testnet4',
+            'bitcoin.lightning_profiles.testnet4.rest_port' => 18080,
+        ]);
+
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:read'], 'main', 'mainnet');
+
+        $this->mock(LightningWalletService::class, function ($mock) {
+            $mock->shouldReceive('isReady')->once()->andReturnUsing(function (): bool {
+                $this->assertSame('mainnet', config('bitcoin.lightning.network'));
+                $this->assertSame(8080, config('bitcoin.lightning.rest_port'));
+                return true;
+            });
+        });
+
+        $this->withToken($token)->getJson('/api/v1/lightning/status')
+            ->assertOk()
+            ->assertJsonPath('data.network', 'mainnet');
+
+        $this->assertSame('mainnet', config('bitcoin.lightning.network'));
+    }
+
+    public function test_testnet4_sandbox_key_history_and_payment_lookup_never_read_mainnet_records(): void
+    {
+        config([
+            'bitcoin.network' => 'main',
+            'bitcoin.lightning.network' => 'mainnet',
+            'bitcoin.networks.testnet4.enabled' => true,
+            'bitcoin.networks.testnet4.expected_chain' => 'testnet4',
+            'bitcoin.networks.testnet4.url' => 'http://127.0.0.1:48332',
+            'bitcoin.networks.testnet4.username' => 'test-testnet4-rpc',
+            'bitcoin.networks.testnet4.password' => 'test-testnet4-rpc-password',
+            'bitcoin.networks.testnet4.wallet' => 'custody_testnet4',
+            'bitcoin.lightning_profiles.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.network' => 'testnet4',
+            'bitcoin.lightning_profiles.testnet4.rest_host' => '127.0.0.1',
+            'bitcoin.lightning_profiles.testnet4.rest_port' => 18080,
+        ]);
+
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:read'], 'testnet4', 'testnet4');
+
+        $testnetPayment = $this->createLightningPayment(
+            $user,
+            LightningPayment::DIRECTION_OUTGOING,
+            LightningPayment::STATUS_CANCELLED,
+            'testnet4'
+        );
+        $mainnetPayment = $this->createLightningPayment(
+            $user,
+            LightningPayment::DIRECTION_OUTGOING,
+            LightningPayment::STATUS_CANCELLED,
+            'mainnet'
+        );
+
+        $this->withToken($token)->getJson('/api/v1/lightning/payments')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $testnetPayment->id);
+
+        $this->withToken($token)->getJson('/api/v1/lightning/payments/' . $testnetPayment->id)
+            ->assertOk()
+            ->assertJsonPath('data.id', $testnetPayment->id);
+
+        $this->withToken($token)->getJson('/api/v1/lightning/payments/' . $mainnetPayment->id)
+            ->assertNotFound()
+            ->assertJsonPath('error.code', 'lightning_payment_not_found');
     }
 
     public function test_invoice_creation_is_idempotent_for_same_key_and_payload(): void

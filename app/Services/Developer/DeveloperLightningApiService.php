@@ -31,12 +31,14 @@ class DeveloperLightningApiService
 
     public function assertAccess(User $user, DeveloperApiKey $apiKey): void
     {
-        $keyNetwork = (string) $apiKey->network;
-        $keyLightningNetwork = (string) ($apiKey->lightning_network ?: $this->legacyLightningNetwork($keyNetwork));
-        $requiredLightningNetwork = $keyNetwork === 'main' ? 'mainnet' : ($keyNetwork === 'testnet4' ? 'testnet4' : '');
-        $profileName = $requiredLightningNetwork;
-        $profile = $profileName !== '' ? config('bitcoin.lightning_profiles.' . $profileName) : null;
-        if ($requiredLightningNetwork === '' || ! is_array($profile) || ! (bool) ($profile['enabled'] ?? false) || $keyLightningNetwork !== $requiredLightningNetwork) {
+        $requiredLightningNetwork = $this->lightningNetworkForApiKey($apiKey);
+        $bitcoinNetwork = (string) $apiKey->network;
+        $bitcoinProfileName = $bitcoinNetwork === 'main' ? 'main' : $bitcoinNetwork;
+        $bitcoinProfile = config('bitcoin.networks.' . $bitcoinProfileName);
+        $profile = config('bitcoin.lightning_profiles.' . $requiredLightningNetwork);
+        if (! is_array($bitcoinProfile) || ! (bool) ($bitcoinProfile['enabled'] ?? false)
+            || ! is_array($profile) || ! (bool) ($profile['enabled'] ?? false)
+            || (string) ($profile['network'] ?? '') !== $requiredLightningNetwork) {
             throw new HttpException(
                 403,
                 'This API key is not authorized for the configured Bitcoin and Lightning network combination.'
@@ -70,18 +72,39 @@ class DeveloperLightningApiService
         }
     }
 
+    /** Resolve the immutable Lightning network assigned to a developer key. */
+    private function lightningNetworkForApiKey(DeveloperApiKey $apiKey): string
+    {
+        $bitcoinNetwork = (string) $apiKey->network;
+        $required = match ($bitcoinNetwork) {
+            'main' => 'mainnet',
+            'testnet4' => 'testnet4',
+            default => '',
+        };
+        $bound = (string) ($apiKey->lightning_network ?: $this->legacyLightningNetwork($bitcoinNetwork));
+
+        if ($required === '' || $bound !== $required) {
+            throw new HttpException(403, 'This API key is not authorized for the configured Bitcoin and Lightning network combination.');
+        }
+
+        return $required;
+    }
+
     /** Run a developer Lightning operation with the API key's immutable network binding. */
     private function forApiKey(DeveloperApiKey $apiKey, callable $callback): mixed
     {
         $network = (string) $apiKey->network;
-        $profileName = $network === 'main' ? 'mainnet' : $network;
-        if (! in_array($profileName, ['mainnet', 'testnet4'], true)) {
-            throw new RuntimeException('The API key has an unsupported Lightning network binding.');
-        }
+        $profileName = $this->lightningNetworkForApiKey($apiKey);
 
         $bitcoinProfile = config('bitcoin.networks.' . ($network === 'main' ? 'main' : $network));
+        $lightningProfile = config('bitcoin.lightning_profiles.' . $profileName);
         if (! is_array($bitcoinProfile) || ! (bool) ($bitcoinProfile['enabled'] ?? false)) {
             throw new RuntimeException('The Bitcoin RPC profile assigned to this API key is disabled.');
+        }
+        if (! is_array($lightningProfile)
+            || ! (bool) ($lightningProfile['enabled'] ?? false)
+            || (string) ($lightningProfile['network'] ?? '') !== $profileName) {
+            throw new RuntimeException('The Lightning profile assigned to this API key is disabled or misconfigured.');
         }
 
         $previousNetwork = config('bitcoin.network');
@@ -131,7 +154,8 @@ class DeveloperLightningApiService
         string $idempotencyKey,
         Request $request
     ): LightningPayment {
-        $maximum = (int) config('bitcoin.lightning.max_invoice_sats', 100000000);
+        $profile = config('bitcoin.lightning_profiles.' . $this->lightningNetworkForApiKey($apiKey));
+        $maximum = (int) ($profile['max_invoice_sats'] ?? 100000000);
         if ($amountSats < 1 || $amountSats > $maximum) {
             throw ValidationException::withMessages([
                 'amount_sats' => 'The invoice amount must be within AFRIK Lightning invoice limits.',
@@ -223,6 +247,7 @@ class DeveloperLightningApiService
         } catch (Throwable $exception) {
             $recovered = LightningPayment::query()
                 ->where('user_id', $user->getKey())
+                ->where('network', $this->lightningNetworkForApiKey($apiKey))
                 ->where('direction', LightningPayment::DIRECTION_INCOMING)
                 ->where('metadata->developer_api->request_id', $claim->reference)
                 ->first();
@@ -311,6 +336,7 @@ class DeveloperLightningApiService
             // the local record before an ancillary operation failed, recover it.
             $payment = LightningPayment::query()
                 ->where('user_id', $user->getKey())
+                ->where('network', $this->lightningNetworkForApiKey($apiKey))
                 ->where('direction', LightningPayment::DIRECTION_OUTGOING)
                 ->where(function ($query) use ($claim) {
                     $query->where('idempotency_key', $claim->reference)
@@ -436,7 +462,9 @@ class DeveloperLightningApiService
 
             $payment = $record->lightning_payment_id
                 ? LightningPayment::query()->whereKey($record->lightning_payment_id)
-                    ->where('user_id', $user->getKey())->first()
+                    ->where('user_id', $user->getKey())
+                    ->where('network', $this->lightningNetworkForApiKey($apiKey))
+                    ->first()
                 : null;
 
             if (! $payment) {
@@ -446,6 +474,7 @@ class DeveloperLightningApiService
 
                 $payment = $this->scopePaymentsToApp(LightningPayment::query(), $apiKey)
                     ->where('user_id', $user->getKey())
+                    ->where('network', $this->lightningNetworkForApiKey($apiKey))
                     ->where('direction', $direction)
                     ->where('metadata->developer_api->request_id', $record->reference)
                     ->first();
@@ -469,7 +498,7 @@ class DeveloperLightningApiService
     {
         return $this->scopePaymentsToApp(LightningPayment::query(), $apiKey)
             ->where('user_id', $user->getKey())
-            ->where('network', (string) config('bitcoin.lightning.network'))
+            ->where('network', $this->lightningNetworkForApiKey($apiKey))
             ->when(isset($filters['direction']), fn ($query) => $query->where('direction', $filters['direction']))
             ->when(isset($filters['status']), fn ($query) => $query->where('status', $filters['status']))
             ->orderByDesc('created_at')
@@ -509,6 +538,7 @@ class DeveloperLightningApiService
                 if ($existing->lightning_payment_id) {
                     $payment = LightningPayment::query()
                         ->where('user_id', $user->getKey())
+                        ->where('network', $this->lightningNetworkForApiKey($apiKey))
                         ->whereKey($existing->lightning_payment_id)
                         ->first();
                     if ($payment) {
@@ -523,6 +553,7 @@ class DeveloperLightningApiService
                     : LightningPayment::DIRECTION_INCOMING;
                 $payment = LightningPayment::query()
                     ->where('user_id', $user->getKey())
+                    ->where('network', $this->lightningNetworkForApiKey($apiKey))
                     ->where('direction', $direction)
                     ->where(function ($query) use ($existing) {
                         $query->where('idempotency_key', $existing->reference)
@@ -578,7 +609,7 @@ class DeveloperLightningApiService
     {
         return $this->scopePaymentsToApp(LightningPayment::query(), $apiKey)
             ->where('user_id', $user->getKey())
-            ->where('network', (string) config('bitcoin.lightning.network'))
+            ->where('network', $this->lightningNetworkForApiKey($apiKey))
             ->whereKey($paymentId)
             ->firstOrFail();
     }

@@ -201,8 +201,17 @@ class DeveloperLightningController extends Controller
         try {
             $service->assertAccess($request->user(), $this->apiKey($request));
             $record = $service->requestStatus($request->user(), $this->apiKey($request), $reference);
-            $payment = $record->lightning_payment_id
-                ? LightningPayment::query()->where('user_id', $request->user()->getKey())->find($record->lightning_payment_id)
+            $apiKey = $this->apiKey($request);
+            $lightningNetwork = match ((string) $apiKey->network) {
+                'main' => 'mainnet',
+                'testnet4' => 'testnet4',
+                default => '',
+            };
+            $payment = $record->lightning_payment_id && $lightningNetwork !== ''
+                ? LightningPayment::query()
+                    ->where('user_id', $request->user()->getKey())
+                    ->where('network', $lightningNetwork)
+                    ->find($record->lightning_payment_id)
                 : null;
 
             return response()->json([

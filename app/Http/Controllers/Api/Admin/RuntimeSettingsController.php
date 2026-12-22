@@ -25,6 +25,15 @@ class RuntimeSettingsController extends Controller
                     'bitcoin_payout_execution_hold' => (bool) config('bitcoin.payouts.execution_hold', true),
                     'lightning_enabled' => (bool) config('bitcoin.lightning.enabled', false),
                     'lightning_network' => config('bitcoin.lightning.network'),
+                    'lightning_profiles' => collect((array) config('bitcoin.lightning_profiles', []))
+                        ->only(['mainnet', 'testnet4'])
+                        ->map(fn (array $profile, string $network): array => [
+                            'enabled' => (bool) ($profile['enabled'] ?? false),
+                            'network' => (string) ($profile['network'] ?? $network),
+                            'rest_host' => (string) ($profile['rest_host'] ?? '127.0.0.1'),
+                            'rest_port' => (int) ($profile['rest_port'] ?? 0),
+                        ])
+                        ->all(),
                     'fiat_payouts_enabled' => (bool) config('services.fiat_payouts.enabled', false),
                     'campay_enabled' => (bool) config('services.campay.enabled', false),
                     'active_payout_corridor' => [

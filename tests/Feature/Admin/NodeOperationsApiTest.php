@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin;
 
 use App\Middleware\Contracts\Nodes\BitcoinNode;
 use App\Middleware\Contracts\Nodes\LightningNode;
+use App\Middleware\Providers\Adapters\Lnd\LndNodeAdapter;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -44,6 +45,52 @@ class NodeOperationsApiTest extends TestCase
         $response->assertJsonPath('data.network_matches', true)->assertJsonPath('data.wallet_balance.confirmed_balance_sat', 5000)
             ->assertJsonPath('data.channel_balance.balance_sat', 3000)->assertJsonPath('data.active_channel_count', 1)
             ->assertJsonPath('data.safety.payments_submitted', false);
+    }
+
+
+    public function test_lightning_operations_api_reports_mainnet_and_testnet4_profiles_separately(): void
+    {
+        config([
+            'bitcoin.lightning_profiles.mainnet.enabled' => true,
+            'bitcoin.lightning_profiles.mainnet.network' => 'mainnet',
+            'bitcoin.lightning_profiles.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.network' => 'testnet4',
+        ]);
+
+        $node = Mockery::mock(LndNodeAdapter::class);
+        $node->shouldReceive('withNetwork')->twice()->andReturnUsing(function (string $network, callable $callback) {
+            $previous = config('bitcoin.lightning');
+            config(['bitcoin.lightning' => config('bitcoin.lightning_profiles.' . $network)]);
+            try {
+                return $callback();
+            } finally {
+                config(['bitcoin.lightning' => $previous]);
+            }
+        });
+        $node->shouldReceive('getInfo')->twice()->andReturnUsing(fn () => [
+            'identity_pubkey' => '02abc',
+            'alias' => 'AFRIK',
+            'synced_to_chain' => true,
+            'synced_to_graph' => true,
+            'block_height' => 123,
+            'num_peers' => 2,
+            'chains' => [['chain' => 'bitcoin', 'network' => config('bitcoin.lightning.network')]],
+        ]);
+        $node->shouldReceive('getWalletBalance')->twice()->andReturn(['confirmed_balance' => '5000', 'unconfirmed_balance' => '10']);
+        $node->shouldReceive('getChannelBalance')->twice()->andReturn(['balance' => '3000', 'pending_open_balance' => '200']);
+        $node->shouldReceive('listChannels')->twice()->andReturn(['channels' => [['channel_point' => 'tx:0', 'remote_pubkey' => '02def', 'capacity' => '10000', 'local_balance' => '3000', 'remote_balance' => '7000', 'active' => true, 'private' => false]]]);
+        $node->shouldReceive('getPendingChannels')->twice()->andReturn(['pending_open_channels' => []]);
+        $this->app->instance(LightningNode::class, $node);
+
+        $response = $this->withToken($this->issueToken($this->readyAdmin()))
+            ->getJson('/api/admin/operations/lightning')->assertOk();
+
+        $response->assertJsonPath('data.network', 'mainnet')
+            ->assertJsonPath('data.profiles.mainnet.network', 'mainnet')
+            ->assertJsonPath('data.profiles.testnet4.network', 'testnet4')
+            ->assertJsonPath('data.profiles.testnet4.peer_count', 2)
+            ->assertJsonPath('data.profiles.testnet4.safety.payments_submitted', false);
+        $this->assertSame('mainnet', config('bitcoin.lightning.network'));
     }
 
     private function readyAdmin(): User

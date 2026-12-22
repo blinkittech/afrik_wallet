@@ -5,6 +5,7 @@ namespace App\Middleware\Operations\Health;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Middleware\Contracts\Nodes\BitcoinNode;
 use App\Middleware\Contracts\Nodes\LightningNode;
+use App\Middleware\Providers\Adapters\Lnd\LndNodeAdapter;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,7 @@ class SystemHealthService
         private readonly BitcoinNode $bitcoin,
         private readonly LightningNode $lnd,
         private readonly PayoutProviderRegistry $providers,
+        private readonly LndNodeAdapter $lndProfiles,
     ) {
     }
 
@@ -30,6 +32,7 @@ class SystemHealthService
             'lightning' => $this->lightningCheck($probeExternal),
             'mobile_money' => $this->mobileMoneyCheck(),
         ];
+        $checks['lightning_profiles'] = $this->lightningProfilesCheck($probeExternal);
 
         $blocking = collect($checks)->contains(fn (array $check): bool => ($check['status'] ?? null) === 'unhealthy');
         $degraded = collect($checks)->contains(fn (array $check): bool => in_array($check['status'] ?? null, ['degraded', 'not_configured', 'not_checked'], true));
@@ -180,6 +183,96 @@ class SystemHealthService
         } catch (Throwable) {
             return ['status' => 'unhealthy', 'message' => 'LND read-only diagnostic failed. Check the local service and credentials.', 'enabled' => true];
         }
+    }
+
+    /** Read-only diagnostics for the independently configured Mainnet and Testnet4 LND daemons. */
+    private function lightningProfilesCheck(bool $probe): array
+    {
+        $profiles = [];
+        foreach (['mainnet', 'testnet4'] as $network) {
+            $profile = config('bitcoin.lightning_profiles.' . $network);
+            if (! is_array($profile) || ! (bool) ($profile['enabled'] ?? false)) {
+                $profiles[$network] = ['status' => 'not_configured', 'enabled' => false];
+                continue;
+            }
+
+            $host = (string) ($profile['rest_host'] ?? '127.0.0.1');
+            $macaroon = (string) ($profile['macaroon_path'] ?? '');
+            $tls = (string) ($profile['tls_cert_path'] ?? '');
+            $localHost = in_array($host, ['127.0.0.1', '::1', 'localhost'], true);
+            $credentialsReadable = $macaroon !== '' && is_readable($macaroon)
+                && $tls !== '' && is_readable($tls);
+
+            if (! $localHost || ! $credentialsReadable) {
+                $profiles[$network] = [
+                    'status' => 'unhealthy',
+                    'enabled' => true,
+                    'network' => $network,
+                    'loopback_only' => $localHost,
+                    'credentials_readable' => $credentialsReadable,
+                ];
+                continue;
+            }
+            if (! $probe) {
+                $profiles[$network] = [
+                    'status' => 'not_checked',
+                    'enabled' => true,
+                    'network' => $network,
+                    'loopback_only' => true,
+                    'credentials_readable' => true,
+                ];
+                continue;
+            }
+
+            try {
+                $profiles[$network] = $this->lndProfiles->withNetwork($network, function () use ($network): array {
+                    $info = $this->lndProfiles->getInfo();
+                    $chains = is_array($info['chains'] ?? null) ? $info['chains'] : [];
+                    $actual = null;
+                    foreach ($chains as $chain) {
+                        if (is_array($chain) && strtolower((string) ($chain['chain'] ?? '')) === 'bitcoin') {
+                            $actual = strtolower((string) ($chain['network'] ?? ''));
+                            break;
+                        }
+                    }
+                    $matches = $actual === $network;
+                    $synced = (bool) ($info['synced_to_chain'] ?? false);
+
+                    return [
+                        'status' => ! $matches ? 'unhealthy' : ($synced ? 'healthy' : 'degraded'),
+                        'enabled' => true,
+                        'network' => $actual,
+                        'configured_network' => $network,
+                        'network_matches' => $matches,
+                        'synced_to_chain' => $synced,
+                        'synced_to_graph' => (bool) ($info['synced_to_graph'] ?? false),
+                        'block_height' => isset($info['block_height']) ? (int) $info['block_height'] : null,
+                        'peer_count' => isset($info['num_peers']) ? (int) $info['num_peers'] : null,
+                        'active_channel_count' => isset($info['num_active_channels']) ? (int) $info['num_active_channels'] : null,
+                    ];
+                });
+            } catch (Throwable) {
+                $profiles[$network] = [
+                    'status' => 'unhealthy',
+                    'enabled' => true,
+                    'network' => $network,
+                    'message' => 'The configured local LND profile could not be queried.',
+                ];
+            }
+        }
+
+        $statuses = array_column($profiles, 'status');
+        $status = in_array('unhealthy', $statuses, true)
+            ? 'unhealthy'
+            : (array_intersect($statuses, ['degraded', 'not_checked']) !== []
+                ? 'degraded'
+                : (in_array('healthy', $statuses, true) ? 'healthy' : 'not_configured'));
+
+        return [
+            'status' => $status,
+            'message' => 'Read-only diagnostics for each independently configured Lightning network.',
+            'profiles' => $profiles,
+        ];
     }
 
     private function mobileMoneyCheck(): array
