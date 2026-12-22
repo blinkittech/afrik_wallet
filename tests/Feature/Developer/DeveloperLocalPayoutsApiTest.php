@@ -8,6 +8,8 @@ use App\Models\DeveloperApp;
 use App\Models\PayoutTransaction;
 use App\Models\User;
 use App\Services\Developer\DeveloperApiScopeCatalog;
+use App\Middleware\Payments\Payouts\BtcLocalFiatQuoteService;
+use Mockery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -170,6 +172,70 @@ class DeveloperLocalPayoutsApiTest extends TestCase
         $this->withHeader('Authorization', 'Bearer ' . $token)
             ->postJson('/api/v1/payouts/quotes', $payload, ['Idempotency-Key' => 'mainnet-ln-quote-001'])
             ->assertStatus(403)->assertJsonPath('error.code', 'live_access_not_approved');
+    }
+
+    public function test_sandbox_lightning_local_payout_uses_testnet4_profile_even_when_global_default_is_mainnet(): void
+    {
+        [$user, $key, $token] = $this->credentials(['local_payouts:quote']);
+        $key->forceFill(['network' => 'testnet4', 'lightning_network' => 'testnet4'])->save();
+        config([
+            'bitcoin.network' => 'main',
+            'bitcoin.networks.testnet4.enabled' => true,
+            'bitcoin.lightning.network' => 'mainnet',
+            'bitcoin.lightning.enabled' => true,
+            'bitcoin.lightning_profiles.mainnet.enabled' => true,
+            'bitcoin.lightning_profiles.mainnet.network' => 'mainnet',
+            'bitcoin.lightning_profiles.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.network' => 'testnet4',
+        ]);
+
+        $quotes = Mockery::mock(BtcLocalFiatQuoteService::class);
+        $quotes->shouldReceive('createCanonicalForCorridor')->once()->andReturnUsing(function () use ($user, $key) {
+            $this->assertSame('testnet4', config('bitcoin.network'));
+            $this->assertSame('testnet4', config('bitcoin.lightning.network'));
+            $this->assertTrue((bool) config('bitcoin.lightning.enabled'));
+            return $this->payout($user, $key, [
+                'network' => 'testnet4',
+                'wallet_source' => 'lightning',
+            ]);
+        });
+        $this->app->instance(BtcLocalFiatQuoteService::class, $quotes);
+
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->postJson('/api/v1/payouts/quotes', [
+                'country_code' => 'CM', 'currency_code' => 'XAF', 'payout_rail' => 'mobile_money',
+                'operator' => 'MTN', 'recipient_details' => ['phone' => '237670000000'],
+                'amount_mode' => 'XAF', 'amount' => '5000', 'wallet_source' => 'lightning',
+            ], ['Idempotency-Key' => 'sandbox-ln-quote-001'])
+            ->assertCreated()
+            ->assertJsonPath('data.network', 'testnet4');
+
+        $this->assertSame('main', config('bitcoin.network'));
+        $this->assertSame('mainnet', config('bitcoin.lightning.network'));
+    }
+
+    public function test_approved_sandbox_key_still_cannot_use_mainnet_lightning_for_local_payouts(): void
+    {
+        [$user, $key, $token] = $this->credentials(['local_payouts:quote']);
+        $user->developerAccount->forceFill(['live_access_status' => DeveloperAccount::LIVE_APPROVED])->save();
+        $key->forceFill(['network' => 'testnet4', 'lightning_network' => 'mainnet'])->save();
+        config([
+            'bitcoin.network' => 'testnet4',
+            'bitcoin.networks.testnet4.enabled' => true,
+            'bitcoin.lightning.network' => 'mainnet',
+            'bitcoin.lightning.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.mainnet.enabled' => true,
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->postJson('/api/v1/payouts/quotes', [
+                'country_code' => 'CM', 'currency_code' => 'XAF', 'payout_rail' => 'mobile_money',
+                'operator' => 'MTN', 'recipient_details' => ['phone' => '237670000000'],
+                'amount_mode' => 'XAF', 'amount' => '5000', 'wallet_source' => 'lightning',
+            ], ['Idempotency-Key' => 'sandbox-mismatch-001'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'lightning_network_mismatch');
     }
 
     public function test_quote_requires_idempotency_key_and_rejects_missing_scope(): void

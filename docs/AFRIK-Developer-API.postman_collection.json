@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "AFRIK Developer API, Phase 6 Apps",
-    "description": "App management, app-scoped credentials and webhook management. Set variables before sending requests. Live credentials remain compliance-gated.",
+    "name": "AFRIK Developer API, Complete v1",
+    "description": "Developer account and application management, API keys, webhooks, and the complete versioned Developer API v1 catalogue. Sandbox API keys are Testnet4-only. Live API keys are Mainnet-only and require compliance approval. Use separate credentials for each environment.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -35,11 +35,59 @@
     },
     {
       "key": "idempotency_key",
-      "value": "order-2026-000001"
+      "value": "REPLACE_WITH_UNIQUE_IDEMPOTENCY_KEY"
     },
     {
       "key": "payout_id",
       "value": "REPLACE_WITH_LOCAL_PAYOUT_ID"
+    },
+    {
+      "key": "payment_request_id",
+      "value": "REPLACE_WITH_PAYMENT_REQUEST_UUID"
+    },
+    {
+      "key": "deposit_id",
+      "value": "REPLACE_WITH_DEPOSIT_ID"
+    },
+    {
+      "key": "reference",
+      "value": "REPLACE_WITH_REQUEST_REFERENCE"
+    },
+    {
+      "key": "payment_id",
+      "value": "REPLACE_WITH_LIGHTNING_PAYMENT_ID"
+    },
+    {
+      "key": "bitcoin_payout_id",
+      "value": "REPLACE_WITH_BITCOIN_PAYOUT_ID"
+    },
+    {
+      "key": "local_payout_id",
+      "value": "REPLACE_WITH_LOCAL_PAYOUT_ID"
+    },
+    {
+      "key": "idempotency_payment_request",
+      "value": "payment-request-2026-0001"
+    },
+    {
+      "key": "idempotency_bitcoin_payout",
+      "value": "bitcoin-payout-2026-0001"
+    },
+    {
+      "key": "idempotency_lightning_invoice",
+      "value": "lightning-invoice-2026-0001"
+    },
+    {
+      "key": "idempotency_lightning_payment",
+      "value": "lightning-payment-2026-0001"
+    },
+    {
+      "key": "idempotency_local_quote",
+      "value": "local-payout-quote-2026-0001"
+    },
+    {
+      "key": "idempotency_legacy_quote",
+      "value": "legacy-mobile-money-quote-2026-0001"
     }
   ],
   "item": [
@@ -441,6 +489,832 @@
                   "language": "json"
                 }
               }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Complete Developer API v1, 38 endpoints",
+      "description": "All versioned developer API endpoints, including five explicitly labelled legacy compatibility routes. Use sandbox credentials only with Testnet4 and live credentials only with Mainnet. The collection contains placeholders, not usable credentials.",
+      "item": [
+        {
+          "name": "Retrieve authenticated developer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/me",
+            "description": "Required scope: valid API key."
+          }
+        },
+        {
+          "name": "Retrieve wallet",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/wallet",
+            "description": "Required scope: wallet:read."
+          }
+        },
+        {
+          "name": "Retrieve wallet balance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/wallet/balance",
+            "description": "Required scope: wallet:read."
+          }
+        },
+        {
+          "name": "Request Bitcoin receiving address",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/wallet/address",
+            "description": "Required scope: wallet:receive.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "List transactions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/transactions?type=deposit&per_page=20",
+            "description": "Required scope: transactions:read."
+          }
+        },
+        {
+          "name": "List Bitcoin deposits",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/deposits?status=credited&per_page=20",
+            "description": "Required scope: deposits:read."
+          }
+        },
+        {
+          "name": "Retrieve Bitcoin deposit",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/deposits/{{deposit_id}}",
+            "description": "Required scope: deposits:read."
+          }
+        },
+        {
+          "name": "Retrieve API request history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/requests",
+            "description": "Required scope: requests:read."
+          }
+        },
+        {
+          "name": "Retrieve API usage statistics",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/usage",
+            "description": "Required scope: usage:read."
+          }
+        },
+        {
+          "name": "Create payment request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_payment_request}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payment-requests",
+            "description": "Required scope: payment_requests:write.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_sats\": 100000,\n  \"reference\": \"invoice-2026-0001\",\n  \"description\": \"Customer invoice\",\n  \"expires_in_minutes\": 60\n}"
+            }
+          }
+        },
+        {
+          "name": "List payment requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payment-requests?status=pending&per_page=20",
+            "description": "Required scope: payment_requests:read."
+          }
+        },
+        {
+          "name": "Retrieve payment request",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payment-requests/{{payment_request_id}}",
+            "description": "Required scope: payment_requests:read."
+          }
+        },
+        {
+          "name": "Create Bitcoin payout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_bitcoin_payout}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts",
+            "description": "Required scope: payouts:write. Use a Testnet4 address with sandbox keys and a Mainnet address with live keys.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient_address\": \"YOUR_NETWORK_COMPATIBLE_BITCOIN_ADDRESS\",\n  \"amount_sats\": 100000\n}"
+            }
+          }
+        },
+        {
+          "name": "List Bitcoin payouts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts?status=pending_2fa&per_page=20",
+            "description": "Required scope: payouts:read."
+          }
+        },
+        {
+          "name": "Retrieve Bitcoin payout",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/{{bitcoin_payout_id}}",
+            "description": "Required scope: payouts:read."
+          }
+        },
+        {
+          "name": "Authorize Bitcoin payout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/{{bitcoin_payout_id}}/authorize",
+            "description": "Required scope: payouts:write.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Check Lightning readiness",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/status",
+            "description": "Required scope: lightning:read. The response network must match the API key binding."
+          }
+        },
+        {
+          "name": "Read Lightning balance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/balance",
+            "description": "Required scope: lightning:read."
+          }
+        },
+        {
+          "name": "Create Lightning receive invoice",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_lightning_invoice}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/invoices",
+            "description": "Required scope: lightning:receive.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_sats\": 25000,\n  \"memo\": \"Order 10001\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Lightning payments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments?direction=incoming&per_page=20",
+            "description": "Required scope: lightning:read."
+          }
+        },
+        {
+          "name": "Retrieve Lightning API request",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/requests/{{reference}}",
+            "description": "Required scope: lightning:read."
+          }
+        },
+        {
+          "name": "Retrieve Lightning payment",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments/{{payment_id}}",
+            "description": "Required scope: lightning:read."
+          }
+        },
+        {
+          "name": "Prepare Lightning payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_lightning_payment}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments",
+            "description": "Required scope: lightning:pay.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_request\": \"YOUR_VALID_NETWORK_COMPATIBLE_LIGHTNING_PAYMENT_REQUEST\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Authorize Lightning payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments/{{payment_id}}/authorize",
+            "description": "Required scope: lightning:pay.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Cancel Lightning payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/payments/{{payment_id}}/cancel",
+            "description": "Required scope: lightning:pay.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Cancel receive Lightning invoice",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/lightning/invoices/{{payment_id}}/cancel",
+            "description": "Required scope: lightning:receive.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "List payout corridors",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payout-corridors",
+            "description": "Required scope: local_payouts:read."
+          }
+        },
+        {
+          "name": "List Nigeria banks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/ng/banks",
+            "description": "Required scope: local_payouts:read."
+          }
+        },
+        {
+          "name": "Resolve Nigeria bank beneficiary",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/ng/resolve-account",
+            "description": "Required scope: local_payouts:quote.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"account_number\": \"0123456789\",\n  \"bank_code\": \"058\",\n  \"account_type\": \"personal\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create local payout quote",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_local_quote}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/payouts/quotes",
+            "description": "Required scope: local_payouts:quote.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"YOUR_COUNTRY_CODE\",\n  \"currency_code\": \"YOUR_CURRENCY_CODE\",\n  \"payout_rail\": \"YOUR_CONFIGURED_RAIL\",\n  \"operator\": \"YOUR_OPERATOR_IF_REQUIRED\",\n  \"recipient_reference\": \"YOUR_RECIPIENT_REFERENCE\",\n  \"recipient_details\": {\n    \"recipient_field\": \"YOUR_RECIPIENT_VALUE\"\n  },\n  \"amount_mode\": \"YOUR_CURRENCY_CODE\",\n  \"amount\": \"10000\",\n  \"wallet_source\": \"onchain\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List local payouts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/local-payouts?per_page=20&page=1",
+            "description": "Required scope: local_payouts:read."
+          }
+        },
+        {
+          "name": "Retrieve local payout",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/local-payouts/{{local_payout_id}}",
+            "description": "Required scope: local_payouts:read."
+          }
+        },
+        {
+          "name": "Authorize local payout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/local-payouts/{{local_payout_id}}/authorize",
+            "description": "Required scope: local_payouts:authorize.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\"\n}"
+            }
+          }
+        },
+        {
+          "name": "LEGACY: Create Mobile Money quote",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_legacy_quote}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/quotes",
+            "description": "Required scope: mobile_money:quote. Legacy compatibility only. Prefer POST /payouts/quotes for new integrations.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operator\": \"MTN\",\n  \"phone\": \"YOUR_RECIPIENT_PHONE\",\n  \"amount_mode\": \"XAF\",\n  \"amount_xaf\": \"10000\"\n}"
+            }
+          }
+        },
+        {
+          "name": "LEGACY: Retrieve Mobile Money request",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/requests/{{reference}}",
+            "description": "Required scope: mobile_money:read. Legacy compatibility only. Prefer the Local payouts API for new integrations."
+          }
+        },
+        {
+          "name": "LEGACY: List Mobile Money payouts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/payouts?per_page=20",
+            "description": "Required scope: mobile_money:read. Legacy compatibility only. Prefer GET /local-payouts."
+          }
+        },
+        {
+          "name": "LEGACY: Retrieve Mobile Money payout",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/payouts/{{local_payout_id}}",
+            "description": "Required scope: mobile_money:read. Legacy compatibility only. Prefer GET /local-payouts/{payout}."
+          }
+        },
+        {
+          "name": "LEGACY: Authorize Mobile Money payout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secret_key}}"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/mobile-money/payouts/{{local_payout_id}}/authorize",
+            "description": "Required scope: mobile_money:authorize. Legacy compatibility only. Prefer POST /local-payouts/{payout}/authorize.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\"\n}"
             }
           }
         }

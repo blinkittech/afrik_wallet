@@ -66,7 +66,7 @@ class DeveloperAppController extends Controller
  }
  public function keys(Request $r,int $app): JsonResponse {
   $record=$this->account($r)->apps()->whereKey($app)->firstOrFail();
-  $keys=$record->apiKeys()->latest('id')->get()->map(fn($k)=>['id'=>$k->id,'name'=>$k->name,'key_prefix'=>$k->key_prefix,'publishable_key'=>$k->publishable_key,'network'=>$k->network,'environment'=>$k->network==='main'?'live':'test','scopes'=>$k->scopes,'status'=>$k->revoked_at!==null?'revoked':(!$record->isUsable()?'app_inactive':(($k->expires_at && $k->expires_at->isPast())?'expired':'active')),'last_used_at'=>$k->last_used_at?->toIso8601String(),'expires_at'=>$k->expires_at?->toIso8601String(),'revoked_at'=>$k->revoked_at?->toIso8601String()]);
+  $keys=$record->apiKeys()->latest('id')->get()->map(fn($k)=>['id'=>$k->id,'name'=>$k->name,'key_prefix'=>$k->key_prefix,'publishable_key'=>$k->publishable_key,'network'=>$k->network,'lightning_network'=>$k->lightning_network,'environment'=>$k->network==='main'?'live':'test','scopes'=>$k->scopes,'status'=>$k->revoked_at!==null?'revoked':(!$record->isUsable()?'app_inactive':(($k->expires_at && $k->expires_at->isPast())?'expired':'active')),'last_used_at'=>$k->last_used_at?->toIso8601String(),'expires_at'=>$k->expires_at?->toIso8601String(),'revoked_at'=>$k->revoked_at?->toIso8601String()]);
   return response()->json(['success'=>true,'data'=>$keys]);
  }
  public function createKey(Request $r,int $app,ActivityLogger $log): JsonResponse {
@@ -82,10 +82,10 @@ class DeveloperAppController extends Controller
   $secret=bin2hex(random_bytes(32)); $identifier=bin2hex(random_bytes(8)); $environment=$isLive?'live':'test'; $prefix='afrik_'.$environment.'_sk_'.$identifier;
   $key=DB::transaction(function () use ($record,$r,$d,$prefix,$environment,$identifier,$secret,$network,$isLive,$log): DeveloperApiKey {
    $key=$record->apiKeys()->create(['user_id'=>$r->user()->getKey(),'name'=>$d['name'],'key_prefix'=>$prefix,'publishable_key'=>'afrik_'.$environment.'_pk_'.$identifier,'secret_hash'=>hash('sha256',$secret),'network'=>$network,'lightning_network'=>$isLive?'mainnet':'testnet4','scopes'=>array_values(array_unique($d['scopes'])),'expires_at'=>$d['expires_at']??now()->addDays(90)]);
-   $log->log('developer.app.key_created',$r->user(),'Application API key created.',['app_id'=>$record->id,'api_key_id'=>$key->id,'before'=>null,'after'=>['name'=>$key->name,'network'=>$key->network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],$r);
+   $log->log('developer.app.key_created',$r->user(),'Application API key created.',['app_id'=>$record->id,'api_key_id'=>$key->id,'before'=>null,'after'=>['name'=>$key->name,'network'=>$key->network,'lightning_network'=>$key->lightning_network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],$r);
    return $key;
   },3);
-  return response()->json(['success'=>true,'message'=>'Copy the secret now. It is never displayed again.','data'=>['id'=>$key->id,'name'=>$key->name,'publishable_key'=>$key->publishable_key,'secret_key'=>$prefix.'.'.$secret,'network'=>$key->network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],201);
+  return response()->json(['success'=>true,'message'=>'Copy the secret now. It is never displayed again.','data'=>['id'=>$key->id,'name'=>$key->name,'publishable_key'=>$key->publishable_key,'secret_key'=>$prefix.'.'.$secret,'network'=>$key->network,'lightning_network'=>$key->lightning_network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],201);
  }
 
 
@@ -119,7 +119,7 @@ class DeveloperAppController extends Controller
    $log->log('developer.app.key_rotated',$r->user(),'Application API key rotated.',['app_id'=>$record->id,'old_key_id'=>$old->id,'new_key_id'=>$new->id,'network'=>$new->network],$r);
    return $new;
   },3);
-  return response()->json(['success'=>true,'message'=>'Key rotated. Copy the new secret now. It will not be shown again.','data'=>['id'=>$replacement->id,'name'=>$replacement->name,'publishable_key'=>$replacement->publishable_key,'secret_key'=>$prefix.'.'.$secret,'network'=>$replacement->network,'scopes'=>$replacement->scopes,'expires_at'=>$replacement->expires_at?->toIso8601String()]]);
+  return response()->json(['success'=>true,'message'=>'Key rotated. Copy the new secret now. It will not be shown again.','data'=>['id'=>$replacement->id,'name'=>$replacement->name,'publishable_key'=>$replacement->publishable_key,'secret_key'=>$prefix.'.'.$secret,'network'=>$replacement->network,'lightning_network'=>$replacement->lightning_network,'scopes'=>$replacement->scopes,'expires_at'=>$replacement->expires_at?->toIso8601String()]]);
  }
 
  public function revokeKey(Request $r,int $app,int $key,ActivityLogger $log): JsonResponse {

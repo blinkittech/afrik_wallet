@@ -54,6 +54,27 @@ class DeveloperMobileMoneyApiTest extends TestCase
             ->assertStatus(403);
     }
 
+    public function test_sandbox_key_cannot_use_mainnet_lightning_through_legacy_compatibility_routes(): void
+    {
+        config(['bitcoin.network' => 'testnet4']);
+        [, $token] = $this->credentials(['mobile_money:quote']);
+        DeveloperApiKey::query()->latest('id')->firstOrFail()->forceFill([
+            'network' => 'testnet4',
+            'lightning_network' => 'mainnet',
+        ])->save();
+
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->postJson('/api/v1/mobile-money/quotes', [
+                'operator' => 'MTN',
+                'phone' => '237670000000',
+                'amount_mode' => 'XAF',
+                'amount_xaf' => '5000',
+                'wallet_source' => 'lightning',
+            ], ['Idempotency-Key' => 'legacy-sandbox-mismatch-001'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'mobile_money_not_permitted');
+    }
+
     public function test_quote_requires_idempotency_key_and_validates_amount_fields(): void
     {
         [$user, $token] = $this->credentials(['mobile_money:quote']);

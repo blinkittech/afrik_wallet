@@ -59,12 +59,9 @@ final class DeveloperLocalPayoutsController extends Controller
             return $this->error('live_access_not_approved', 'Mainnet Lightning access requires approved developer live access.', 403);
         }
 
-        $configuredNetwork = $walletSource === 'lightning'
-            ? (string) config('bitcoin.lightning.network')
-            : (string) config('bitcoin.network');
-        if ($expectedNetwork === '' || $expectedNetwork !== $configuredNetwork
-            || ($walletSource === 'lightning' && ! (bool) config('bitcoin.lightning.enabled', false))) {
-            return $this->error('wallet_network_unavailable', 'The selected wallet network is not available to this API key.', 403);
+        $networkError = $this->networkConfigurationError($request, $key, $walletSource);
+        if ($networkError !== null) {
+            return $networkError;
         }
 
         $payload = [
@@ -90,23 +87,27 @@ final class DeveloperLocalPayoutsController extends Controller
         }
 
         try {
-            $payout = $quotes->createCanonicalForCorridor(
-                $request->user(), $payload['country_code'], $payload['currency_code'],
-                $payload['payout_rail'], $payload['operator'], $payload['recipient_reference'],
-                $payload['recipient_details'], $payload['amount_mode'], $payload['amount'],
-                $payload['wallet_source'],
-                [
-                    'source' => 'developer_api_v1',
-                    'user_api' => ['request_hash' => $requestHash],
-                    'developer_api' => [
-                        'developer_app_id' => $key->developer_app_id,
-                        'api_key_id' => $key->id,
-                        'developer_account_id' => $request->user()->developerAccount?->getKey(),
-                        'client_idempotency_hash' => hash('sha256', $clientKey),
+            $payout = $this->withNetworkContext($key, $walletSource, function () use (
+                $quotes, $request, $payload, $requestHash, $key, $clientKey, $scopedIdempotency
+            ) {
+                return $quotes->createCanonicalForCorridor(
+                    $request->user(), $payload['country_code'], $payload['currency_code'],
+                    $payload['payout_rail'], $payload['operator'], $payload['recipient_reference'],
+                    $payload['recipient_details'], $payload['amount_mode'], $payload['amount'],
+                    $payload['wallet_source'],
+                    [
+                        'source' => 'developer_api_v1',
+                        'user_api' => ['request_hash' => $requestHash],
+                        'developer_api' => [
+                            'developer_app_id' => $key->developer_app_id,
+                            'api_key_id' => $key->id,
+                            'developer_account_id' => $request->user()->developerAccount?->getKey(),
+                            'client_idempotency_hash' => hash('sha256', $clientKey),
+                        ],
                     ],
-                ],
-                $scopedIdempotency
-            );
+                    $scopedIdempotency
+                );
+            });
 
             return response()->json([
                 'success' => true,
@@ -180,8 +181,15 @@ final class DeveloperLocalPayoutsController extends Controller
             return response()->json(['success' => false, 'error' => ['code' => 'authorization_rate_limited', 'message' => 'Too many authorization attempts. Try again later.']], 429)
                 ->header('Retry-After', (string) RateLimiter::availableIn($rateKey));
         }
+        $networkError = $this->networkConfigurationError($request, $key, (string) $item->wallet_source);
+        if ($networkError !== null) {
+            return $networkError;
+        }
+
         try {
-            $updated = $authorization->authorize($request->user(), (int) $item->id, $data['code']);
+            $updated = $this->withNetworkContext($key, (string) $item->wallet_source,
+                fn () => $authorization->authorize($request->user(), (int) $item->id, $data['code'])
+            );
             RateLimiter::clear($rateKey);
             $status = in_array($updated->status, [
                 PayoutTransaction::STATUS_PROCESSING, PayoutTransaction::STATUS_PROVIDER_UNKNOWN,
@@ -212,9 +220,10 @@ final class DeveloperLocalPayoutsController extends Controller
         }
         $account = DeveloperAccount::query()->where('user_id', $userId)->first();
         $lightningNetwork = (string) ($key->lightning_network ?: $this->legacyLightningNetwork((string) $key->network));
-        $canReadLightning = $lightningNetwork !== ''
-            && (bool) config('bitcoin.lightning.enabled', false)
-            && ($lightningNetwork !== 'mainnet' || (bool) $account?->canUseLiveApi());
+        $expectedLightningNetwork = $this->expectedLightningNetwork((string) $key->network);
+        $canReadLightning = $expectedLightningNetwork !== ''
+            && hash_equals($expectedLightningNetwork, $lightningNetwork)
+            && ($expectedLightningNetwork !== 'mainnet' || (bool) $account?->canUseLiveApi());
         return $query->where(function ($q) use ($key, $lightningNetwork, $canReadLightning): void {
             $q->where(function ($onchain) use ($key): void {
                 $onchain->where('wallet_source', 'onchain')->where('network', $key->network);
@@ -231,7 +240,10 @@ final class DeveloperLocalPayoutsController extends Controller
     {
         $account = DeveloperAccount::query()->where('user_id', $userId)->first();
         $lightningNetwork = (string) ($key->lightning_network ?: $this->legacyLightningNetwork((string) $key->network));
-        $lightningAllowed = $lightningNetwork !== 'mainnet' || (bool) $account?->canUseLiveApi();
+        $expectedLightningNetwork = $this->expectedLightningNetwork((string) $key->network);
+        $lightningAllowed = $expectedLightningNetwork !== ''
+            && hash_equals($expectedLightningNetwork, $lightningNetwork)
+            && ($expectedLightningNetwork !== 'mainnet' || (bool) $account?->canUseLiveApi());
         return (string) $payout->user_id === $userId
             && ($key->developer_app_id !== null
                 ? (int) data_get($payout->metadata, 'developer_api.developer_app_id') === (int) $key->developer_app_id
@@ -248,6 +260,71 @@ final class DeveloperLocalPayoutsController extends Controller
         $hex[12] = '5';
         $hex[16] = dechex((hexdec($hex[16]) & 0x3) | 0x8);
         return substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4) . '-' . substr($hex, 16, 4) . '-' . substr($hex, 20, 12);
+    }
+
+    private function expectedLightningNetwork(string $bitcoinNetwork): string
+    {
+        return match ($bitcoinNetwork) {
+            'main' => 'mainnet',
+            'testnet4' => 'testnet4',
+            default => '',
+        };
+    }
+
+    private function networkConfigurationError(Request $request, DeveloperApiKey $key, string $walletSource): ?JsonResponse
+    {
+        if (! in_array((string) $key->network, ['main', 'testnet4'], true)) {
+            return $this->error('unsupported_key_network', 'This API key is bound to an unsupported Bitcoin network.', 403);
+        }
+        if (! (bool) config('bitcoin.networks.' . $key->network . '.enabled', false)) {
+            return $this->error('wallet_network_unavailable', 'The Bitcoin network assigned to this API key is not enabled.', 403);
+        }
+
+        if ($walletSource === 'onchain') {
+            return null;
+        }
+
+        $expected = $this->expectedLightningNetwork((string) $key->network);
+        $bound = (string) ($key->lightning_network ?: $this->legacyLightningNetwork((string) $key->network));
+        if ($expected === '' || ! hash_equals($expected, $bound)) {
+            return $this->error('lightning_network_mismatch', 'This API key is not bound to the Lightning network corresponding to its Bitcoin environment.', 403);
+        }
+        if ($expected === 'mainnet' && ! $request->user()->developerAccount?->canUseLiveApi()) {
+            return $this->error('live_access_not_approved', 'Mainnet Lightning access requires approved developer live access.', 403);
+        }
+        if (! (bool) config('bitcoin.lightning_profiles.' . $expected . '.enabled', false)) {
+            return $this->error('wallet_network_unavailable', 'The Lightning network assigned to this API key is not enabled.', 403);
+        }
+
+        return null;
+    }
+
+    /** Run payout quote/authorization with the exact key-bound node profile. */
+    private function withNetworkContext(DeveloperApiKey $key, string $walletSource, callable $callback): mixed
+    {
+        $network = (string) $key->network;
+        $previousBitcoinNetwork = config('bitcoin.network');
+        $previousBitcoinEnabled = config('bitcoin.enabled');
+
+        config([
+            'bitcoin.network' => $network,
+            'bitcoin.enabled' => (bool) config('bitcoin.networks.' . $network . '.enabled', false),
+        ]);
+
+        try {
+            if ($walletSource === 'lightning') {
+                $profileName = $this->expectedLightningNetwork($network);
+                return app(\App\Middleware\Providers\Adapters\Lnd\LndNodeAdapter::class)
+                    ->withNetwork($profileName, $callback);
+            }
+
+            return $callback();
+        } finally {
+            config([
+                'bitcoin.network' => $previousBitcoinNetwork,
+                'bitcoin.enabled' => $previousBitcoinEnabled,
+            ]);
+        }
     }
 
     private function legacyLightningNetwork(string $network): string

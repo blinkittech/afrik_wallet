@@ -20,13 +20,13 @@ The API host is the deployment's configured `APP_URL`, followed by `/api/v1`.
 
 ### Network configuration
 
-API keys are bound to the Bitcoin network configured for the deployment.
+Each Developer API key has an immutable, server-enforced network binding. Sandbox keys are bound to Bitcoin Testnet4 and Testnet4 Lightning. Live keys are bound to Bitcoin Mainnet and Mainnet Lightning, and can be issued only after compliance approval.
 
-Sandbox and live access are not interchangeable:
-- Test network credentials cannot access mainnet resources.
-- Live access requires a compliance application and explicit administrator approval.
-- Live API operations remain unavailable until approval is granted.
-- A separate deployment or base URL should only be used where AFRIK has configured one.
+Sandbox and live resources are not interchangeable:
+- Wallets, addresses, balances, deposits, transactions, payment requests, Bitcoin payouts, Lightning payments and local-fiat payouts are scoped to the key's network.
+- A Testnet4 key cannot use Mainnet Lightning, even when the developer account has live approval. A Mainnet key cannot use Testnet4 Lightning.
+- AFRIK selects the Bitcoin RPC and LND profiles from the authenticated key, verifies the connected chain, and fails closed when a profile is missing, disabled or mismatched. It never falls back to the other network.
+- `BITCOIN_NETWORK` remains the default for customer/core operations. It does not override the network assigned to a Developer API key.
 
 ## 2. Authentication
 
@@ -51,7 +51,7 @@ Keys can be:
 - Rotated to generate a replacement.
 - Revoked when no longer required.
 
-Rotating a key does not automatically revoke the previous key. Revoke the old key after your integration has been updated and verified.
+For legacy account-level keys, rotation creates a replacement and leaves the previous key active until you revoke it. App-scoped key rotation revokes the previous key and issues a replacement in the same operation. In both cases, update your integration immediately and verify the replacement before retiring any remaining active credential.
 
 ## 3. Permissions and scopes
 
@@ -72,9 +72,9 @@ Each API key is limited to its assigned scopes.
 | `lightning:read` | Read Lightning payment status and history |
 | `lightning:receive` | Create incoming Lightning invoices |
 | `lightning:pay` | Prepare and authorize outgoing Lightning payments |
-| `mobile_money:quote` | Create Cameroon BTC-to-XAF local-fiat quotes |
-| `mobile_money:read` | Read Mobile Money payout status and history |
-| `mobile_money:authorize` | Authorize Mobile Money payout workflows |
+| `mobile_money:quote` | Legacy compatibility scope for existing payout quote integrations. New integrations should use `local_payouts:quote`. |
+| `mobile_money:read` | Legacy compatibility scope for existing payout history and status integrations. New integrations should use `local_payouts:read`. |
+| `mobile_money:authorize` | Legacy compatibility scope for existing payout authorization integrations. New integrations should use `local_payouts:authorize`. |
 | `local_payouts:read` | Read enabled provider-neutral payout corridors and payout status |
 | `local_payouts:quote` | Create local-fiat payout quotes and resolve supported beneficiaries |
 | `local_payouts:authorize` | Authorize local-fiat payouts with account 2FA |
@@ -351,7 +351,7 @@ Pending deposits should not be treated as settled funds.
 
 ### Bitcoin payouts
 
-Bitcoin payouts send BTC to an external Bitcoin address. They are separate from Mobile Money payouts.
+Bitcoin payouts send BTC to an external Bitcoin address. They are separate from provider-neutral Local payouts.
 
 Payout creation does not directly broadcast a transaction. The API creates a payout request, which must be authorized and is subsequently handled by AFRIK's payout processing system.
 
@@ -460,7 +460,145 @@ Scope: `payouts:read`
 
 The payout identifier is numeric.
 
-## 7. Webhooks
+## 7. Lightning API
+
+Lightning operations use the exact Lightning network bound to the authenticated API key. Sandbox keys can use Testnet4 Lightning only. Live keys can use Mainnet Lightning only after live access approval. The Bitcoin and Lightning bindings must match as a pair. AFRIK never routes a sandbox request to Mainnet LND or a live request to Testnet4 LND.
+
+A key's `lightning_network` value is returned by the app-scoped key create, list and rotate endpoints. The value must be `testnet4` for a sandbox key and `mainnet` for a live key. App-scoped key list, create and rotate responses include this field so integrations can verify the binding. If the matching LND profile is disabled or not ready, Lightning operations fail closed. No Mainnet fallback is attempted for sandbox keys.
+
+### Check Lightning readiness
+
+```http
+GET /api/v1/lightning/status
+Authorization: Bearer YOUR_SECRET_KEY
+```
+
+Scope: `lightning:read`
+
+The response identifies the selected Lightning network and reports whether the configured LND profile is enabled, reachable and ready. A ready node does not imply that the wallet has an active channel or spendable Lightning liquidity.
+
+### Read Lightning balance
+
+```http
+GET /api/v1/lightning/balance
+Authorization: Bearer YOUR_SECRET_KEY
+```
+
+Scope: `lightning:read`
+
+Returns the balance for the Lightning wallet selected by the key's immutable Lightning binding.
+
+### Create an incoming invoice
+
+```http
+POST /api/v1/lightning/invoices
+Authorization: Bearer YOUR_SECRET_KEY
+Idempotency-Key: invoice-order-1001
+Content-Type: application/json
+```
+
+```json
+{
+  "amount_sats": 25000,
+  "memo": "Order 1001"
+}
+```
+
+Scope: `lightning:receive`
+
+The amount is an integer number of satoshis. AFRIK creates the invoice on the key-bound LND profile and stores the invoice against the matching network wallet. Reuse the same idempotency key only for an identical retry. An uncertain response must be reconciled using the request reference before another invoice is created.
+
+### List Lightning payments
+
+```http
+GET /api/v1/lightning/payments?direction=incoming&per_page=20
+Authorization: Bearer YOUR_SECRET_KEY
+```
+
+Scope: `lightning:read`
+
+Supported filters include `direction` (`incoming` or `outgoing`), `status`, and `per_page` (1 to 100). Results are restricted to the authenticated user and the key's exact Lightning network.
+
+### Retrieve a Lightning payment
+
+```http
+GET /api/v1/lightning/payments/{payment}
+Authorization: Bearer YOUR_SECRET_KEY
+```
+
+Scope: `lightning:read`
+
+The numeric payment identifier must belong to the authenticated user and the key-bound Lightning network.
+
+### Retrieve a Lightning request
+
+```http
+GET /api/v1/lightning/requests/{reference}
+Authorization: Bearer YOUR_SECRET_KEY
+```
+
+Scope: `lightning:read`
+
+Use the request reference returned when an invoice or payment preparation operation has an uncertain outcome.
+
+### Prepare an outgoing Lightning payment
+
+```http
+POST /api/v1/lightning/payments
+Authorization: Bearer YOUR_SECRET_KEY
+Idempotency-Key: lightning-payment-order-1001
+Content-Type: application/json
+```
+
+```json
+{
+  "payment_request": "YOUR_NETWORK_COMPATIBLE_LIGHTNING_INVOICE"
+}
+```
+
+Scope: `lightning:pay`
+
+AFRIK decodes the invoice, validates its network and expiry, and prepares a payment record. Preparation does not broadcast the payment. Review the destination, amount and fee limit before authorizing it.
+
+### Authorize an outgoing Lightning payment
+
+```http
+POST /api/v1/lightning/payments/{payment}/authorize
+Authorization: Bearer YOUR_SECRET_KEY
+Content-Type: application/json
+```
+
+```json
+{ "code": "123456" }
+```
+
+Scope: `lightning:pay`
+
+A fresh six-digit authenticator code is required. AFRIK rechecks the payment state, key network, available balance, fee limit and live-access policy before asking the key-bound LND node to execute the payment. An authorization response is not proof of settlement. Read the payment detail and reconcile its final status.
+
+### Cancel a prepared outgoing payment
+
+```http
+POST /api/v1/lightning/payments/{payment}/cancel
+Authorization: Bearer YOUR_SECRET_KEY
+```
+
+Scope: `lightning:pay`
+
+Only payments in a cancellable pre-execution state can be cancelled. An in-flight or uncertain payment must be reconciled instead of blindly cancelled or resubmitted.
+
+### Cancel an incoming invoice
+
+```http
+POST /api/v1/lightning/invoices/{payment}/cancel
+Authorization: Bearer YOUR_SECRET_KEY
+```
+
+Scope: `lightning:receive`
+
+Only an unpaid, cancellable invoice can be cancelled. A settled invoice cannot be reversed through this endpoint.
+
+## 8. Webhooks
 
 Webhooks notify your application when supported events occur.
 
@@ -479,8 +617,8 @@ Create and manage webhook subscriptions through the authenticated User API under
 | `payout.broadcast` | A Developer API Bitcoin payout was broadcast |
 | `payout.confirmed` | A Developer API Bitcoin payout was confirmed |
 | `payout.failed` | A Developer API Bitcoin payout failed |
-| `mobile_money.payout.settled` | A Cameroon Mobile Money payout settled |
-| `mobile_money.payout.failed` | A Cameroon Mobile Money payout failed |
+| `mobile_money.payout.settled` | A legacy payout compatibility transaction settled |
+| `mobile_money.payout.failed` | A legacy payout compatibility transaction failed |
 
 The deposit event name is `wallet.deposit.confirmed`, but dispatch occurs after the deposit is credited. Do not treat it as an uncredited confirmation notification.
 
@@ -597,7 +735,7 @@ Delivery is at-least-once, not exactly-once. Your application must store process
 
 Return a successful HTTP status promptly after safely recording the event. Perform longer business processing asynchronously in your own system.
 
-## 8. Error handling
+## 9. Error handling
 
 Common HTTP statuses include:
 
@@ -619,7 +757,7 @@ Always inspect the JSON error code and message. Do not assume that every failure
 
 For transient failures, use bounded exponential backoff. For idempotent create operations, retry with the original `Idempotency-Key`.
 
-## 9. Integration security checklist
+## 10. Integration security checklist
 
 - Keep secret API keys on your server.
 - Use HTTPS for API and webhook communication.
@@ -633,20 +771,21 @@ For transient failures, use bounded exponential backoff. For idempotent create o
 - Reconcile payout status using the payout retrieval endpoint.
 - Rotate compromised keys and revoke credentials that are no longer required.
 
-## 10. Support
+## 11. Support
 
 Provision, rotate, and revoke keys through the authenticated User API. Use the Developer API endpoints to inspect request and usage data, and `/api/developer/webhooks` to manage webhook delivery subscriptions.
 
 For access or integration issues, contact AFRIK support through the support channel provided by your account.
-## Cameroon Mobile Money API
+## Legacy payout compatibility API
 
-The Developer API exposes Cameroon BTC-to-XAF local-fiat payouts for MTN and Orange Cameroon. This release supports internal AFRIK wallet funding from either the configured on-chain Bitcoin wallet or the configured Lightning wallet. External user-funded address/invoice collection is not exposed through this API.
+The current API retains five legacy `/mobile-money/*` routes for existing integrations. They are compatibility routes only. New integrations must use the provider-neutral Local payouts endpoints below. The legacy routes remain subject to the API key network binding, account eligibility, idempotency, TOTP, ledger and reconciliation controls.
 
 All endpoints are relative to `/api/v1`:
 
 | Method | Endpoint | Scope |
 |---|---|---|
 | `POST` | `/mobile-money/quotes` | `mobile_money:quote` |
+| `GET` | `/mobile-money/requests/{reference}` | `mobile_money:read` |
 | `GET` | `/mobile-money/payouts` | `mobile_money:read` |
 | `GET` | `/mobile-money/payouts/{payout}` | `mobile_money:read` |
 | `POST` | `/mobile-money/payouts/{payout}/authorize` | `mobile_money:authorize` |
@@ -686,15 +825,15 @@ Content-Type: application/json
 { "code": "123456" }
 ```
 
-A fresh six-digit Google Authenticator code is required. AFRIK checks available ledger balance after all outstanding reservations, commits the user BTC debit, and only then queues the CamPay payout dispatch. Do not retry authorization with a new quote or a new idempotency key if the response is lost. Retrieve the original payout and inspect its state.
+A fresh six-digit authenticator code is required. AFRIK checks available ledger balance after all outstanding reservations, commits the user BTC debit, and only then queues the configured payout dispatch. Do not retry authorization with a new quote or a new idempotency key if the response is lost. Retrieve the original payout and inspect its state.
 
 ### Status handling
 
 - `pending_2fa`: quote awaits user authorization.
 - `processing`: authorization and ledger debit have committed, payout processing is underway.
 - `provider_unknown`: provider submission or status is uncertain. The payout must be reconciled and must not be resubmitted.
-- `settled`: CamPay's verified successful result has been reconciled.
-- `failed`: CamPay's verified failure has been reconciled and the compensating BTC ledger refund has been posted where a debit was previously recorded.
+- `settled`: the configured provider's verified successful result has been reconciled.
+- `failed`: the configured provider's verified failure has been reconciled and the compensating BTC ledger refund has been posted where a debit was previously recorded.
 - `expired`: an uncompleted quote or funding request has expired.
 
 HTTP `202` means accepted for processing, not successful delivery. Poll `GET /mobile-money/payouts/{payout}` until a terminal state. A terminal `settled` state is the only confirmation of successful delivery exposed by this flow.
@@ -703,13 +842,13 @@ The quote idempotency claim is stored independently from payment records. Reusin
 
 ### Corridor availability
 
-These legacy Mobile Money endpoints are limited to the Cameroon XAF corridor. Other configured markets must use the provider-neutral local-fiat payout API described above.
+These legacy compatibility endpoints are limited to the historical Cameroon XAF workflow. New integrations and all new market work must use the provider-neutral Local payouts API described below.
 
 ---
 
 ## Provider-neutral local-fiat payout API
 
-New multi-market integrations should use the canonical local-fiat API rather than the legacy Cameroon-only `/mobile-money/*` endpoints. These endpoints use the same configured corridor registry, FX rates, fee configuration, quote expiry, TOTP authorization, KYC, transaction limits, risk review, ledger debit, provider dispatch and reconciliation as the AFRIK customer API. A Developer API key cannot bypass any of those controls.
+New integrations should use the canonical Local payouts API rather than the legacy `/mobile-money/*` compatibility endpoints. These endpoints use the same configured corridor registry, FX rates, fee configuration, quote expiry, TOTP authorization, KYC, transaction limits, risk review, ledger debit, provider dispatch and reconciliation as the AFRIK customer API. A Developer API key cannot bypass any of those controls.
 
 | Method | Endpoint | Scope |
 |---|---|---|
@@ -759,7 +898,7 @@ Content-Type: application/json
 {"code":"123456"}
 ```
 
-The list and detail routes are isolated to the API key's developer app. Legacy account-level keys are isolated to the individual key. A different app or key cannot read or authorize the record. On-chain payouts are bound to the API key's Bitcoin network. Lightning payouts are bound to the key's configured Lightning network.
+The list and detail routes are isolated to the API key's developer app. Legacy account-level keys are isolated to the individual key. A different app or key cannot read or authorize the record. On-chain payouts are bound to the API key's Bitcoin network. Lightning payouts are accepted only when the key's Lightning network exactly matches its Bitcoin environment: Testnet4 with Testnet4, or Mainnet with Mainnet.
 
 `processing`, `provider_unknown` and `compliance_review` are non-terminal. Always read the payout detail endpoint after authorization and do not submit a second quote because a request timed out. Only `settled` confirms successful provider delivery. `failed` is terminal only after AFRIK has reconciled the provider outcome and any required refund.
 

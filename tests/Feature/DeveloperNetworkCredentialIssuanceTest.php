@@ -66,7 +66,10 @@ class DeveloperNetworkCredentialIssuanceTest extends TestCase
         ])->assertCreated();
 
         $this->assertSame('testnet4', $response->json('data.network'));
+        $this->assertSame('testnet4', $response->json('data.lightning_network'));
         $this->assertSame('testnet4', $app->apiKeys()->latest('id')->value('lightning_network'));
+        $this->withToken($token)->getJson("/api/developer/apps/{$app->id}/keys")
+            ->assertOk()->assertJsonPath('data.0.lightning_network', 'testnet4');
     }
 
     public function test_live_key_is_blocked_until_compliance_approval(): void
@@ -93,6 +96,9 @@ class DeveloperNetworkCredentialIssuanceTest extends TestCase
         ])->assertCreated();
 
         $this->assertSame('main', $response->json('data.network'));
+        $this->assertSame('mainnet', $response->json('data.lightning_network'));
         $this->assertSame('mainnet', $app->apiKeys()->latest('id')->value('lightning_network'));
+        $this->withToken($token)->getJson("/api/developer/apps/{$app->id}/keys")
+            ->assertOk()->assertJsonPath('data.0.lightning_network', 'mainnet');
     }
 }

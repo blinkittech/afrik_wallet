@@ -73,7 +73,11 @@ class WalletController extends Controller
 
         try {
             $apiKey = $request->attributes->get('developer_api_key');
-            $address = $addressService->getOrCreateAddress($user, $apiKey?->developer_app_id);
+            $address = $addressService->getOrCreateAddress(
+                $user,
+                $apiKey?->developer_app_id,
+                $apiKey?->network
+            );
 
             return response()->json([
                 'success' => true,

@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
-use Symfony\Component\HttpKernel\Exception\ForbiddenHttpException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Throwable;
 
 class DeveloperMobileMoneyController extends Controller
@@ -61,7 +61,7 @@ class DeveloperMobileMoneyController extends Controller
             return response()->json(['success' => false, 'error' => [
                 'code' => 'idempotency_conflict', 'message' => $e->getMessage(), 'request_reference' => $reference,
             ]], 409);
-        } catch (ForbiddenHttpException $e) {
+        } catch (AccessDeniedHttpException $e) {
             return $this->error('mobile_money_not_permitted', $e->getMessage(), 403);
         } catch (Throwable $e) {
             report($e);
@@ -92,7 +92,7 @@ class DeveloperMobileMoneyController extends Controller
             ]);
         } catch (ValidationException $e) {
             return $this->validationError($e);
-        } catch (ForbiddenHttpException $e) {
+        } catch (AccessDeniedHttpException $e) {
             return $this->error('mobile_money_not_permitted', $e->getMessage(), 403);
         } catch (Throwable $e) {
             report($e);
@@ -118,7 +118,7 @@ class DeveloperMobileMoneyController extends Controller
             ]]);
         } catch (ModelNotFoundException) {
             return $this->error('mobile_money_request_not_found', 'The Mobile Money API request was not found.', 404);
-        } catch (ForbiddenHttpException $e) {
+        } catch (AccessDeniedHttpException $e) {
             return $this->error('mobile_money_not_permitted', $e->getMessage(), 403);
         } catch (Throwable $e) {
             report($e);
@@ -134,7 +134,7 @@ class DeveloperMobileMoneyController extends Controller
             return response()->json(['success' => true, 'data' => $this->format($service->show($request->user(), $key, $payout))]);
         } catch (ModelNotFoundException) {
             return $this->error('mobile_money_payout_not_found', 'The Mobile Money payout was not found.', 404);
-        } catch (ForbiddenHttpException $e) {
+        } catch (AccessDeniedHttpException $e) {
             return $this->error('mobile_money_not_permitted', $e->getMessage(), 403);
         } catch (Throwable $e) {
             report($e);
@@ -169,7 +169,7 @@ class DeveloperMobileMoneyController extends Controller
             return $this->validationError($e);
         } catch (ModelNotFoundException) {
             return $this->error('mobile_money_payout_not_found', 'The Mobile Money payout was not found.', 404);
-        } catch (ForbiddenHttpException $e) {
+        } catch (AccessDeniedHttpException $e) {
             return $this->error('mobile_money_not_permitted', $e->getMessage(), 403);
         } catch (Throwable $e) {
             report($e);
@@ -180,7 +180,7 @@ class DeveloperMobileMoneyController extends Controller
     private function apiKey(Request $request): DeveloperApiKey
     {
         $key = $request->attributes->get('developer_api_key');
-        if (! $key instanceof DeveloperApiKey) throw new ForbiddenHttpException('A valid Developer API key is required.');
+        if (! $key instanceof DeveloperApiKey) throw new AccessDeniedHttpException('A valid Developer API key is required.');
         return $key;
     }
 

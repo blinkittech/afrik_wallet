@@ -20,19 +20,22 @@ class BitcoinDepositAddressService
         private readonly ActivityLogger $activityLogger
     ) {}
 
-    public function getOrCreateAddress(User $user, ?int $developerAppId = null): WalletAddress
+    public function getOrCreateAddress(User $user, ?int $developerAppId = null, ?string $network = null): WalletAddress
     {
-        return $this->resolveAddress($user, false, $developerAppId);
+        return $this->resolveAddress($user, false, $developerAppId, $network);
     }
 
-    public function regenerateAddress(User $user, ?int $developerAppId = null): WalletAddress
+    public function regenerateAddress(User $user, ?int $developerAppId = null, ?string $network = null): WalletAddress
     {
-        return $this->resolveAddress($user, true, $developerAppId);
+        return $this->resolveAddress($user, true, $developerAppId, $network);
     }
 
-    private function resolveAddress(User $user, bool $forceNew, ?int $developerAppId = null): WalletAddress
+    private function resolveAddress(User $user, bool $forceNew, ?int $developerAppId = null, ?string $network = null): WalletAddress
     {
-        $network = $this->configuredNetwork();
+        $network = $network ?? $this->configuredNetwork();
+        if (! in_array($network, ['testnet4', 'main'], true)) {
+            throw new RuntimeException('Unsupported Bitcoin network configuration.');
+        }
         $this->assertUserCanReceive($user);
         $this->assertNodeNetwork($network);
 

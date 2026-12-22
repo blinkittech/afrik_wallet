@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
-use Symfony\Component\HttpKernel\Exception\ForbiddenHttpException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 class DeveloperMobileMoneyApiService
 {
@@ -29,15 +29,25 @@ class DeveloperMobileMoneyApiService
     {
         $network = (string) config('bitcoin.network', '');
         if ($network === '' || $key->network !== $network || (string) $key->user_id !== (string) $user->getKey()) {
-            throw new ForbiddenHttpException('The API key is not authorized for the configured Bitcoin network.');
+            throw new AccessDeniedHttpException('The API key is not authorized for the configured Bitcoin network.');
+        }
+
+        $expectedLightningNetwork = match ((string) $key->network) {
+            'main' => 'mainnet',
+            'testnet4' => 'testnet4',
+            default => '',
+        };
+        $boundLightningNetwork = (string) ($key->lightning_network ?: $this->legacyLightningNetwork((string) $key->network));
+        if ($expectedLightningNetwork === '' || ! hash_equals($expectedLightningNetwork, $boundLightningNetwork)) {
+            throw new AccessDeniedHttpException('The API key Lightning binding does not match its Bitcoin network.');
         }
 
         $account = DeveloperAccount::query()->where('user_id', $user->getKey())->where('status', DeveloperAccount::STATUS_ACTIVE)->first();
         if (! $account) {
-            throw new ForbiddenHttpException('An active Developer Mode account is required.');
+            throw new AccessDeniedHttpException('An active Developer Mode account is required.');
         }
         if ($network === 'main' && ! $account->canUseLiveApi()) {
-            throw new ForbiddenHttpException('Approved live API access is required for Mobile Money payouts.');
+            throw new AccessDeniedHttpException('Approved live API access is required for Mobile Money payouts.');
         }
     }
 
@@ -55,14 +65,14 @@ class DeveloperMobileMoneyApiService
         if ($walletSource === 'lightning' && $expectedNetwork === 'mainnet') {
             $account = DeveloperAccount::query()->where('user_id', $user->getKey())->first();
             if (! $account?->canUseLiveApi()) {
-                throw new ForbiddenHttpException('Approved live API access is required for mainnet Lightning-funded Mobile Money payouts.');
+                throw new AccessDeniedHttpException('Approved live API access is required for mainnet Lightning-funded Mobile Money payouts.');
             }
         }
         $keySourceNetwork = $walletSource === 'lightning'
             ? (string) ($key->lightning_network ?: $this->legacyLightningNetwork((string) $key->network))
             : (string) $key->network;
         if ($expectedNetwork === '' || $expectedNetwork !== $keySourceNetwork) {
-            throw new ForbiddenHttpException('The selected wallet source does not match this API key environment.');
+            throw new AccessDeniedHttpException('The selected wallet source does not match this API key environment.');
         }
 
         $operation = 'create_quote';
@@ -185,7 +195,7 @@ class DeveloperMobileMoneyApiService
     private function assertProviderEnabled(): void
     {
         if (! config('services.btc_mobile_money.enabled') || ! \App\Middleware\Providers\Registry\PayoutProviderRegistry::defaultEnabled()) {
-            throw new ForbiddenHttpException('Cameroon Mobile Money payout creation is currently unavailable.');
+            throw new AccessDeniedHttpException('Cameroon Mobile Money payout creation is currently unavailable.');
         }
     }
 

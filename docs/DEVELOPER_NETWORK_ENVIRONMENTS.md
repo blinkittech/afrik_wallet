@@ -37,7 +37,25 @@ The port and wallet examples above are illustrative defaults only. Set the actua
 
 For each developer API request that reaches Bitcoin Core, AFRIK first calls `getblockchaininfo` on the selected profile and verifies the returned `chain` is exactly the API key's immutable network. The request is stopped on a missing profile, missing credentials, RPC failure, or chain mismatch. The verification is cached only for the current HTTP request.
 
-Lightning is independently gated. A Testnet4 Bitcoin key cannot use a Mainnet LND node. Sandbox Lightning stays unavailable until a separately configured Testnet4 LND node is actually available and reports the expected Testnet4 network. No Mainnet LND fallback is permitted.
+Lightning is independently gated. A Testnet4 Bitcoin key can use only the separately configured Testnet4 LND profile, and a Mainnet key can use only Mainnet LND. Sandbox Lightning stays unavailable until the Testnet4 LND node reports the expected network, has at least one active channel, and passes the isolated invoice/payment checks. A synced node with zero active channels is not ready for Lightning settlement. No Mainnet LND fallback is permitted.
+
+## Testnet4 LND funding and channel readiness
+
+The Testnet4 LND service may be running and synced while still having no spendable Lightning liquidity. Generate a Testnet4 on-chain address using the separate Testnet4 LND directory and credentials:
+
+```bash
+sudo -u lnd /usr/local/bin/lncli \
+  --lnddir=/var/lib/lnd-testnet4 \
+  --network=testnet4 \
+  --rpcserver=127.0.0.1:20009 \
+  --tlscertpath=/var/lib/lnd-testnet4/tls.cert \
+  --macaroonpath=/var/lib/lnd-testnet4/data/chain/bitcoin/testnet4/admin.macaroon \
+  newaddress p2wkh
+```
+
+Send Testnet4 coins from a testnet faucet to that address. Do not send Mainnet funds. Check the Testnet4 LND wallet balance with the same command options followed by `walletbalance`. Use only Testnet4 funds to connect to a Testnet4 peer and open a modest channel. Wait for the funding transaction to confirm and verify that `listchannels` reports at least one active channel. Receiving Lightning payments also requires inbound liquidity from the peer or a suitable channel arrangement.
+
+Only after the Testnet4 chain, wallet, peer and channel checks pass should the operator run the AFRIK Testnet4 profile enablement script. Keep `LND_TESTNET4_ENABLED=false` until that script confirms readiness. Do not change, stop or restart the Mainnet `lnd.service` as part of Testnet4 setup.
 
 ## Activation checklist
 

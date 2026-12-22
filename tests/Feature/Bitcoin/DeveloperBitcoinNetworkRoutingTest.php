@@ -61,6 +61,22 @@ class DeveloperBitcoinNetworkRoutingTest extends TestCase
             && $request->data()['method'] === 'getnewaddress');
     }
 
+    public function test_live_rpc_uses_mainnet_profile_even_when_default_network_is_testnet4(): void
+    {
+        config(['bitcoin.network' => 'testnet4']);
+        $this->bindDeveloperNetwork('main');
+        Http::fakeSequence()
+            ->push(['result' => ['chain' => 'main'], 'error' => null], 200)
+            ->push(['result' => 'bc1qexamplemainnetaddress', 'error' => null], 200);
+
+        $address = app(BitcoinRpcClient::class)->call('getnewaddress', ['live-label', 'bech32'], true);
+
+        $this->assertSame('bc1qexamplemainnetaddress', $address);
+        Http::assertSent(fn ($request) => str_starts_with($request->url(), 'http://127.0.0.1:8332/')
+            && str_contains($request->url(), '/wallet/afrik_live_mainnet')
+            && $request->data()['method'] === 'getnewaddress');
+    }
+
     public function test_sandbox_rpc_stops_if_testnet4_profile_is_connected_to_mainnet(): void
     {
         $this->bindDeveloperNetwork('testnet4');

@@ -129,6 +129,31 @@ class BitcoinLayerOneDepositFlowTest extends TestCase
     }
 
 
+    public function test_developer_network_argument_overrides_global_wallet_default_for_address_generation(): void
+    {
+        $user = $this->readyUser();
+        config(['bitcoin.network' => 'main']);
+
+        $node = Mockery::mock(BitcoinNode::class);
+        $node->shouldReceive('getBlockchainInfo')->once()->andReturn(['chain' => 'testnet4']);
+        $node->shouldReceive('call')->once()->with('listlabels', [], true)->andReturn([]);
+        $node->shouldReceive('call')->once()->withArgs(fn ($method, $params = [], $useWallet = false) => $method === 'getnewaddress' && $useWallet === true)
+            ->andReturn('tb1qnetworkboundaddress');
+        $node->shouldReceive('call')->once()->with('getaddressinfo', ['tb1qnetworkboundaddress'], true)
+            ->andReturn([
+                'ismine' => true,
+                'address' => 'tb1qnetworkboundaddress',
+                'scriptPubKey' => '0014networkboundscript',
+            ]);
+
+        $service = new BitcoinDepositAddressService($node, app(ActivityLogger::class));
+        $address = $service->getOrCreateAddress($user, null, 'testnet4');
+
+        $this->assertSame('testnet4', $address->network);
+        $this->assertSame('testnet4', $address->wallet->network);
+        $this->assertSame('tb1qnetworkboundaddress', $address->address);
+    }
+
     public function test_general_wallet_address_generation_does_not_reuse_dedicated_payment_addresses(): void
     {
         $user = $this->readyUser();
@@ -266,8 +291,15 @@ class BitcoinLayerOneDepositFlowTest extends TestCase
             'status' => 'active',
         ]);
 
+        // A sandbox key must select Testnet4 even when the global customer
+        // wallet default is Mainnet. This guards against cross-network address
+        // generation through the developer API.
+        config(['bitcoin.network' => 'main']);
         $service = Mockery::mock(BitcoinDepositAddressService::class);
-        $service->shouldReceive('getOrCreateAddress')->once()->andReturn($address);
+        $service->shouldReceive('getOrCreateAddress')
+            ->once()
+            ->withArgs(fn ($receivedUser, $appId, $network) => $receivedUser instanceof User && $appId === null && $network === 'testnet4')
+            ->andReturn($address);
         $this->app->instance(BitcoinDepositAddressService::class, $service);
 
         $this->withToken($prefix . '.' . $secret)
