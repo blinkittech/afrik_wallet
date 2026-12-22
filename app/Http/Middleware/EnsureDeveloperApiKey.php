@@ -48,6 +48,10 @@ class EnsureDeveloperApiKey
             return $this->unauthenticated($invalidKeyRate);
         }
 
+        if (! in_array($apiKey->network, ['testnet4', 'main'], true)) {
+            return response()->json(['success' => false, 'error' => ['code' => 'unsupported_key_network', 'message' => 'This API key is bound to an unsupported network.']], 403);
+        }
+
         $user = $apiKey->user;
 
         if (!$user) {
@@ -122,6 +126,7 @@ class EnsureDeveloperApiKey
         // Make the authenticated developer available to downstream controllers.
         $request->setUserResolver(fn () => $user);
         $request->attributes->set('developer_api_key', $apiKey);
+        $request->attributes->set('developer_network', $apiKey->network);
         $request->attributes->set(
             'developer_api_request_id',
             (string) Str::uuid()

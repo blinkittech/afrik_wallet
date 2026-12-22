@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Bitcoin\BitcoinBalanceService;
 use App\Services\Lightning\LightningWalletService;
+use App\Middleware\Providers\Adapters\Lnd\LndNodeAdapter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,23 +26,17 @@ class DeveloperLightningApiService
         private readonly LightningWalletService $lightning,
         private readonly BitcoinBalanceService $balances,
         private readonly ActivityLogger $activityLogger,
+        private readonly LndNodeAdapter $lndProfiles,
     ) {}
 
     public function assertAccess(User $user, DeveloperApiKey $apiKey): void
     {
-        if (! config('bitcoin.lightning.enabled')) {
-            throw new RuntimeException('Lightning API operations are currently disabled.');
-        }
-
-        $lndNetwork = (string) config('bitcoin.lightning.network', '');
-        $coreNetwork = (string) config('bitcoin.network', '');
         $keyNetwork = (string) $apiKey->network;
         $keyLightningNetwork = (string) ($apiKey->lightning_network ?: $this->legacyLightningNetwork($keyNetwork));
-
-        // API credentials remain bound to Bitcoin Core for on-chain operations.
-        // Lightning has its own explicit network binding because LND may run
-        // independently. A mainnet LND binding always requires live approval.
-        if ($keyNetwork !== $coreNetwork || $lndNetwork === '' || $keyLightningNetwork !== $lndNetwork) {
+        $requiredLightningNetwork = $keyNetwork === 'main' ? 'mainnet' : ($keyNetwork === 'testnet4' ? 'testnet4' : '');
+        $profileName = $requiredLightningNetwork;
+        $profile = $profileName !== '' ? config('bitcoin.lightning_profiles.' . $profileName) : null;
+        if ($requiredLightningNetwork === '' || ! is_array($profile) || ! (bool) ($profile['enabled'] ?? false) || $keyLightningNetwork !== $requiredLightningNetwork) {
             throw new HttpException(
                 403,
                 'This API key is not authorized for the configured Bitcoin and Lightning network combination.'
@@ -67,11 +62,35 @@ class DeveloperLightningApiService
             );
         }
 
-        if ($lndNetwork === 'mainnet' && ! $account->canUseLiveApi()) {
+        if ($requiredLightningNetwork === 'mainnet' && ! $account->canUseLiveApi()) {
             throw new HttpException(
                 403,
                 'Approved live API access is required for Lightning mainnet operations.'
             );
+        }
+    }
+
+    /** Run a developer Lightning operation with the API key's immutable network binding. */
+    private function forApiKey(DeveloperApiKey $apiKey, callable $callback): mixed
+    {
+        $network = (string) $apiKey->network;
+        $profileName = $network === 'main' ? 'mainnet' : $network;
+        if (! in_array($profileName, ['mainnet', 'testnet4'], true)) {
+            throw new RuntimeException('The API key has an unsupported Lightning network binding.');
+        }
+
+        $bitcoinProfile = config('bitcoin.networks.' . ($network === 'main' ? 'main' : $network));
+        if (! is_array($bitcoinProfile) || ! (bool) ($bitcoinProfile['enabled'] ?? false)) {
+            throw new RuntimeException('The Bitcoin RPC profile assigned to this API key is disabled.');
+        }
+
+        $previousNetwork = config('bitcoin.network');
+        $previousBitcoinEnabled = config('bitcoin.enabled');
+        config(['bitcoin.network' => $network, 'bitcoin.enabled' => true]);
+        try {
+            return $this->lndProfiles->withNetwork($profileName, $callback);
+        } finally {
+            config(['bitcoin.network' => $previousNetwork, 'bitcoin.enabled' => $previousBitcoinEnabled]);
         }
     }
 
@@ -84,24 +103,24 @@ class DeveloperLightningApiService
         };
     }
 
-    public function status(): array
+    public function status(DeveloperApiKey $apiKey): array
     {
-        return [
+        return $this->forApiKey($apiKey, fn (): array => [
             'enabled' => (bool) config('bitcoin.lightning.enabled'),
             'ready' => $this->lightning->isReady(),
             'network' => (string) config('bitcoin.lightning.network'),
             'max_invoice_sats' => (int) config('bitcoin.lightning.max_invoice_sats', 100000000),
             'max_payment_sats' => (int) config('bitcoin.lightning.max_payment_sats', 100000000),
             'max_payment_fee_sats' => (int) config('bitcoin.lightning.max_payment_fee_sats', 5000),
-        ];
+        ]);
     }
 
-    public function balance(User $user): array
+    public function balance(User $user, DeveloperApiKey $apiKey): array
     {
-        return $this->balances->getSummary(
+        return $this->forApiKey($apiKey, fn () => $this->balances->getSummary(
             $user,
             (string) config('bitcoin.lightning.network')
-        );
+        ));
     }
 
     public function createInvoice(
@@ -153,7 +172,7 @@ class DeveloperLightningApiService
                 $invoiceMemo .= ' ' . $memo;
             }
 
-            $payment = $this->lightning->createReceiveInvoice(
+            $payment = $this->forApiKey($apiKey, fn () => $this->lightning->createReceiveInvoice(
                 $user,
                 $amountSats,
                 $invoiceMemo,
@@ -165,7 +184,7 @@ class DeveloperLightningApiService
                     'operation' => 'receive_invoice',
                 ]],
                 $claim->reference
-            );
+            ));
 
             $invoiceUnresolved = in_array($payment->status, [LightningPayment::STATUS_CREATING, LightningPayment::STATUS_UNKNOWN], true);
             $claim->forceFill([
@@ -252,7 +271,7 @@ class DeveloperLightningApiService
         }
 
         try {
-            $payment = $this->lightning->prepareOutgoing(
+            $payment = $this->forApiKey($apiKey, fn () => $this->lightning->prepareOutgoing(
                 $user,
                 $paymentRequest,
                 ['developer_api' => [
@@ -263,7 +282,7 @@ class DeveloperLightningApiService
                     'operation' => 'send_payment',
                 ]],
                 $claim->reference
-            );
+            ));
 
             $claim->forceFill([
                 'status' => DeveloperLightningApiRequest::STATUS_READY,
@@ -333,7 +352,7 @@ class DeveloperLightningApiService
             return $payment;
         }
 
-        $updated = $this->lightning->authorizeAndSend($user, $payment->id, $code, $request);
+        $updated = $this->forApiKey($apiKey, fn () => $this->lightning->authorizeAndSend($user, $payment->id, $code, $request));
 
         $this->activityLogger->log(
             'developer.lightning.payment_authorization_requested',
@@ -359,7 +378,7 @@ class DeveloperLightningApiService
             throw ValidationException::withMessages(['payment' => 'Only outgoing Lightning payments can be cancelled here.']);
         }
 
-        return $this->lightning->cancelOutgoingPayment($user, $payment->id, $request);
+        return $this->forApiKey($apiKey, fn () => $this->lightning->cancelOutgoingPayment($user, $payment->id, $request));
     }
 
     public function payment(User $user, DeveloperApiKey $apiKey, int $paymentId, bool $refresh = true): LightningPayment
@@ -378,7 +397,7 @@ class DeveloperLightningApiService
                 LightningPayment::STATUS_CANCELLED,
             ], true)
             && ! $payment->ledger_posted_at) {
-            return $this->lightning->refreshIncomingInvoice($user, $payment->id);
+            return $this->forApiKey($apiKey, fn () => $this->lightning->refreshIncomingInvoice($user, $payment->id));
         }
 
         if ($payment->direction === LightningPayment::DIRECTION_OUTGOING
@@ -388,7 +407,7 @@ class DeveloperLightningApiService
                 LightningPayment::STATUS_SUCCEEDED,
             ], true)
             && ! $payment->ledger_posted_at) {
-            return $this->lightning->refreshOutgoingPayment($user, $payment->id);
+            return $this->forApiKey($apiKey, fn () => $this->lightning->refreshOutgoingPayment($user, $payment->id));
         }
 
         return $payment;
@@ -401,7 +420,7 @@ class DeveloperLightningApiService
             throw ValidationException::withMessages(['payment' => 'Only incoming Lightning invoices can be cancelled.']);
         }
 
-        return $this->lightning->cancelReceiveInvoice($user, $payment->id, $request);
+        return $this->forApiKey($apiKey, fn () => $this->lightning->cancelReceiveInvoice($user, $payment->id, $request));
     }
 
     public function requestStatus(User $user, DeveloperApiKey $apiKey, string $reference): DeveloperLightningApiRequest

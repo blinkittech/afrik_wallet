@@ -813,3 +813,7 @@ The next major milestone is completing production hosting and infrastructure ver
 *Bitcoin infrastructure built for Africa.*
 
 *Custody. Payments. Financial infrastructure. Local access.*
+
+## Developer API network environments
+
+Developer sandbox API keys are bound exclusively to Bitcoin Testnet4. Live API keys are bound exclusively to Bitcoin Mainnet and require approved developer live access. The two existing VPS Bitcoin Core nodes are configured independently through the `BITCOIN_TESTNET4_RPC_*` and `BITCOIN_MAINNET_RPC_*` environment variables. See [Developer Network Environments](docs/DEVELOPER_NETWORK_ENVIRONMENTS.md) for configuration, runtime safeguards, Lightning restrictions, and deployment checks.

@@ -76,11 +76,12 @@ class DeveloperAppController extends Controller
   $d=$r->validate(['name'=>['required','string','max:100'],'network'=>['required',Rule::in(['test','live'])],'scopes'=>['required','array','min:1'],'scopes.*'=>['required','string','distinct',Rule::in(DeveloperApiScopeCatalog::keys())],'expires_at'=>['nullable','date','after:now']]);
   $isLive=$d['network']==='live';
   if($isLive&&!$account->canUseLiveApi()) return response()->json(['success'=>false,'error'=>['code'=>'live_compliance_approval_required','message'=>'Live keys require approved compliance access.']],403);
-  $network=$isLive?'main':(string)config('bitcoin.network','testnet4');
-  if(!$isLive && $network==='main') return response()->json(['success'=>false,'error'=>['code'=>'test_environment_unavailable','message'=>'Test keys cannot be issued while the deployment is configured for mainnet.']],409);
+  $network=$isLive?'main':'testnet4';
+  $networkProfile=(array)config('bitcoin.networks.'.$network,[]);
+  if(!(bool)($networkProfile['enabled']??false) || empty($networkProfile['url']) || empty($networkProfile['username']) || empty($networkProfile['password'])) return response()->json(['success'=>false,'error'=>['code'=>'developer_network_unavailable','message'=>'The requested developer network is not configured and enabled on AFRIK.']],409);
   $secret=bin2hex(random_bytes(32)); $identifier=bin2hex(random_bytes(8)); $environment=$isLive?'live':'test'; $prefix='afrik_'.$environment.'_sk_'.$identifier;
-  $key=DB::transaction(function () use ($record,$r,$d,$prefix,$environment,$identifier,$secret,$network,$log): DeveloperApiKey {
-   $key=$record->apiKeys()->create(['user_id'=>$r->user()->getKey(),'name'=>$d['name'],'key_prefix'=>$prefix,'publishable_key'=>'afrik_'.$environment.'_pk_'.$identifier,'secret_hash'=>hash('sha256',$secret),'network'=>$network,'scopes'=>array_values(array_unique($d['scopes'])),'expires_at'=>$d['expires_at']??now()->addDays(90)]);
+  $key=DB::transaction(function () use ($record,$r,$d,$prefix,$environment,$identifier,$secret,$network,$isLive,$log): DeveloperApiKey {
+   $key=$record->apiKeys()->create(['user_id'=>$r->user()->getKey(),'name'=>$d['name'],'key_prefix'=>$prefix,'publishable_key'=>'afrik_'.$environment.'_pk_'.$identifier,'secret_hash'=>hash('sha256',$secret),'network'=>$network,'lightning_network'=>$isLive?'mainnet':'testnet4','scopes'=>array_values(array_unique($d['scopes'])),'expires_at'=>$d['expires_at']??now()->addDays(90)]);
    $log->log('developer.app.key_created',$r->user(),'Application API key created.',['app_id'=>$record->id,'api_key_id'=>$key->id,'before'=>null,'after'=>['name'=>$key->name,'network'=>$key->network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],$r);
    return $key;
   },3);

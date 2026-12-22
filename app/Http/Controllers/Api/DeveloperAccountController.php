@@ -103,12 +103,18 @@ class DeveloperAccountController extends Controller
             return response()->json(['success' => false, 'error' => ['code' => 'developer_mode_required', 'message' => 'Activate Developer Mode before creating API keys.']], 403);
         }
 
-        $network = (string) config('bitcoin.network', 'testnet4');
-        if ($network === 'main' && ! $account->canUseLiveApi()) {
-            return response()->json(['success' => false, 'error' => ['code' => 'live_compliance_approval_required', 'message' => 'Live API credentials require approved compliance status.']], 403);
+        // Legacy key creation is sandbox-only. Live credentials are issued
+        // only through an explicit live request after compliance approval.
+        $network = 'testnet4';
+        $sandboxProfile = (array) config('bitcoin.networks.testnet4', []);
+        if (! (bool) ($sandboxProfile['enabled'] ?? false)
+            || empty($sandboxProfile['url'])
+            || empty($sandboxProfile['username'])
+            || empty($sandboxProfile['password'])) {
+            return response()->json(['success' => false, 'error' => ['code' => 'sandbox_environment_unavailable', 'message' => 'The Testnet4 developer sandbox is not configured and enabled.']], 409);
         }
 
-        $environment = $network === 'main' ? 'live' : 'test';
+        $environment = 'test';
         $identifier = bin2hex(random_bytes(8));
         $publishableKey = sprintf('afrik_%s_pk_%s', $environment, $identifier);
         $keyPrefix = sprintf('afrik_%s_sk_%s', $environment, $identifier);
@@ -123,7 +129,7 @@ class DeveloperAccountController extends Controller
                 'publishable_key' => $publishableKey,
                 'secret_hash' => hash('sha256', $secret),
                 'network' => $network,
-                'lightning_network' => (string) config('bitcoin.lightning.network', ''),
+                'lightning_network' => 'testnet4',
                 'scopes' => array_values(array_unique($data['scopes'])),
                 'expires_at' => Carbon::now()->addDays((int) $data['expires_in_days']),
             ]);

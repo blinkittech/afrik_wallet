@@ -1,0 +1,57 @@
+# AFRIK Developer Network Environments
+
+AFRIK developer credentials are permanently bound to one Bitcoin network:
+
+- Sandbox credentials: `testnet4` only.
+- Live credentials: `main` only, and only after the developer account has approved live access.
+
+The network is selected from the authenticated API key on the server. A request body, query parameter, header, application setting, or publishable key(API KEY) cannot override it. Key rotation preserves the original network. A developer who receives live approval must create a separate live key. Existing sandbox keys remain Testnet4.
+
+## Configure the two existing VPS nodes
+
+Configure both profiles in the AFRIK `.env`. Use the RPC endpoints, credentials, and wallet names already provisioned on the VPS. Keep RPC bound to loopback or a private network and never expose it publicly.
+
+```dotenv
+# Existing Testnet4 node, used by sandbox API keys.
+BITCOIN_TESTNET4_RPC_ENABLED=true
+BITCOIN_TESTNET4_RPC_URL=http://127.0.0.1:48332
+BITCOIN_TESTNET4_RPC_USER=CHANGE_ME_TESTNET4_RPC_USER
+BITCOIN_TESTNET4_RPC_PASSWORD=CHANGE_ME_TESTNET4_RPC_PASSWORD
+BITCOIN_TESTNET4_RPC_WALLET=CHANGE_ME_TESTNET4_WALLET
+BITCOIN_TESTNET4_RPC_TIMEOUT=20
+
+# Existing production Mainnet node, used only by approved live API keys.
+BITCOIN_MAINNET_RPC_ENABLED=true
+BITCOIN_MAINNET_RPC_URL=http://127.0.0.1:8332
+BITCOIN_MAINNET_RPC_USER=CHANGE_ME_MAINNET_RPC_USER
+BITCOIN_MAINNET_RPC_PASSWORD=CHANGE_ME_MAINNET_RPC_PASSWORD
+BITCOIN_MAINNET_RPC_WALLET=CHANGE_ME_MAINNET_WALLET
+BITCOIN_MAINNET_RPC_TIMEOUT=20
+```
+
+The port and wallet examples above are illustrative defaults only. Set the actual ports and wallet names already in use on the VPS. Do not replace the existing `BITCOIN_RPC_*` variables used by customer operations. The new profile settings are dedicated to developer API network routing.
+
+`BITCOIN_NETWORK` remains the default network for existing customer/core operations. It does not select the network for developer API credentials.
+
+## Runtime safety
+
+For each developer API request that reaches Bitcoin Core, AFRIK first calls `getblockchaininfo` on the selected profile and verifies the returned `chain` is exactly the API key's immutable network. The request is stopped on a missing profile, missing credentials, RPC failure, or chain mismatch. The verification is cached only for the current HTTP request.
+
+Lightning is independently gated. A Testnet4 Bitcoin key cannot use a Mainnet LND node. Sandbox Lightning stays unavailable until a separately configured Testnet4 LND node is actually available and reports the expected Testnet4 network. No Mainnet LND fallback is permitted.
+
+## Activation checklist
+
+1. Configure both profiles with the real VPS RPC values.
+2. Confirm both nodes are reachable from the AFRIK application host.
+3. Confirm Testnet4 RPC `getblockchaininfo` returns `chain: testnet4`.
+4. Confirm Mainnet RPC `getblockchaininfo` returns `chain: main`.
+5. Ensure the configured wallets exist and are loaded on their corresponding nodes.
+6. Run the AFRIK developer network feature tests and the full regression suite.
+7. Test a sandbox address and transaction using a sandbox key, then verify its transaction on Testnet4 only.
+8. Verify an unapproved account cannot create or authenticate a Mainnet key.
+9. Approve a test developer account, issue a separate live key, and verify Mainnet operations using that key only.
+10. Verify the old sandbox key still reports and uses `testnet4`.
+11. Schedule deposit scanning for both profiles: `php artisan bitcoin:scan-deposits --network=testnet4` and `php artisan bitcoin:scan-deposits --network=main`.
+12. Schedule payout processing for both profiles: `php artisan bitcoin:payouts:process --network=testnet4` and `php artisan bitcoin:payouts:process --network=main`, plus the matching `bitcoin:payouts:reconcile --network=...` commands. Keep the existing execution hold and broadcast safety switches in force until the separate network tests pass.
+
+Do not enable live credentials until both node profiles and the complete test suite have been verified.

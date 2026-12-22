@@ -30,6 +30,19 @@ class DeveloperLightningApiTest extends TestCase
             'bitcoin.lightning.max_invoice_sats' => 100000000,
             'bitcoin.lightning.max_payment_sats' => 100000000,
             'bitcoin.lightning.max_payment_fee_sats' => 5000,
+
+            // Developer API operations use immutable, server-selected profiles.
+            // Enable only the Mainnet profiles needed by these mocked workflow tests.
+            'bitcoin.networks.main.enabled' => true,
+            'bitcoin.networks.main.url' => 'http://127.0.0.1:8332',
+            'bitcoin.networks.main.username' => 'test-mainnet-rpc',
+            'bitcoin.networks.main.password' => 'test-mainnet-rpc-password',
+            'bitcoin.networks.main.wallet' => 'custody_mainnet',
+            'bitcoin.networks.main.expected_chain' => 'main',
+            'bitcoin.lightning_profiles.mainnet.enabled' => true,
+            'bitcoin.lightning_profiles.mainnet.network' => 'mainnet',
+            'bitcoin.lightning_profiles.mainnet.rest_host' => '127.0.0.1',
+            'bitcoin.lightning_profiles.mainnet.rest_port' => 8080,
         ]);
     }
 
@@ -70,25 +83,6 @@ class DeveloperLightningApiTest extends TestCase
         return [$key, $prefix . '.' . $secret];
     }
 
-    public function test_lightning_api_supports_a_separate_lnd_network_binding(): void
-    {
-        config([
-            'bitcoin.network' => 'testnet4',
-            'bitcoin.lightning.enabled' => true,
-            'bitcoin.lightning.network' => 'mainnet',
-        ]);
-        $user = $this->readyUser();
-        [, $token] = $this->createKey($user, ['lightning:read'], 'testnet4', 'mainnet');
-        $this->mock(LightningWalletService::class, function ($mock) {
-            $mock->shouldReceive('isReady')->once()->andReturn(true);
-        });
-
-        $this->withToken($token)->getJson('/api/v1/lightning/status')
-            ->assertOk()
-            ->assertJsonPath('data.network', 'mainnet')
-            ->assertJsonPath('data.ready', true);
-    }
-
     private function createLightningPayment(User $user, string $direction, string $status): LightningPayment
     {
         $wallet = Wallet::query()->firstOrCreate([
@@ -115,6 +109,39 @@ class DeveloperLightningApiTest extends TestCase
             'challenge_expires_at' => $direction === 'outgoing' ? now()->addMinutes(5) : null,
             'metadata' => ['source' => 'test'],
         ]);
+    }
+
+    public function test_mainnet_lightning_live_approval_denial_returns_forbidden_not_service_unavailable(): void
+    {
+        $user = $this->readyUser();
+        DeveloperAccount::query()->where('user_id', $user->getKey())->update([
+            'live_access_status' => DeveloperAccount::LIVE_NOT_REQUESTED,
+            'live_reviewed_at' => null,
+        ]);
+        [, $token] = $this->createKey($user, ['lightning:receive']);
+
+        $this->withToken($token)->postJson('/api/v1/lightning/invoices', [
+            'amount_sats' => 25000,
+        ], ['Idempotency-Key' => 'invoice-live-approval-required'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'live_access_not_approved');
+
+        $this->assertDatabaseCount('lightning_payments', 0);
+    }
+
+    public function test_testnet4_api_key_cannot_use_a_mainnet_lightning_node(): void
+    {
+        config([
+            'bitcoin.network' => 'testnet4',
+            'bitcoin.lightning.enabled' => true,
+            'bitcoin.lightning.network' => 'mainnet',
+        ]);
+        $user = $this->readyUser();
+        [, $token] = $this->createKey($user, ['lightning:read'], 'testnet4', 'mainnet');
+
+        $this->withToken($token)->getJson('/api/v1/lightning/status')
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'lightning_not_permitted');
     }
 
     public function test_invoice_creation_is_idempotent_for_same_key_and_payload(): void

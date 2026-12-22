@@ -19,7 +19,11 @@ Schedule::command('afrik:ops-heartbeat')
 |--------------------------------------------------------------------------
 */
 
-Schedule::command('bitcoin:scan-deposits')
+Schedule::command('bitcoin:scan-deposits --network=testnet4')
+    ->everyMinute()
+    ->withoutOverlapping();
+
+Schedule::command('bitcoin:scan-deposits --network=main')
     ->everyMinute()
     ->withoutOverlapping();
 
@@ -29,7 +33,11 @@ Schedule::command('bitcoin:scan-deposits')
 |--------------------------------------------------------------------------
 */
 
-Schedule::command('bitcoin:payouts:process --limit=25')
+Schedule::command('bitcoin:payouts:process --limit=25 --network=testnet4')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+Schedule::command('bitcoin:payouts:process --limit=25 --network=main')
     ->everyMinute()
     ->withoutOverlapping(5);
 
@@ -39,7 +47,11 @@ Schedule::command('bitcoin:payouts:process --limit=25')
 |--------------------------------------------------------------------------
 */
 
-Schedule::command('bitcoin:payouts:reconcile')
+Schedule::command('bitcoin:payouts:reconcile --network=testnet4')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
+Schedule::command('bitcoin:payouts:reconcile --network=main')
     ->everyMinute()
     ->withoutOverlapping(5);
 

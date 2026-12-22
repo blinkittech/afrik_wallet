@@ -4,30 +4,26 @@ namespace App\Console\Commands;
 
 use App\Models\BitcoinPayout;
 use App\Services\Bitcoin\BitcoinPayoutExecutionService;
+use App\Services\Bitcoin\BitcoinRpcClient;
 use Illuminate\Console\Command;
 use Throwable;
 
 class ReconcileBitcoinPayouts extends Command
 {
-    protected $signature = 'bitcoin:payouts:reconcile';
+    protected $signature = 'bitcoin:payouts:reconcile {--network= : Explicit network profile, testnet4 or main}';
 
     protected $description = 'Reconcile Bitcoin payouts already submitted to the network';
 
     public function handle(
-        BitcoinPayoutExecutionService $executionService
+        BitcoinPayoutExecutionService $executionService,
+        BitcoinRpcClient $rpc
     ): int {
-        if (! config('bitcoin.enabled', false)) {
-            $this->warn('Bitcoin RPC is disabled. No payouts were reconciled.');
+        $network = (string) ($this->option('network') ?: config('bitcoin.network', ''));
+        if (! in_array($network, ['testnet4', 'main'], true)
+            || ! (bool) config('bitcoin.networks.' . $network . '.enabled', false)) {
+            $this->warn('The requested Bitcoin network profile is unavailable. No payouts were reconciled.');
 
             return self::SUCCESS;
-        }
-
-        $network = (string) config('bitcoin.network', '');
-
-        if ($network === '') {
-            $this->error('Bitcoin network is not configured.');
-
-            return self::FAILURE;
         }
 
         $this->info('Starting Bitcoin payout reconciliation for '.$network.'...');
@@ -46,12 +42,13 @@ class ReconcileBitcoinPayouts extends Command
             ->orderBy('id')
             ->chunkById(100, function ($payouts) use (
                 $executionService,
+                $rpc,
                 &$processed,
                 &$errors
             ) {
                 foreach ($payouts as $payout) {
                     try {
-                        $updated = $executionService->reconcile($payout);
+                        $updated = $rpc->withNetwork((string) $payout->network, fn () => $executionService->reconcile($payout));
 
                         $processed++;
 

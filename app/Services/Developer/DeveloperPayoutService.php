@@ -40,11 +40,11 @@ class DeveloperPayoutService
             throw new RuntimeException('Bitcoin payouts are currently disabled.');
         }
 
-        $network = (string) config('bitcoin.network', '');
+        $network = (string) $apiKey->network;
 
         if (
-            $network === ''
-            || $apiKey->network !== $network
+            ! in_array($network, ['testnet4', 'main'], true)
+            || ! (bool) config('bitcoin.networks.' . $network . '.enabled', false)
         ) {
             throw new ForbiddenHttpException(
                 'The API key does not match the configured Bitcoin network.'

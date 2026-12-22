@@ -319,9 +319,10 @@ class BitcoinPayoutReconciliationService
      */
     private function assertConfiguredNodeNetwork(string $payoutNetwork): void
     {
-        $configuredNetwork = (string) config('bitcoin.network', '');
-
-        if ($configuredNetwork === '' || $payoutNetwork !== $configuredNetwork) {
+        $configuredNetwork = $payoutNetwork;
+        if (! in_array($configuredNetwork, ['testnet4', 'main'], true)
+            || (! (bool) config('bitcoin.networks.' . $configuredNetwork . '.enabled', false)
+                    && ! ($configuredNetwork === (string) config('bitcoin.network', '') && (bool) config('bitcoin.enabled', false)))) {
             throw new RuntimeException(
                 'The payout network does not match the configured Bitcoin network.'
             );

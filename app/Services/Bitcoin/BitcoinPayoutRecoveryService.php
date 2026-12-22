@@ -73,7 +73,9 @@ class BitcoinPayoutRecoveryService
             }
 
             if (
-                $payout->network !== config('bitcoin.network')
+                ! in_array($payout->network, ['testnet4', 'main'], true)
+                || (! (bool) config('bitcoin.networks.' . $payout->network . '.enabled', false)
+                    && ! ($payout->network === (string) config('bitcoin.network', '') && (bool) config('bitcoin.enabled', false)))
                 || ! $payout->txid
                 || ! $payout->signed_transaction_hex
                 || ! $payout->transaction_prepared_at

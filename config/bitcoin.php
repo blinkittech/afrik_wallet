@@ -20,6 +20,32 @@ return [
 
     'network' => env('BITCOIN_NETWORK', 'testnet4'),
 
+    /*
+    | Developer API network profiles. These are deliberately separate from
+    | the customer/default Bitcoin connection above. Configure both profiles
+    | with the already-running VPS nodes. Never copy credentials between them.
+    */
+    'networks' => [
+        'testnet4' => [
+            'enabled' => (bool) env('BITCOIN_TESTNET4_RPC_ENABLED', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_ENABLED', false) : false),
+            'url' => env('BITCOIN_TESTNET4_RPC_URL', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_URL', 'http://127.0.0.1:48332') : 'http://127.0.0.1:48332'),
+            'username' => env('BITCOIN_TESTNET4_RPC_USER', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_USER') : null),
+            'password' => env('BITCOIN_TESTNET4_RPC_PASSWORD', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_PASSWORD') : null),
+            'wallet' => env('BITCOIN_TESTNET4_RPC_WALLET', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_WALLET', 'custody_testnet4') : 'afrik_developer_testnet4'),
+            'expected_chain' => 'testnet4',
+            'timeout' => (int) env('BITCOIN_TESTNET4_RPC_TIMEOUT', env('BITCOIN_RPC_TIMEOUT', 20)),
+        ],
+        'main' => [
+            'enabled' => (bool) env('BITCOIN_MAINNET_RPC_ENABLED', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_ENABLED', false) : false),
+            'url' => env('BITCOIN_MAINNET_RPC_URL', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_URL', 'http://127.0.0.1:8332') : 'http://127.0.0.1:8332'),
+            'username' => env('BITCOIN_MAINNET_RPC_USER', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_USER') : null),
+            'password' => env('BITCOIN_MAINNET_RPC_PASSWORD', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_PASSWORD') : null),
+            'wallet' => env('BITCOIN_MAINNET_RPC_WALLET', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_WALLET', 'custody_mainnet') : 'afrik_developer_mainnet'),
+            'expected_chain' => 'main',
+            'timeout' => (int) env('BITCOIN_MAINNET_RPC_TIMEOUT', env('BITCOIN_RPC_TIMEOUT', 20)),
+        ],
+    ],
+
     'timeout' => env('BITCOIN_RPC_TIMEOUT', 20),
 
     'deposit_confirmations' => env('BITCOIN_DEPOSIT_CONFIRMATIONS', 1),
@@ -114,4 +140,42 @@ return [
 
     ],
 
+
+    /*
+     * Network-isolated LND profiles. Mainnet retains the legacy LND_* values.
+     * Testnet4 remains disabled until its separate LND daemon is installed,
+     * synchronized and independently verified.
+     */
+    'lightning_profiles' => [
+        'mainnet' => [
+            'enabled' => (bool) env('LND_ENABLED', false),
+            'network' => 'mainnet',
+            'rest_host' => env('LND_REST_HOST', '127.0.0.1'),
+            'rest_port' => (int) env('LND_REST_PORT', 8080),
+            'timeout' => (int) env('LND_REST_TIMEOUT', 15),
+            'tls_cert_path' => env('LND_TLS_CERT_PATH', '/var/lib/lnd/tls.cert'),
+            'macaroon_path' => env('LND_MACAROON_PATH'),
+            'max_invoice_sats' => (int) env('LND_MAX_INVOICE_SATS', 100000000),
+            'max_payment_sats' => (int) env('LND_MAX_PAYMENT_SATS', 100000000),
+            'max_payment_fee_sats' => (int) env('LND_MAX_PAYMENT_FEE_SATS', 5000),
+            'payment_timeout_seconds' => (int) env('LND_PAYMENT_TIMEOUT_SECONDS', 60),
+            'payment_fee_estimate_timeout_seconds' => (int) env('LND_PAYMENT_FEE_ESTIMATE_TIMEOUT_SECONDS', 15),
+            'invoice_expiry_seconds' => (int) env('LND_INVOICE_EXPIRY_SECONDS', 1800),
+        ],
+        'testnet4' => [
+            'enabled' => (bool) env('LND_TESTNET4_ENABLED', false),
+            'network' => 'testnet4',
+            'rest_host' => env('LND_TESTNET4_REST_HOST', '127.0.0.1'),
+            'rest_port' => (int) env('LND_TESTNET4_REST_PORT', 18080),
+            'timeout' => (int) env('LND_TESTNET4_REST_TIMEOUT', 15),
+            'tls_cert_path' => env('LND_TESTNET4_TLS_CERT_PATH', '/var/lib/lnd-testnet4/tls.cert'),
+            'macaroon_path' => env('LND_TESTNET4_MACAROON_PATH', '/var/lib/lnd-testnet4/data/chain/bitcoin/testnet4/admin.macaroon'),
+            'max_invoice_sats' => (int) env('LND_TESTNET4_MAX_INVOICE_SATS', 100000000),
+            'max_payment_sats' => (int) env('LND_TESTNET4_MAX_PAYMENT_SATS', 100000000),
+            'max_payment_fee_sats' => (int) env('LND_TESTNET4_MAX_PAYMENT_FEE_SATS', 5000),
+            'payment_timeout_seconds' => (int) env('LND_TESTNET4_PAYMENT_TIMEOUT_SECONDS', 60),
+            'payment_fee_estimate_timeout_seconds' => (int) env('LND_TESTNET4_PAYMENT_FEE_ESTIMATE_TIMEOUT_SECONDS', 15),
+            'invoice_expiry_seconds' => (int) env('LND_TESTNET4_INVOICE_EXPIRY_SECONDS', 1800),
+        ],
+    ],
 ];

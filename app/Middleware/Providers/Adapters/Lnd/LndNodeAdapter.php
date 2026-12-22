@@ -12,6 +12,12 @@ class LndNodeAdapter implements LightningNode
     {
     }
 
+    /** Run a callback against an explicitly selected network profile. */
+    public function withNetwork(string $network, callable $callback): mixed
+    {
+        return $this->lnd->withNetwork($network, $callback);
+    }
+
     public function getInfo(): array { return $this->lnd->getInfo(); }
     public function getWalletBalance(): array { return $this->lnd->getWalletBalance(); }
     public function getChannelBalance(): array { return $this->lnd->getChannelBalance(); }

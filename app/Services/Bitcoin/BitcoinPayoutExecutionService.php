@@ -219,9 +219,10 @@ class BitcoinPayoutExecutionService
      */
     private function assertConfiguredNodeNetwork(string $payoutNetwork): void
     {
-        $configuredNetwork = (string) config('bitcoin.network', '');
-
-        if ($configuredNetwork === '' || $payoutNetwork !== $configuredNetwork) {
+        $configuredNetwork = $payoutNetwork;
+        if (! in_array($configuredNetwork, ['testnet4', 'main'], true)
+            || (! (bool) config('bitcoin.networks.' . $configuredNetwork . '.enabled', false)
+                    && ! ($configuredNetwork === (string) config('bitcoin.network', '') && (bool) config('bitcoin.enabled', false)))) {
             throw new RuntimeException(
                 'The payout network does not match the configured Bitcoin network.'
             );
@@ -384,7 +385,7 @@ class BitcoinPayoutExecutionService
     }
 
     /**
-     * Run a payout operation under the shared Mainnet wallet lock.
+     * Run a payout operation under the shared serialized Bitcoin payout lock.
      *
      * Every operation that can change payout state or interact with the
      * custody wallet must use this same lock.

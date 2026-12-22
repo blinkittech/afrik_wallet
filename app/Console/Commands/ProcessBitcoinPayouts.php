@@ -4,25 +4,30 @@ namespace App\Console\Commands;
 
 use App\Models\BitcoinPayout;
 use App\Services\Bitcoin\BitcoinPayoutExecutionService;
+use App\Services\Bitcoin\BitcoinRpcClient;
 use Illuminate\Console\Command;
 use Throwable;
 
 class ProcessBitcoinPayouts extends Command
 {
     protected $signature = 'bitcoin:payouts:process
-        {--limit=25 : Maximum number of payouts to process per run}';
+        {--limit=25 : Maximum number of payouts to process per run}
+        {--network= : Explicit network profile, testnet4 or main}';
 
     protected $description = 'Process authorized Bitcoin payouts using the configured Bitcoin Core wallet';
 
     public function handle(
-        BitcoinPayoutExecutionService $executionService
+        BitcoinPayoutExecutionService $executionService,
+        BitcoinRpcClient $rpc
         ): int {
         /*
          * Never process payouts unless real Bitcoin RPC and broadcasting
          * have both been explicitly enabled.
          */
-        if (! config('bitcoin.enabled', false)) {
-            $this->warn('Bitcoin RPC is disabled. No payouts were processed.');
+        $network = (string) ($this->option('network') ?: config('bitcoin.network', ''));
+        if (! in_array($network, ['testnet4', 'main'], true)
+            || ! (bool) config('bitcoin.networks.' . $network . '.enabled', false)) {
+            $this->warn('The requested Bitcoin network profile is unavailable. No payouts were processed.');
 
             return self::SUCCESS;
         }
@@ -47,13 +52,6 @@ class ProcessBitcoinPayouts extends Command
             return self::SUCCESS;
         }
 
-        $network = (string) config('bitcoin.network', '');
-
-        if ($network === '') {
-            $this->error('Bitcoin network is not configured.');
-
-            return self::FAILURE;
-        }
 
         $limit = max(
             1,
@@ -85,7 +83,7 @@ class ProcessBitcoinPayouts extends Command
 
         foreach ($authorizedPayouts as $payout) {
             try {
-                $result = $executionService->execute($payout);
+                $result = $rpc->withNetwork($network, fn () => $executionService->execute($payout));
 
                 $processed++;
 
@@ -135,7 +133,7 @@ class ProcessBitcoinPayouts extends Command
 
             foreach ($preparedPayouts as $payout) {
                 try {
-                    $result = $executionService->recover($payout);
+                    $result = $rpc->withNetwork($network, fn () => $executionService->recover($payout));
 
                     $processed++;
 

@@ -29,10 +29,8 @@ class DeveloperPaymentRequestService
     ): DeveloperPaymentRequest {
         $network = $apiKey->network;
 
-        if ($network !== config('bitcoin.network')) {
-            throw new RuntimeException(
-                'The API key network does not match AFRIK configuration.'
-            );
+        if (! in_array($network, ['testnet4', 'main'], true)) {
+            throw new RuntimeException('The API key is bound to an unsupported Bitcoin network.');
         }
 
         $amountSats = (int) $attributes['amount_sats'];

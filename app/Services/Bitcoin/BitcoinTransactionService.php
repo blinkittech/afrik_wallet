@@ -25,12 +25,14 @@ class BitcoinTransactionService
     /**
      * Scan Bitcoin Core for incoming user deposits.
      */
-    public function scanDeposits(): array
+    public function scanDeposits(?string $network = null): array
     {
-        $network = config('bitcoin.network');
+        $explicitNetwork = $network !== null;
+        $network = $network ?: (string) config('bitcoin.network');
 
-        if (!in_array($network, ['testnet4', 'main'], true)) {
-            throw new RuntimeException('Unsupported Bitcoin network.');
+        if (!in_array($network, ['testnet4', 'main'], true)
+            || ($explicitNetwork && ! (bool) config('bitcoin.networks.' . $network . '.enabled', false))) {
+            throw new RuntimeException('Unsupported or disabled Bitcoin network profile.');
         }
 
         $blockchain = $this->bitcoin->getBlockchainInfo();

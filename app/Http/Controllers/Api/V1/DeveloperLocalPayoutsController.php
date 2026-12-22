@@ -51,16 +51,20 @@ final class DeveloperLocalPayoutsController extends Controller
         $expectedNetwork = $walletSource === 'lightning'
             ? (string) ($key->lightning_network ?: $this->legacyLightningNetwork((string) $key->network))
             : (string) $key->network;
+        // Enforce the live approval boundary before checking node availability.
+        // A testnet-bound key attempting to select Mainnet Lightning must receive
+        // the compliance denial, not an infrastructure availability response.
+        if ($walletSource === 'lightning' && $expectedNetwork === 'mainnet'
+            && ! $request->user()->developerAccount?->canUseLiveApi()) {
+            return $this->error('live_access_not_approved', 'Mainnet Lightning access requires approved developer live access.', 403);
+        }
+
         $configuredNetwork = $walletSource === 'lightning'
             ? (string) config('bitcoin.lightning.network')
             : (string) config('bitcoin.network');
         if ($expectedNetwork === '' || $expectedNetwork !== $configuredNetwork
             || ($walletSource === 'lightning' && ! (bool) config('bitcoin.lightning.enabled', false))) {
             return $this->error('wallet_network_unavailable', 'The selected wallet network is not available to this API key.', 403);
-        }
-        if ($walletSource === 'lightning' && $expectedNetwork === 'mainnet'
-            && ! $request->user()->developerAccount?->canUseLiveApi()) {
-            return $this->error('live_access_not_approved', 'Mainnet Lightning access requires approved developer live access.', 403);
         }
 
         $payload = [

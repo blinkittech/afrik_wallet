@@ -30,10 +30,9 @@ class DeveloperPaymentRequestAddressService
             );
         }
 
-        if ($network !== config('bitcoin.network')) {
-            throw new RuntimeException(
-                'The requested network does not match AFRIK Bitcoin configuration.'
-            );
+        $profile = (array) config('bitcoin.networks.' . $network, []);
+        if (! (bool) ($profile['enabled'] ?? false)) {
+            throw new RuntimeException('The requested developer Bitcoin network is not enabled.');
         }
 
         return DB::transaction(function () use (

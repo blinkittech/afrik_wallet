@@ -10,6 +10,28 @@ use RuntimeException;
 /** Authenticated, TLS-verified client for AFRIK's local LND REST gateway. */
 class LndRestClient implements LightningNode
 {
+    /** Execute an operation using one explicit, server-selected LND profile. */
+    public function withNetwork(string $network, callable $callback): mixed
+    {
+        $profileName = match ($network) {
+            'main', 'mainnet' => 'mainnet',
+            'testnet4' => 'testnet4',
+            default => throw new RuntimeException('Unsupported Lightning network selection.'),
+        };
+        $profile = config('bitcoin.lightning_profiles.' . $profileName);
+        if (! is_array($profile)) {
+            throw new RuntimeException('The requested LND network profile is unavailable.');
+        }
+
+        $previous = config('bitcoin.lightning');
+        config(['bitcoin.lightning' => $profile]);
+        try {
+            return $callback();
+        } finally {
+            config(['bitcoin.lightning' => $previous]);
+        }
+    }
+
     private function request(): PendingRequest
     {
         if (! (bool) config('bitcoin.lightning.enabled', false)) {

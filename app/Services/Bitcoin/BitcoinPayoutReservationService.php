@@ -95,11 +95,12 @@ class BitcoinPayoutReservationService
                 ]);
             }
 
-            $configuredNetwork = (string) config('bitcoin.network');
+            $configuredNetwork = (string) $payout->network;
 
             if (
-                $configuredNetwork === ''
-                || $payout->network !== $configuredNetwork
+                ! in_array($configuredNetwork, ['testnet4', 'main'], true)
+                || (! (bool) config('bitcoin.networks.' . $configuredNetwork . '.enabled', false)
+                    && ! ($configuredNetwork === (string) config('bitcoin.network', '') && (bool) config('bitcoin.enabled', false)))
             ) {
                 throw ValidationException::withMessages([
                     'code' => 'This payout does not match the configured Bitcoin network.',

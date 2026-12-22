@@ -25,7 +25,7 @@ class DeveloperLightningController extends Controller
     {
         try {
             $service->assertAccess($request->user(), $this->apiKey($request));
-            return response()->json(['success' => true, 'data' => $service->status()]);
+            return response()->json(['success' => true, 'data' => $service->status($this->apiKey($request))]);
         } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
@@ -38,7 +38,7 @@ class DeveloperLightningController extends Controller
     {
         try {
             $service->assertAccess($request->user(), $this->apiKey($request));
-            return response()->json(['success' => true, 'data' => $service->balance($request->user())]);
+            return response()->json(['success' => true, 'data' => $service->balance($request->user(), $this->apiKey($request))]);
         } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
@@ -79,7 +79,7 @@ class DeveloperLightningController extends Controller
             return $this->validationError($exception);
         } catch (ConflictHttpException $exception) {
             return $this->error('idempotency_conflict', $exception->getMessage(), 409);
-        } catch (ForbiddenHttpException $exception) {
+        } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);
@@ -126,7 +126,7 @@ class DeveloperLightningController extends Controller
             return $this->validationError($exception);
         } catch (ConflictHttpException $exception) {
             return $this->error('idempotency_conflict', $exception->getMessage(), 409);
-        } catch (ForbiddenHttpException $exception) {
+        } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);
@@ -172,7 +172,7 @@ class DeveloperLightningController extends Controller
             ]);
         } catch (ValidationException $exception) {
             return $this->validationError($exception);
-        } catch (ForbiddenHttpException $exception) {
+        } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);
@@ -188,7 +188,7 @@ class DeveloperLightningController extends Controller
             return response()->json(['success' => true, 'data' => $this->formatPayment($record)]);
         } catch (ModelNotFoundException) {
             return $this->error('lightning_payment_not_found', 'The Lightning payment could not be found.', 404);
-        } catch (ForbiddenHttpException $exception) {
+        } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);
@@ -219,7 +219,7 @@ class DeveloperLightningController extends Controller
             ]);
         } catch (ModelNotFoundException) {
             return $this->error('lightning_request_not_found', 'The Lightning API request could not be found.', 404);
-        } catch (ForbiddenHttpException $exception) {
+        } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);
@@ -238,7 +238,7 @@ class DeveloperLightningController extends Controller
             return $this->validationError($exception);
         } catch (ModelNotFoundException) {
             return $this->error('lightning_payment_not_found', 'The Lightning payment could not be found.', 404);
-        } catch (ForbiddenHttpException $exception) {
+        } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);
@@ -256,7 +256,7 @@ class DeveloperLightningController extends Controller
             return $this->validationError($exception);
         } catch (ModelNotFoundException) {
             return $this->error('lightning_payment_not_found', 'The Lightning invoice could not be found.', 404);
-        } catch (ForbiddenHttpException $exception) {
+        } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);
@@ -335,7 +335,7 @@ class DeveloperLightningController extends Controller
             return $this->validationError($exception);
         } catch (ModelNotFoundException) {
             return $this->error('lightning_payment_not_found', 'The Lightning payment could not be found.', 404);
-        } catch (ForbiddenHttpException $exception) {
+        } catch (HttpException $exception) {
             return $this->error('lightning_not_permitted', $exception->getMessage(), 403);
         } catch (Throwable $exception) {
             report($exception);

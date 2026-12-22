@@ -14,6 +14,17 @@ class DeveloperApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'bitcoin.networks.testnet4.enabled' => true,
+            'bitcoin.networks.testnet4.url' => 'http://127.0.0.1:48332',
+            'bitcoin.networks.testnet4.username' => 'sandbox-user',
+            'bitcoin.networks.testnet4.password' => 'sandbox-password',
+        ]);
+    }
+
     private function readyUser(bool $developerAccount = true): User
     {
         $user = User::factory()->create([
@@ -257,14 +268,22 @@ class DeveloperApiTest extends TestCase
         $this->assertSame(DeveloperAccount::STATUS_ACTIVE, $audit->metadata['after']['status']);
     }
 
-    public function test_mainnet_key_creation_requires_live_compliance_approval(): void
+    public function test_legacy_api_key_creation_always_issues_testnet4_sandbox_credentials(): void
     {
         config(['bitcoin.network' => 'main']);
         $user = $this->readyUser();
-        $this->withToken($this->issueToken($user))->postJson('/api/developer/api-keys', [
-            'name' => 'Live integration',
+        $response = $this->withToken($this->issueToken($user))->postJson('/api/developer/api-keys', [
+            'name' => 'Sandbox integration',
             'scopes' => ['wallet:read'],
             'expires_in_days' => 90,
-        ])->assertForbidden()->assertJsonPath('error.code', 'live_compliance_approval_required');
+        ])->assertCreated();
+
+        $this->assertSame('testnet4', $response->json('data.network'));
+        $this->assertSame('testnet4', $response->json('data.lightning_network'));
+        $this->assertDatabaseHas('developer_api_keys', [
+            'user_id' => $user->getKey(),
+            'network' => 'testnet4',
+            'lightning_network' => 'testnet4',
+        ]);
     }
 }

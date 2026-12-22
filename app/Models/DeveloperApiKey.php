@@ -64,7 +64,7 @@ class DeveloperApiKey extends Model
         return $this->revoked_at === null
             && ($this->developer_app_id === null || ($this->app && $this->app->isUsable()))
             && ($this->expires_at === null || $this->expires_at->isFuture())
-            && $this->network === config('bitcoin.network');
+            && in_array($this->network, ['testnet4', 'main'], true);
     }
 
     public function getMaskedPrefixAttribute(): string
