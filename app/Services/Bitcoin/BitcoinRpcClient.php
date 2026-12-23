@@ -98,8 +98,13 @@ class BitcoinRpcClient implements BitcoinNode
             'url' => config('bitcoin.url'),
             'username' => config('bitcoin.username'),
             'password' => config('bitcoin.password'),
-            'timeout' => (int) config('bitcoin.timeout', 20),
+            'timeout' => (int) config('bitcoin.timeout'),
         ];
+
+        if (empty($legacyProfile['url']) || empty($legacyProfile['username'])
+            || empty($legacyProfile['password']) || $legacyProfile['timeout'] < 1) {
+            throw new RuntimeException('Mainnet Bitcoin RPC environment configuration is incomplete.');
+        }
 
         return $this->sendRpc($legacyProfile, $method, $params, $walletName);
     }

@@ -40,7 +40,7 @@ class LndRestClient implements LightningNode
             throw new RuntimeException('Lightning integration is disabled.');
         }
 
-        $host = (string) config('bitcoin.lightning.rest_host', '127.0.0.1');
+        $host = (string) config('bitcoin.lightning.rest_host');
         if (! in_array($host, ['127.0.0.1', '::1', 'localhost'], true)) {
             throw new RuntimeException('LND REST must remain bound to localhost.');
         }
@@ -57,10 +57,16 @@ class LndRestClient implements LightningNode
             throw new RuntimeException('Unable to read the LND macaroon.');
         }
 
+        $port = (int) config('bitcoin.lightning.rest_port');
+        $timeout = (int) config('bitcoin.lightning.timeout');
+        if ($port < 1 || $port > 65535 || $timeout < 1) {
+            throw new RuntimeException('LND REST port or timeout is missing or invalid in the environment configuration.');
+        }
+
         $baseUrl = sprintf(
             'https://%s:%d',
             $host,
-            (int) config('bitcoin.lightning.rest_port', 8080)
+            $port
         );
 
         return Http::baseUrl($baseUrl)
@@ -70,7 +76,7 @@ class LndRestClient implements LightningNode
                 'Accept' => 'application/json',
             ])
             ->connectTimeout(3)
-            ->timeout(max(5, (int) config('bitcoin.lightning.timeout', 15)));
+            ->timeout($timeout);
     }
 
     public function getInfo(): array
