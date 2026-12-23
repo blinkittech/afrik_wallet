@@ -11,7 +11,7 @@
 /public/hot
 /public/storage
 /storage/*.key
-/storage/app/**
+# /storage/app/**
 !/storage/app/.gitignore
 /storage/framework/cache/data/**
 !/storage/framework/cache/data/.gitignore
