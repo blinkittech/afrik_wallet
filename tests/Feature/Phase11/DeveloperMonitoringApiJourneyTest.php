@@ -103,8 +103,12 @@ class DeveloperMonitoringApiJourneyTest extends TestCase
 
         $firstKey = DeveloperApiKey::query()->where('developer_app_id', $firstApp)->firstOrFail();
         $secondKey = DeveloperApiKey::query()->where('developer_app_id', $secondApp)->firstOrFail();
-        $this->assertSame(config('bitcoin.network'), $firstKey->network);
-        $this->assertSame(config('bitcoin.network'), $secondKey->network);
+        // App keys requested with network=test are sandbox credentials,
+        // independent of AFRIK's production Mainnet default.
+        $this->assertSame('testnet4', $firstKey->network);
+        $this->assertSame('testnet4', $secondKey->network);
+        $this->assertSame('testnet4', $firstKey->lightning_network);
+        $this->assertSame('testnet4', $secondKey->lightning_network);
         $this->assertSame($firstKey->network, $secondKey->network);
         $this->assertDatabaseHas('developer_api_requests', ['api_key_id' => $firstKey->id, 'route' => 'api/v1/me']);
         $this->assertDatabaseHas('developer_api_requests', ['api_key_id' => $secondKey->id, 'route' => 'api/v1/me']);

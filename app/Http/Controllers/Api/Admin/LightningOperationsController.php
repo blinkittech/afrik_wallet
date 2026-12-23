@@ -43,15 +43,17 @@ class LightningOperationsController extends Controller
                 }
             }
 
-            $primaryNetwork = (bool) ($profileSnapshots['mainnet']['enabled'] ?? false)
-                ? 'mainnet'
-                : ((bool) ($profileSnapshots['testnet4']['enabled'] ?? false) ? 'testnet4' : 'mainnet');
-            $primary = $profileSnapshots[$primaryNetwork] ?? [
+            // The platform's primary Lightning node is always Mainnet.
+            // A healthy Testnet4 sandbox daemon must never be shown as the
+            // live customer node when Mainnet is unavailable.
+            $primary = $profileSnapshots['mainnet'] ?? [
                 'status' => 'not_configured',
                 'enabled' => false,
+                'configured_network' => 'mainnet',
             ];
 
             return response()->json(['success' => true, 'data' => array_merge($primary, [
+                'last_checked_at' => now()->toISOString(),
                 'profiles' => $profileSnapshots,
                 'safety' => [
                     'read_only' => true,
@@ -114,13 +116,16 @@ class LightningOperationsController extends Controller
         }
 
         return [
-            'status' => ! empty($info['synced_to_chain']) ? 'online' : 'syncing',
+            'status' => $bitcoinNetwork !== strtolower($configuredNetwork)
+                ? 'network_mismatch'
+                : (! empty($info['synced_to_chain']) ? 'online' : 'syncing'),
             'enabled' => true,
             'identity_pubkey' => $info['identity_pubkey'] ?? null,
             'alias' => $info['alias'] ?? null,
             'network' => $bitcoinNetwork,
             'configured_network' => $configuredNetwork,
             'network_matches' => $bitcoinNetwork === strtolower($configuredNetwork),
+            'last_checked_at' => now()->toISOString(),
             'synced_to_chain' => (bool) ($info['synced_to_chain'] ?? false),
             'synced_to_graph' => (bool) ($info['synced_to_graph'] ?? false),
             'block_height' => isset($info['block_height']) ? (int) $info['block_height'] : null,

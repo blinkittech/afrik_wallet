@@ -31,7 +31,13 @@ class DeveloperLightningApiService
 
     public function assertAccess(User $user, DeveloperApiKey $apiKey): void
     {
-        $requiredLightningNetwork = $this->lightningNetworkForApiKey($apiKey);
+        // Reject a cross-network credential before inspecting node readiness or
+        // touching either LND profile. The key's stored network binding is
+        // authoritative, never the process-wide bitcoin.network/lightning.network
+        // defaults. In particular, a Testnet4 key must never fall through to
+        // the Mainnet LND profile.
+        $requiredLightningNetwork = $this->assertNetworkBinding($apiKey);
+
         $bitcoinNetwork = (string) $apiKey->network;
         $bitcoinProfileName = $bitcoinNetwork === 'main' ? 'main' : $bitcoinNetwork;
         $bitcoinProfile = config('bitcoin.networks.' . $bitcoinProfileName);
@@ -72,22 +78,38 @@ class DeveloperLightningApiService
         }
     }
 
-    /** Resolve the immutable Lightning network assigned to a developer key. */
-    private function lightningNetworkForApiKey(DeveloperApiKey $apiKey): string
+    /**
+     * Validate and resolve the immutable Bitcoin/Lightning network pair
+     * assigned to a developer API key.
+     */
+    private function assertNetworkBinding(DeveloperApiKey $apiKey): string
     {
         $bitcoinNetwork = (string) $apiKey->network;
-        $required = match ($bitcoinNetwork) {
+        $requiredLightningNetwork = match ($bitcoinNetwork) {
             'main' => 'mainnet',
             'testnet4' => 'testnet4',
             default => '',
         };
-        $bound = (string) ($apiKey->lightning_network ?: $this->legacyLightningNetwork($bitcoinNetwork));
 
-        if ($required === '' || $bound !== $required) {
-            throw new HttpException(403, 'This API key is not authorized for the configured Bitcoin and Lightning network combination.');
+        $storedLightningNetwork = trim((string) $apiKey->lightning_network);
+        $boundLightningNetwork = $storedLightningNetwork !== ''
+            ? $storedLightningNetwork
+            : $this->legacyLightningNetwork($bitcoinNetwork);
+
+        if ($requiredLightningNetwork === '' || $boundLightningNetwork !== $requiredLightningNetwork) {
+            throw new HttpException(
+                403,
+                'This API key is not authorized for the configured Bitcoin and Lightning network combination.'
+            );
         }
 
-        return $required;
+        return $requiredLightningNetwork;
+    }
+
+    /** Resolve the immutable Lightning network assigned to a developer key. */
+    private function lightningNetworkForApiKey(DeveloperApiKey $apiKey): string
+    {
+        return $this->assertNetworkBinding($apiKey);
     }
 
     /** Run a developer Lightning operation with the API key's immutable network binding. */

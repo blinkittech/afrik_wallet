@@ -99,40 +99,56 @@ class SystemHealthService
 
     private function bitcoinCheck(bool $probe): array
     {
-        $enabled = (bool) config('bitcoin.enabled', false);
-        $configured = trim((string) config('bitcoin.username', '')) !== ''
-            && trim((string) config('bitcoin.password', '')) !== ''
-            && trim((string) config('bitcoin.url', '')) !== '';
+        // The platform node is Mainnet. Testnet4 is selected only by
+        // developer sandbox API keys and never becomes the customer default.
+        $profile = (array) config('bitcoin.networks.main', []);
+        $enabled = (bool) ($profile['enabled'] ?? false);
+        $configured = trim((string) ($profile['username'] ?? '')) !== ''
+            && trim((string) ($profile['password'] ?? '')) !== ''
+            && trim((string) ($profile['url'] ?? '')) !== '';
 
         if (! $enabled) {
-            return ['status' => 'not_configured', 'message' => 'Bitcoin RPC integration is disabled.', 'enabled' => false];
+            return ['status' => 'not_configured', 'message' => 'Bitcoin Mainnet RPC integration is disabled.', 'enabled' => false, 'network' => 'main'];
         }
         if (! $configured) {
-            return ['status' => 'unhealthy', 'message' => 'Bitcoin RPC credentials or endpoint are missing.', 'enabled' => true];
+            return ['status' => 'unhealthy', 'message' => 'Bitcoin Mainnet RPC credentials or endpoint are missing.', 'enabled' => true, 'network' => 'main'];
         }
         if (! $probe) {
-            return ['status' => 'not_checked', 'message' => 'Configuration is present. Run read-only diagnostics to verify RPC connectivity.', 'enabled' => true];
+            return ['status' => 'not_checked', 'message' => 'Mainnet configuration is present. Run read-only diagnostics to verify RPC connectivity.', 'enabled' => true, 'network' => 'main'];
         }
 
         try {
-            $info = $this->bitcoin->getBlockchainInfo();
+            $read = fn (): array => $this->bitcoin->getBlockchainInfo();
+            $info = method_exists($this->bitcoin, 'withNetwork')
+                ? $this->bitcoin->withNetwork('main', $read)
+                : $read();
             $actual = strtolower((string) ($info['chain'] ?? ''));
-            $expected = strtolower((string) config('bitcoin.network', ''));
-            $networkMatches = $actual !== '' && $actual === $expected;
+            $networkMatches = $actual === 'main';
             if (! $networkMatches) {
-                return ['status' => 'unhealthy', 'message' => 'Bitcoin RPC responded, but the configured network does not match.', 'enabled' => true, 'network_matches' => false];
+                return [
+                    'status' => 'unhealthy',
+                    'message' => 'Bitcoin RPC responded, but it is not connected to the required Mainnet chain.',
+                    'enabled' => true,
+                    'network' => $actual !== '' ? $actual : null,
+                    'configured_network' => 'main',
+                    'network_matches' => false,
+                ];
             }
 
+            $synced = empty($info['initialblockdownload']);
             return [
-                'status' => empty($info['initialblockdownload']) ? 'healthy' : 'degraded',
-                'message' => empty($info['initialblockdownload']) ? 'Bitcoin Core RPC is reachable and network matches.' : 'Bitcoin Core is still synchronizing.',
+                'status' => $synced ? 'healthy' : 'degraded',
+                'message' => $synced ? 'Bitcoin Core Mainnet RPC is reachable and synchronized.' : 'Bitcoin Core Mainnet is reachable but still synchronizing.',
                 'enabled' => true,
                 'network' => $actual,
+                'configured_network' => 'main',
+                'network_matches' => true,
                 'block_height' => isset($info['blocks']) ? (int) $info['blocks'] : null,
+                'header_height' => isset($info['headers']) ? (int) $info['headers'] : null,
                 'initial_block_download' => (bool) ($info['initialblockdownload'] ?? false),
             ];
         } catch (Throwable) {
-            return ['status' => 'unhealthy', 'message' => 'Bitcoin Core RPC diagnostic failed. Check the local service and credentials.', 'enabled' => true];
+            return ['status' => 'unhealthy', 'message' => 'Bitcoin Core Mainnet RPC diagnostic failed. Check the local Mainnet service and credentials.', 'enabled' => true, 'network' => 'main'];
         }
     }
 

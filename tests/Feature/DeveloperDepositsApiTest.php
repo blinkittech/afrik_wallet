@@ -43,7 +43,7 @@ class DeveloperDepositsApiTest extends TestCase
             'name' => 'Deposits API test key',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),
-            'network' => config('bitcoin.network', 'testnet4'),
+            'network' => 'testnet4',
             'scopes' => $scopes,
             'expires_at' => now()->addDays(90),
         ]);
@@ -59,7 +59,7 @@ class DeveloperDepositsApiTest extends TestCase
             'user_id' => $user->getKey(),
             'wallet_id' => null,
             'wallet_address_id' => null,
-            'network' => config('bitcoin.network', 'testnet4'),
+            'network' => 'testnet4',
             'txid' => bin2hex(random_bytes(32)),
             'vout' => 0,
             'amount_sats' => 150000,
@@ -131,9 +131,7 @@ class DeveloperDepositsApiTest extends TestCase
 
         [, $token] = $this->createKey($user);
 
-        $otherNetwork = config('bitcoin.network') === 'main'
-            ? 'testnet4'
-            : 'main';
+        $otherNetwork = 'main';
 
         $deposit = $this->createDeposit($user, [
             'network' => $otherNetwork,
@@ -153,9 +151,7 @@ class DeveloperDepositsApiTest extends TestCase
 
         $this->createDeposit($user);
 
-        $otherNetwork = config('bitcoin.network') === 'main'
-            ? 'testnet4'
-            : 'main';
+        $otherNetwork = 'main';
 
         $this->createDeposit($user, [
             'network' => $otherNetwork,

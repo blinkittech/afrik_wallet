@@ -42,7 +42,7 @@ class DeveloperLocalPayoutsApiTest extends TestCase
             'name' => 'Local payout API test',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),
-            'network' => config('bitcoin.network', 'testnet4'),
+            'network' => 'testnet4',
             'scopes' => $scopes,
             'expires_at' => now()->addDays(90),
         ]);
@@ -120,7 +120,7 @@ class DeveloperLocalPayoutsApiTest extends TestCase
             'user_id' => $user->getKey(), 'developer_app_id' => $appB->id,
             'name' => 'App B key', 'key_prefix' => 'afrik_test_' . strtoupper(bin2hex(random_bytes(6))),
             'secret_hash' => hash('sha256', bin2hex(random_bytes(32))),
-            'network' => config('bitcoin.network', 'testnet4'), 'scopes' => ['local_payouts:read'],
+            'network' => 'testnet4', 'scopes' => ['local_payouts:read'],
         ]);
 
         $visible = $this->payout($user, $keyA);
@@ -150,7 +150,7 @@ class DeveloperLocalPayoutsApiTest extends TestCase
             'user_id' => $user->getKey(), 'developer_app_id' => $appB->id,
             'name' => 'Other app key', 'key_prefix' => 'afrik_test_' . strtoupper(bin2hex(random_bytes(6))),
             'secret_hash' => hash('sha256', bin2hex(random_bytes(32))),
-            'network' => config('bitcoin.network', 'testnet4'), 'scopes' => ['local_payouts:read'],
+            'network' => 'testnet4', 'scopes' => ['local_payouts:read'],
         ]);
         $payout = $this->payout($user, $keyB);
 

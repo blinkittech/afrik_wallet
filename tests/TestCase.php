@@ -8,6 +8,25 @@ use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Developer API tests must exercise explicit key-bound environments,
+        // not depend on the production process-wide Bitcoin default or real RPC
+        // credentials. These loopback-only fake values satisfy configuration
+        // readiness checks without making any network request.
+        config([
+            'bitcoin.networks.main.enabled' => true,
+            'bitcoin.networks.main.url' => 'http://127.0.0.1:8332',
+            'bitcoin.networks.main.username' => 'phpunit-mainnet-user',
+            'bitcoin.networks.main.password' => 'phpunit-mainnet-password',
+            'bitcoin.networks.testnet4.enabled' => true,
+            'bitcoin.networks.testnet4.url' => 'http://127.0.0.1:48332',
+            'bitcoin.networks.testnet4.username' => 'phpunit-testnet4-user',
+            'bitcoin.networks.testnet4.password' => 'phpunit-testnet4-password',
+        ]);
+    }
     /**
      * Prevent database refreshes from running against an unintended database.
      *

@@ -1,9 +1,13 @@
 # AFRIK Developer Network Environments
 
+AFRIK customer/core operations default to Bitcoin Mainnet (`main`) and Lightning Mainnet (`mainnet`).
+
 AFRIK developer credentials are permanently bound to one Bitcoin network:
 
-- Sandbox credentials: `testnet4` only.
-- Live credentials: `main` only, and only after the developer account has approved live access.
+- Developer sandbox credentials: `testnet4` only.
+- Developer live credentials: `main` only, and only after the developer account has approved live access.
+
+The default customer/core connection is always Mainnet. Testnet4 is never a global application default and is selected only by a developer sandbox API key or an explicit operator diagnostic for the sandbox environment.
 
 The network is selected from the authenticated API key on the server. A request body, query parameter, header, application setting, or publishable key(API KEY) cannot override it. Key rotation preserves the original network. A developer who receives live approval must create a separate live key. Existing sandbox keys remain Testnet4.
 
@@ -29,9 +33,9 @@ BITCOIN_MAINNET_RPC_WALLET=CHANGE_ME_MAINNET_WALLET
 BITCOIN_MAINNET_RPC_TIMEOUT=20
 ```
 
-The port and wallet examples above are illustrative defaults only. Set the actual ports and wallet names already in use on the VPS. Do not replace the existing `BITCOIN_RPC_*` variables used by customer operations. The new profile settings are dedicated to developer API network routing.
+The port and wallet examples above are illustrative defaults only. Set the actual ports and wallet names already in use on the VPS. Mainnet profile values take precedence for normal customer/core operations. Testnet4 values are read only for sandbox developer API keys. Legacy `BITCOIN_RPC_*` values are used as Mainnet fallbacks only when `BITCOIN_NETWORK=main`, so Testnet4 credentials cannot accidentally become the customer default.
 
-`BITCOIN_NETWORK` remains the default network for existing customer/core operations. It does not select the network for developer API credentials.
+`BITCOIN_NETWORK` no longer selects the customer/core network. The customer/core network is pinned to Mainnet. Developer API networks are selected exclusively from each key's immutable network binding.
 
 ## Runtime safety
 
@@ -72,4 +76,4 @@ Only after the Testnet4 chain, wallet, peer and channel checks pass should the o
 11. Schedule deposit scanning for both profiles: `php artisan bitcoin:scan-deposits --network=testnet4` and `php artisan bitcoin:scan-deposits --network=main`.
 12. Schedule payout processing for both profiles: `php artisan bitcoin:payouts:process --network=testnet4` and `php artisan bitcoin:payouts:process --network=main`, plus the matching `bitcoin:payouts:reconcile --network=...` commands. Keep the existing execution hold and broadcast safety switches in force until the separate network tests pass.
 
-Do not enable live credentials until both node profiles and the complete test suite have been verified.
+Do not issue developer live credentials until Mainnet RPC, Mainnet LND, compliance approval, and the complete test suite have been verified. Normal AFRIK customer operations remain Mainnet by default.

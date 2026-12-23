@@ -53,7 +53,7 @@ class DeveloperPaymentRequestsApiTest extends TestCase
             'name' => 'Payment request test key',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),
-            'network' => $network ?? config('bitcoin.network', 'testnet4'),
+            'network' => $network ?? 'testnet4',
             'scopes' => $scopes,
             'expires_at' => now()->addDays(90),
         ]);
@@ -66,7 +66,7 @@ private function createWalletAddress(
     User $user,
     ?string $network = null
 ): WalletAddress {
-    $network ??= config('bitcoin.network', 'testnet4');
+    $network ??= 'testnet4';
 
     $wallet = Wallet::query()->firstOrCreate(
         [

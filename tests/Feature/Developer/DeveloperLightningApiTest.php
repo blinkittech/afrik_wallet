@@ -135,9 +135,18 @@ class DeveloperLightningApiTest extends TestCase
             'bitcoin.network' => 'testnet4',
             'bitcoin.lightning.enabled' => true,
             'bitcoin.lightning.network' => 'mainnet',
+            'bitcoin.networks.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.network' => 'testnet4',
         ]);
         $user = $this->readyUser();
         [, $token] = $this->createKey($user, ['lightning:read'], 'testnet4', 'mainnet');
+
+        // Even with a healthy Testnet4 profile configured, a key explicitly
+        // bound to Mainnet Lightning must be denied before readiness is queried.
+        $this->mock(LightningWalletService::class, function ($mock) {
+            $mock->shouldNotReceive('isReady');
+        });
 
         $this->withToken($token)->getJson('/api/v1/lightning/status')
             ->assertForbidden()
@@ -358,9 +367,19 @@ class DeveloperLightningApiTest extends TestCase
 
     public function test_lightning_mainnet_cannot_be_accessed_with_a_test_api_key(): void
     {
-        config(['bitcoin.network' => 'testnet4']);
+        config([
+            'bitcoin.network' => 'testnet4',
+            'bitcoin.networks.testnet4.enabled' => true,
+            'bitcoin.lightning_profiles.testnet4.enabled' => false,
+        ]);
         $user = $this->readyUser();
         [, $token] = $this->createKey($user, ['lightning:read'], 'testnet4');
+
+        // A Testnet4 key with no enabled Testnet4 LND profile must not inherit
+        // the process-wide Mainnet Lightning configuration.
+        $this->mock(LightningWalletService::class, function ($mock) {
+            $mock->shouldNotReceive('isReady');
+        });
 
         $this->withToken($token)->getJson('/api/v1/lightning/status')
             ->assertForbidden()

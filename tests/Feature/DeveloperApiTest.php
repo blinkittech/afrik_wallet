@@ -63,8 +63,8 @@ class DeveloperApiTest extends TestCase
             'key_prefix' => $prefix,
             'publishable_key' => 'afrik_test_pk_'.$identifier,
             'secret_hash' => hash('sha256', $secret),
-            'network' => config('bitcoin.network', 'testnet4'),
-            'lightning_network' => config('bitcoin.lightning.network', 'testnet'),
+            'network' => 'testnet4',
+            'lightning_network' => 'testnet4',
             'scopes' => $scopes,
             'expires_at' => now()->addDays(90),
         ]);

@@ -816,8 +816,13 @@ The next major milestone is completing production hosting and infrastructure ver
 
 ## Developer API network environments
 
-Developer sandbox API keys are bound exclusively to Bitcoin Testnet4. Live API keys are bound exclusively to Bitcoin Mainnet and require approved developer live access. The two existing VPS Bitcoin Core nodes are configured independently through the `BITCOIN_TESTNET4_RPC_*` and `BITCOIN_MAINNET_RPC_*` environment variables. See [Developer Network Environments](docs/DEVELOPER_NETWORK_ENVIRONMENTS.md) for configuration, runtime safeguards, Lightning restrictions, and deployment checks.
+Normal AFRIK customer and core wallet operations default to Bitcoin Mainnet and Lightning Mainnet. Developer sandbox API keys are bound exclusively to Bitcoin Testnet4 and Testnet4 LND. Developer live API keys are bound exclusively to Bitcoin Mainnet and Mainnet LND, and require approved developer live access. The two VPS Bitcoin Core nodes and LND daemons are configured independently. See [Developer Network Environments](docs/DEVELOPER_NETWORK_ENVIRONMENTS.md) for the network policy, configuration, runtime safeguards, Lightning restrictions, and deployment checks.
 
 ## Admin configuration
 
 See [Admin Provider and Developer Environment Configuration](docs/ADMIN_PROVIDER_AND_DEVELOPER_ENVIRONMENTS.md) for adapter credentials, environment-specific secrets, adapter-scoped transaction limits and developer Sandbox/Live readiness controls.
+
+
+## Mainnet default and node operations
+
+See [Mainnet Default and Node Operations](docs/MAINNET_DEFAULT_NODE_OPERATIONS.md) for the customer Mainnet default, isolated developer sandbox network policy, read-only node diagnostics, and deployment verification steps.

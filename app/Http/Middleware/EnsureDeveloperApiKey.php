@@ -52,6 +52,24 @@ class EnsureDeveloperApiKey
             return response()->json(['success' => false, 'error' => ['code' => 'unsupported_key_network', 'message' => 'This API key is bound to an unsupported network.']], 403);
         }
 
+        // Lightning credentials must be rejected for a cross-network or
+        // unavailable Lightning profile before the generic Bitcoin environment
+        // availability gate. Otherwise a disabled sandbox RPC profile can mask
+        // a credential authorization failure as a misleading 503.
+        if ($this->isDeveloperLightningEndpoint($request)) {
+            $lightningAuthorizationFailure = $this->lightningAuthorizationFailure($apiKey);
+
+            if ($lightningAuthorizationFailure !== null) {
+                return response()->json([
+                    'success' => false,
+                    'error' => [
+                        'code' => 'lightning_not_permitted',
+                        'message' => $lightningAuthorizationFailure,
+                    ],
+                ], 403);
+            }
+        }
+
         $environmentName = $apiKey->network === 'main' ? 'live' : 'sandbox';
         if (! app(\App\Services\Developer\DeveloperEnvironmentConfigurationService::class)->isAvailable($environmentName)) {
             return response()->json(['success' => false, 'error' => [
@@ -172,6 +190,51 @@ class EnsureDeveloperApiKey
         }
 
         return $next($request);
+    }
+
+    private function isDeveloperLightningEndpoint(Request $request): bool
+    {
+        return $request->is('api/v1/lightning', 'api/v1/lightning/*');
+    }
+
+    /**
+     * Return an authorization failure when the API key cannot use the
+     * Lightning profile assigned to its Bitcoin network.
+     */
+    private function lightningAuthorizationFailure(DeveloperApiKey $apiKey): ?string
+    {
+        $bitcoinNetwork = (string) $apiKey->network;
+        $requiredLightningNetwork = match ($bitcoinNetwork) {
+            'main' => 'mainnet',
+            'testnet4' => 'testnet4',
+            default => null,
+        };
+
+        if ($requiredLightningNetwork === null) {
+            return 'This API key is not authorized for the configured Bitcoin and Lightning network combination.';
+        }
+
+        $storedLightningNetwork = trim((string) $apiKey->lightning_network);
+        $boundLightningNetwork = $storedLightningNetwork !== ''
+            ? $storedLightningNetwork
+            : match ($bitcoinNetwork) {
+                'main' => 'mainnet',
+                'testnet' => 'testnet3',
+                default => $bitcoinNetwork,
+            };
+
+        if ($boundLightningNetwork !== $requiredLightningNetwork) {
+            return 'This API key is not authorized for the configured Bitcoin and Lightning network combination.';
+        }
+
+        $profile = config('bitcoin.lightning_profiles.' . $requiredLightningNetwork);
+        if (! is_array($profile)
+            || ! (bool) ($profile['enabled'] ?? false)
+            || (string) ($profile['network'] ?? '') !== $requiredLightningNetwork) {
+            return 'The Lightning profile assigned to this API key is disabled or misconfigured.';
+        }
+
+        return null;
     }
 
     private function invalidKeyRateKey(Request $request): string

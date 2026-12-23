@@ -8,17 +8,17 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'enabled' => env('BITCOIN_RPC_ENABLED', false),
+    'enabled' => (bool) env('BITCOIN_MAINNET_RPC_ENABLED', true),
 
-    'url' => env('BITCOIN_RPC_URL', 'http://127.0.0.1:8332'),
+    'url' => env('BITCOIN_MAINNET_RPC_URL', env('BITCOIN_NETWORK') === 'main' ? env('BITCOIN_RPC_URL', 'http://127.0.0.1:8332') : 'http://127.0.0.1:8332'),
 
-    'username' => env('BITCOIN_RPC_USER'),
+    'username' => env('BITCOIN_MAINNET_RPC_USER', env('BITCOIN_NETWORK') === 'main' ? env('BITCOIN_RPC_USER') : null),
 
-    'password' => env('BITCOIN_RPC_PASSWORD'),
+    'password' => env('BITCOIN_MAINNET_RPC_PASSWORD', env('BITCOIN_NETWORK') === 'main' ? env('BITCOIN_RPC_PASSWORD') : null),
 
-    'wallet' => env('BITCOIN_RPC_WALLET', 'custody_testnet4'),
+    'wallet' => env('BITCOIN_MAINNET_RPC_WALLET', env('BITCOIN_NETWORK') === 'main' ? env('BITCOIN_RPC_WALLET', 'custody_mainnet') : 'custody_mainnet'),
 
-    'network' => env('BITCOIN_NETWORK', 'testnet4'),
+    'network' => 'main',
 
     /*
     | Developer API network profiles. These are deliberately separate from
@@ -27,20 +27,20 @@ return [
     */
     'networks' => [
         'testnet4' => [
-            'enabled' => (bool) env('BITCOIN_TESTNET4_RPC_ENABLED', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_ENABLED', false) : false),
-            'url' => env('BITCOIN_TESTNET4_RPC_URL', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_URL', 'http://127.0.0.1:48332') : 'http://127.0.0.1:48332'),
-            'username' => env('BITCOIN_TESTNET4_RPC_USER', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_USER') : null),
-            'password' => env('BITCOIN_TESTNET4_RPC_PASSWORD', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_PASSWORD') : null),
-            'wallet' => env('BITCOIN_TESTNET4_RPC_WALLET', env('BITCOIN_NETWORK', 'testnet4') === 'testnet4' ? env('BITCOIN_RPC_WALLET', 'custody_testnet4') : 'afrik_developer_testnet4'),
+            'enabled' => (bool) env('BITCOIN_TESTNET4_RPC_ENABLED', false),
+            'url' => env('BITCOIN_TESTNET4_RPC_URL', 'http://127.0.0.1:48332'),
+            'username' => env('BITCOIN_TESTNET4_RPC_USER'),
+            'password' => env('BITCOIN_TESTNET4_RPC_PASSWORD'),
+            'wallet' => env('BITCOIN_TESTNET4_RPC_WALLET', 'custody_testnet4'),
             'expected_chain' => 'testnet4',
             'timeout' => (int) env('BITCOIN_TESTNET4_RPC_TIMEOUT', env('BITCOIN_RPC_TIMEOUT', 20)),
         ],
         'main' => [
-            'enabled' => (bool) env('BITCOIN_MAINNET_RPC_ENABLED', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_ENABLED', false) : false),
-            'url' => env('BITCOIN_MAINNET_RPC_URL', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_URL', 'http://127.0.0.1:8332') : 'http://127.0.0.1:8332'),
-            'username' => env('BITCOIN_MAINNET_RPC_USER', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_USER') : null),
-            'password' => env('BITCOIN_MAINNET_RPC_PASSWORD', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_PASSWORD') : null),
-            'wallet' => env('BITCOIN_MAINNET_RPC_WALLET', env('BITCOIN_NETWORK', 'main') === 'main' ? env('BITCOIN_RPC_WALLET', 'custody_mainnet') : 'afrik_developer_mainnet'),
+            'enabled' => (bool) env('BITCOIN_MAINNET_RPC_ENABLED', true),
+            'url' => env('BITCOIN_MAINNET_RPC_URL', env('BITCOIN_NETWORK') === 'main' ? env('BITCOIN_RPC_URL', 'http://127.0.0.1:8332') : 'http://127.0.0.1:8332'),
+            'username' => env('BITCOIN_MAINNET_RPC_USER', env('BITCOIN_NETWORK') === 'main' ? env('BITCOIN_RPC_USER') : null),
+            'password' => env('BITCOIN_MAINNET_RPC_PASSWORD', env('BITCOIN_NETWORK') === 'main' ? env('BITCOIN_RPC_PASSWORD') : null),
+            'wallet' => env('BITCOIN_MAINNET_RPC_WALLET', env('BITCOIN_NETWORK') === 'main' ? env('BITCOIN_RPC_WALLET', 'custody_mainnet') : 'custody_mainnet'),
             'expected_chain' => 'main',
             'timeout' => (int) env('BITCOIN_MAINNET_RPC_TIMEOUT', env('BITCOIN_RPC_TIMEOUT', 20)),
         ],
@@ -115,9 +115,9 @@ return [
 
     'lightning' => [
 
-        'enabled' => (bool) env('LND_ENABLED', false),
+        'enabled' => (bool) env('LND_ENABLED', true),
 
-        'network' => env('LND_NETWORK', 'mainnet'),
+        'network' => 'mainnet',
 
         'grpc_host' => env('LND_GRPC_HOST', '127.0.0.1'),
 
@@ -148,7 +148,7 @@ return [
      */
     'lightning_profiles' => [
         'mainnet' => [
-            'enabled' => (bool) env('LND_ENABLED', false),
+            'enabled' => (bool) env('LND_ENABLED', true),
             'network' => 'mainnet',
             'rest_host' => env('LND_REST_HOST', '127.0.0.1'),
             'rest_port' => (int) env('LND_REST_PORT', 8080),

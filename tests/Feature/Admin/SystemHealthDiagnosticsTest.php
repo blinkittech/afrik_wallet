@@ -21,6 +21,8 @@ class SystemHealthDiagnosticsTest extends TestCase
 
         $bitcoin = Mockery::mock(BitcoinRpcClient::class);
         if ($bitcoinInfo !== []) {
+            $bitcoin->shouldReceive('withNetwork')->once()->with('main', Mockery::type('Closure'))
+                ->andReturnUsing(fn (string $network, callable $callback) => $callback());
             $bitcoin->shouldReceive('getBlockchainInfo')->once()->andReturn($bitcoinInfo);
         } else {
             $bitcoin->shouldNotReceive('getBlockchainInfo');
@@ -62,6 +64,7 @@ class SystemHealthDiagnosticsTest extends TestCase
 
         config([
             'bitcoin.enabled' => false,
+            'bitcoin.networks.main.enabled' => false,
             'bitcoin.lightning.enabled' => false,
             'bitcoin.lightning_profiles.mainnet.enabled' => true,
             'bitcoin.lightning_profiles.mainnet.network' => 'mainnet',
@@ -124,7 +127,10 @@ class SystemHealthDiagnosticsTest extends TestCase
     {
         config([
             'bitcoin.enabled' => false,
+            'bitcoin.networks.main.enabled' => false,
             'bitcoin.lightning.enabled' => false,
+            'bitcoin.lightning_profiles.mainnet.enabled' => false,
+            'bitcoin.lightning_profiles.testnet4.enabled' => false,
             'queue.default' => 'sync',
             'queue.connections.sync.driver' => 'sync',
             'services.campay.enabled' => true,
@@ -147,10 +153,14 @@ class SystemHealthDiagnosticsTest extends TestCase
     {
         config([
             'bitcoin.enabled' => true,
-            'bitcoin.url' => 'http://127.0.0.1:8332',
-            'bitcoin.username' => 'rpc-user',
-            'bitcoin.password' => 'rpc-password',
-            'bitcoin.network' => 'testnet4',
+            'bitcoin.network' => 'main',
+            'bitcoin.networks.main' => [
+                'enabled' => true,
+                'url' => 'http://127.0.0.1:8332',
+                'username' => 'rpc-user',
+                'password' => 'rpc-password',
+                'wallet' => 'custody_mainnet',
+            ],
             'bitcoin.lightning.enabled' => false,
             'queue.default' => 'sync',
             'queue.connections.sync.driver' => 'sync',
@@ -159,7 +169,7 @@ class SystemHealthDiagnosticsTest extends TestCase
             'services.campay.webhook_key' => 'campay-webhook',
         ]);
 
-        $report = $this->healthService(['chain' => 'main', 'blocks' => 100, 'initialblockdownload' => false])->report(true);
+        $report = $this->healthService(['chain' => 'testnet4', 'blocks' => 100, 'initialblockdownload' => false])->report(true);
 
         $this->assertSame('unhealthy', $report['checks']['bitcoin']['status']);
         $this->assertFalse($report['checks']['bitcoin']['network_matches']);
@@ -170,6 +180,7 @@ class SystemHealthDiagnosticsTest extends TestCase
     {
         config([
             'bitcoin.enabled' => false,
+            'bitcoin.networks.main.enabled' => false,
             'bitcoin.lightning.enabled' => true,
             'bitcoin.lightning.rest_host' => '0.0.0.0',
             'bitcoin.lightning.macaroon_path' => '/missing/macaroon',

@@ -53,7 +53,7 @@ class DeveloperPayoutsApiTest extends TestCase
             'name' => 'Payout API test key',
             'key_prefix' => $prefix,
             'secret_hash' => hash('sha256', $secret),
-            'network' => $network ?? config('bitcoin.network', 'testnet4'),
+            'network' => $network ?? 'testnet4',
             'scopes' => $scopes,
             'expires_at' => now()->addDays(90),
         ]);
@@ -67,7 +67,7 @@ class DeveloperPayoutsApiTest extends TestCase
             [
                 'user_id' => $user->getKey(),
                 'asset' => 'BTC',
-                'network' => $network ?? config('bitcoin.network', 'testnet4'),
+                'network' => $network ?? 'testnet4',
             ],
             [
                 'status' => 'active',
@@ -80,7 +80,7 @@ class DeveloperPayoutsApiTest extends TestCase
         array $overrides = []
     ): BitcoinPayout {
         $network = $overrides['network']
-            ?? config('bitcoin.network', 'testnet4');
+            ?? 'testnet4';
 
         $wallet = $this->walletFor($user, $network);
 

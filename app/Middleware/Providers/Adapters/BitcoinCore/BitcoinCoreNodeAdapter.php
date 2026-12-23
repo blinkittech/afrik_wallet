@@ -12,6 +12,12 @@ class BitcoinCoreNodeAdapter implements BitcoinNode
     {
     }
 
+    /** Run an operation against one explicit, server-selected Bitcoin profile. */
+    public function withNetwork(string $network, callable $callback): mixed
+    {
+        return $this->rpc->withNetwork($network, $callback);
+    }
+
     public function call(string $method, array $params = [], bool $useWallet = false): mixed
     {
         // Preserve the legacy two-argument call shape when the default

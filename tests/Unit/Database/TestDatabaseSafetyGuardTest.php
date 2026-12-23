@@ -9,6 +9,12 @@ class TestDatabaseSafetyGuardTest extends TestCase
 {
     public function test_database_refresh_guard_accepts_only_the_dedicated_testing_database(): void
     {
+        config(['app.env' => 'testing']);
+        $this->app->detectEnvironment(static fn () => 'testing');
+        putenv('AFRIK_ALLOW_TEST_DB_REFRESH=true');
+        $_ENV['AFRIK_ALLOW_TEST_DB_REFRESH'] = 'true';
+        $_SERVER['AFRIK_ALLOW_TEST_DB_REFRESH'] = 'true';
+
         config([
             'database.default' => 'pgsql',
             'database.connections.pgsql.database' => 'afrik_wallet_test',
