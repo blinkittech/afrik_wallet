@@ -26,7 +26,8 @@ class SharedTransactionLimitService
         User $user,
         string $type,
         string $denomination,
-        ?string $country = null
+        ?string $country = null,
+        ?string $providerIdentifier = null
     ): array {
         if (! preg_match('/^[a-z][a-z0-9_]{1,39}$/', $type)
             || ! preg_match('/^[A-Z][A-Z0-9_]{1,7}$/', $denomination)) {
@@ -38,9 +39,14 @@ class SharedTransactionLimitService
         $verified = $kyc?->isVerified() ?? false;
         $kycStatus = $verified ? 'verified' : 'unverified';
         $country = strtoupper(trim($country ?: ($kyc?->residence_country ?: ($user->profile?->country_code ?: config('customer_kyc.country', '')))));
+        $providerIdentifier = $type === 'btc_fiat_payout' ? strtolower(trim((string) $providerIdentifier)) : null;
+        if ($providerIdentifier !== null && $providerIdentifier !== '' && ! preg_match('/^[a-z0-9_-]{1,64}$/', $providerIdentifier)) {
+            throw ValidationException::withMessages(['limit' => 'Invalid payout adapter context.']);
+        }
+        if ($providerIdentifier === '') $providerIdentifier = null;
         $now = now();
 
-        $policy = TransactionLimitPolicy::query()
+        $policyQuery = TransactionLimitPolicy::query()
             ->where('transaction_type', $type)
             ->where('kyc_status', $kycStatus)
             ->where('denomination', $denomination)
@@ -49,15 +55,25 @@ class SharedTransactionLimitService
             ->where(fn ($q) => $q->whereNull('effective_until')->orWhere('effective_until', '>', $now))
             ->where(fn ($q) => $country === ''
                 ? $q->whereNull('country_code')
-                : $q->where(fn ($countryQuery) => $countryQuery->where('country_code', $country)->orWhereNull('country_code')))
-            ->orderByRaw('CASE WHEN country_code IS NULL THEN 1 ELSE 0 END')
-            ->first();
+                : $q->where(fn ($countryQuery) => $countryQuery->where('country_code', $country)->orWhereNull('country_code')));
+        if ($providerIdentifier !== null) {
+            $policyQuery->where(fn ($q) => $q->where('provider_identifier', $providerIdentifier)->orWhereNull('provider_identifier'))
+                ->orderByRaw('CASE WHEN provider_identifier IS NULL THEN 1 ELSE 0 END');
+        } else {
+            $policyQuery->whereNull('provider_identifier');
+        }
+        $policy = $policyQuery->orderByRaw('CASE WHEN country_code IS NULL THEN 1 ELSE 0 END')->first();
 
         $usage = TransactionLimitReservation::query()
             ->where('user_id', $user->getKey())
             ->where('transaction_type', $type)
             ->where('denomination', $denomination)
             ->whereIn('status', [TransactionLimitReservation::RESERVED, TransactionLimitReservation::CONSUMED]);
+        if ($policy?->provider_identifier !== null) {
+            $usage->where(fn ($q) => $q->where('provider_identifier', $policy->provider_identifier)->orWhereNull('provider_identifier'));
+        } elseif ($type !== 'btc_fiat_payout') {
+            $usage->whereNull('provider_identifier');
+        }
         $dailyUsed = (int) (clone $usage)->where('created_at', '>=', $now->copy()->startOfDay())->sum('amount');
         $monthlyUsed = (int) (clone $usage)->where('created_at', '>=', $now->copy()->startOfMonth())->sum('amount');
         $dailyReserved = (int) (clone $usage)->where('status', TransactionLimitReservation::RESERVED)->where('created_at', '>=', $now->copy()->startOfDay())->sum('amount');
@@ -79,6 +95,7 @@ class SharedTransactionLimitService
 
         return [
             'transaction_type' => $type,
+            'provider_identifier' => $policy?->provider_identifier,
             'country_code' => $country !== '' ? $country : null,
             'kyc_status' => $kycStatus,
             'denomination' => $denomination,
@@ -114,7 +131,8 @@ class SharedTransactionLimitService
         string $reference,
         int $amount,
         string $denomination,
-        ?string $country = null
+        ?string $country = null,
+        ?string $providerIdentifier = null
     ): TransactionLimitReservation {
         if ($amount < 1
             || ! preg_match('/^[a-z][a-z0-9_]{1,39}$/', $type)
@@ -124,7 +142,13 @@ class SharedTransactionLimitService
             throw ValidationException::withMessages(['limit' => 'Invalid transaction limit context.']);
         }
 
-        return DB::transaction(function () use ($user, $type, $reference, $amount, $denomination, $country) {
+        $providerIdentifier = $type === 'btc_fiat_payout' ? strtolower(trim((string) $providerIdentifier)) : null;
+        if ($providerIdentifier !== null && $providerIdentifier !== '' && ! preg_match('/^[a-z0-9_-]{1,64}$/', $providerIdentifier)) {
+            throw ValidationException::withMessages(['limit' => 'Invalid payout adapter context.']);
+        }
+        if ($providerIdentifier === '') $providerIdentifier = null;
+
+        return DB::transaction(function () use ($user, $type, $reference, $amount, $denomination, $country, $providerIdentifier) {
             // Serializes all reservations for one customer, including concurrent
             // requests across the three outgoing transaction types.
             $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
@@ -149,16 +173,21 @@ class SharedTransactionLimitService
             $country = strtoupper(trim($country ?: ($kyc?->residence_country ?: ($lockedUser->profile?->country_code ?: config('customer_kyc.country', '')))));
             $now = now();
 
-            $policy = TransactionLimitPolicy::query()
+            $policyQuery = TransactionLimitPolicy::query()
                 ->where('transaction_type', $type)
                 ->where('kyc_status', $kycStatus)
                 ->where('denomination', $denomination)
                 ->where('is_enabled', true)
                 ->where(fn ($q) => $q->whereNull('effective_from')->orWhere('effective_from', '<=', $now))
                 ->where(fn ($q) => $q->whereNull('effective_until')->orWhere('effective_until', '>', $now))
-                ->where(fn ($q) => $q->where('country_code', $country)->orWhereNull('country_code'))
-                ->orderByRaw('CASE WHEN country_code IS NULL THEN 1 ELSE 0 END')
-                ->first();
+                ->where(fn ($q) => $q->where('country_code', $country)->orWhereNull('country_code'));
+            if ($providerIdentifier !== null) {
+                $policyQuery->where(fn ($q) => $q->where('provider_identifier', $providerIdentifier)->orWhereNull('provider_identifier'))
+                    ->orderByRaw('CASE WHEN provider_identifier IS NULL THEN 1 ELSE 0 END');
+            } else {
+                $policyQuery->whereNull('provider_identifier');
+            }
+            $policy = $policyQuery->orderByRaw('CASE WHEN country_code IS NULL THEN 1 ELSE 0 END')->first();
 
             if (! $policy) {
                 throw ValidationException::withMessages(['compliance' => 'No active transaction limit policy is configured for this country, KYC status, transaction type and denomination.']);
@@ -179,7 +208,8 @@ class SharedTransactionLimitService
             if ($existing) {
                 if ((string) $existing->user_id !== (string) $lockedUser->getKey()
                     || (int) $existing->amount !== $amount
-                    || $existing->denomination !== $denomination) {
+                    || $existing->denomination !== $denomination
+                    || strtolower((string) ($existing->provider_identifier ?? '')) !== strtolower((string) ($providerIdentifier ?? ''))) {
                     throw new RuntimeException('Transaction limit reservation reference was reused with different immutable context.');
                 }
                 if ($existing->status === TransactionLimitReservation::RELEASED) {
@@ -192,6 +222,11 @@ class SharedTransactionLimitService
                 ->where('transaction_type', $type)
                 ->where('denomination', $denomination)
                 ->whereIn('status', [TransactionLimitReservation::RESERVED, TransactionLimitReservation::CONSUMED]);
+            if ($policy->provider_identifier !== null) {
+                $usage->where(fn ($q) => $q->where('provider_identifier', $policy->provider_identifier)->orWhereNull('provider_identifier'));
+            } elseif ($type !== 'btc_fiat_payout') {
+                $usage->whereNull('provider_identifier');
+            }
             if ($existing) {
                 $usage->whereKeyNot($existing->getKey());
             }
@@ -212,6 +247,7 @@ class SharedTransactionLimitService
             $reservation = TransactionLimitReservation::query()->create([
                 'user_id' => $lockedUser->getKey(),
                 'transaction_type' => $type,
+                'provider_identifier' => $providerIdentifier,
                 'transaction_reference' => $reference,
                 'country_code' => $country ?: null,
                 'kyc_status' => $kycStatus,
@@ -224,6 +260,7 @@ class SharedTransactionLimitService
             app(ActivityLogger::class)->log('compliance.transaction_limit_reserved', $lockedUser,
                 'Outgoing transaction allowance was reserved.', [
                     'transaction_type' => $type,
+                    'provider_identifier' => $providerIdentifier,
                     'transaction_reference' => $reference,
                     'amount' => $amount,
                     'denomination' => $denomination,

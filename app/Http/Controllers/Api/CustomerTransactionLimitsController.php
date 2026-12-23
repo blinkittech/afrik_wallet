@@ -54,7 +54,12 @@ class CustomerTransactionLimitsController extends Controller
         $currencyMap = (array) config('middleware.market.currency_by_country', []);
         $currency = strtoupper((string) ($countryPolicy?->currency_code ?: ($currencyMap[$country] ?? '')));
         if ($currency !== '' && preg_match('/^[A-Z]{3}$/', $currency) === 1) {
-            $fiat = $limits->snapshot($user, 'btc_fiat_payout', $currency, $country);
+            $marketCurrency = \App\Models\PayoutMarket::query()
+                ->with(['currencies' => fn ($query) => $query->where('currency_code', $currency)->where('enabled', true)->orderBy('routing_priority')])
+                ->where('country_code', $country)
+                ->first()?->currencies?->first();
+            $adapterIdentifier = $marketCurrency?->adapter_identifier ?: PayoutProviderRegistry::defaultIdentifier();
+            $fiat = $limits->snapshot($user, 'btc_fiat_payout', $currency, $country, $adapterIdentifier);
             $fiat['kyc_policy'] = [
                 'required' => $kycRequired,
                 'verified' => $verified,

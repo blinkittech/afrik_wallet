@@ -52,6 +52,14 @@ class EnsureDeveloperApiKey
             return response()->json(['success' => false, 'error' => ['code' => 'unsupported_key_network', 'message' => 'This API key is bound to an unsupported network.']], 403);
         }
 
+        $environmentName = $apiKey->network === 'main' ? 'live' : 'sandbox';
+        if (! app(\App\Services\Developer\DeveloperEnvironmentConfigurationService::class)->isAvailable($environmentName)) {
+            return response()->json(['success' => false, 'error' => [
+                'code' => 'developer_environment_unavailable',
+                'message' => 'The developer environment assigned to this API key is disabled or its Bitcoin network profile is not ready.',
+            ]], 503);
+        }
+
         $user = $apiKey->user;
 
         if (!$user) {

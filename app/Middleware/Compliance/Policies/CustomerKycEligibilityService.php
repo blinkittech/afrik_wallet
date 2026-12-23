@@ -83,8 +83,11 @@ class CustomerKycEligibilityService
 
         // Reserve allowance before manual review so pending submissions count
         // against the same daily/monthly policy and cannot be used to bypass limits.
+        $providerIdentifier = $payout instanceof PayoutTransaction
+            ? strtolower(trim((string) ($payout->provider ?: data_get($payout->quote_snapshot, 'quote_provider', ''))))
+            : '';
         app(\App\Middleware\Compliance\Limits\SharedTransactionLimitService::class)
-            ->reserve($user, 'btc_fiat_payout', (string) $payout->reference, $amount, $currency, $country);
+            ->reserve($user, 'btc_fiat_payout', (string) $payout->reference, $amount, $currency, $country, $providerIdentifier !== '' ? $providerIdentifier : null);
 
         $risk = app(\App\Middleware\Compliance\Risk\PayoutRiskAssessmentService::class)
             ->assess($user, $payout);

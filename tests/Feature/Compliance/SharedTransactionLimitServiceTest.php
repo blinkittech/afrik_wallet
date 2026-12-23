@@ -48,6 +48,18 @@ class SharedTransactionLimitServiceTest extends TestCase
   $this->expectException(\RuntimeException::class);
   $service->reserve($user,'btc_layer1_send','same-ref',501,'SAT');
  }
+
+ public function test_payout_reservation_reference_cannot_be_reused_with_a_different_adapter(): void {
+  $user=User::factory()->create();
+  config(['middleware.market.currency_by_country'=>['CM'=>'XAF']]);
+  TransactionLimitPolicy::query()->create(['transaction_type'=>'btc_fiat_payout','provider_identifier'=>'campay','country_code'=>'CM','kyc_status'=>'unverified','denomination'=>'XAF','single_limit'=>1000,'daily_limit'=>2000,'monthly_limit'=>5000,'is_enabled'=>true]);
+  TransactionLimitPolicy::query()->create(['transaction_type'=>'btc_fiat_payout','provider_identifier'=>null,'country_code'=>'CM','kyc_status'=>'unverified','denomination'=>'XAF','single_limit'=>1000,'daily_limit'=>2000,'monthly_limit'=>5000,'is_enabled'=>true]);
+  $service=app(SharedTransactionLimitService::class);
+  $service->reserve($user,'btc_fiat_payout','adapter-ref',500,'XAF','CM','campay');
+  $this->expectException(\RuntimeException::class);
+  $service->reserve($user,'btc_fiat_payout','adapter-ref',500,'XAF','CM','graph');
+ }
+
  public function test_consumed_allowance_is_not_releasable_and_release_is_idempotent(): void {
   $user=User::factory()->create();$this->policy();$service=app(SharedTransactionLimitService::class);
   $service->reserve($user,'btc_layer1_send','terminal-ref',500,'SAT');
@@ -92,6 +104,21 @@ class SharedTransactionLimitServiceTest extends TestCase
   $this->assertFalse($snapshot['eligible']);
   $this->assertSame('country_restricted',$snapshot['blocked_reason']);
  }
+
+ public function test_payout_limits_select_the_adapter_specific_policy_before_the_global_fallback(): void {
+  $user=User::factory()->create();
+  TransactionLimitPolicy::query()->create(['transaction_type'=>'btc_fiat_payout','provider_identifier'=>null,'country_code'=>'CM','kyc_status'=>'unverified','denomination'=>'XAF','single_limit'=>1000,'daily_limit'=>2000,'monthly_limit'=>5000,'is_enabled'=>true]);
+  TransactionLimitPolicy::query()->create(['transaction_type'=>'btc_fiat_payout','provider_identifier'=>'campay','country_code'=>'CM','kyc_status'=>'unverified','denomination'=>'XAF','single_limit'=>100,'daily_limit'=>200,'monthly_limit'=>500,'is_enabled'=>true]);
+  $service=app(SharedTransactionLimitService::class);
+  $snapshot=$service->snapshot($user,'btc_fiat_payout','XAF','CM','campay');
+  $this->assertSame('campay',$snapshot['provider_identifier']);
+  $this->assertSame(100,$snapshot['limits']['single']);
+  $reservation=$service->reserve($user,'btc_fiat_payout','campay-ref',90,'XAF','CM','campay');
+  $this->assertSame('campay',$reservation->provider_identifier);
+  $fallback=$service->reserve($user,'btc_fiat_payout','other-provider-ref',900,'XAF','CM','graph');
+  $this->assertSame('graph',$fallback->provider_identifier);
+ }
+
  public function test_kyc_suspension_takes_effect_on_the_next_reservation(): void {
   $user=User::factory()->create();$this->policy();
   $profile=$user->kycProfile()->create(['legal_name'=>'Verified Customer','date_of_birth'=>'1990-01-01','nationality'=>'CM','residence_country'=>'CM','identity_document_type'=>'national_id','identity_document_number'=>'VERIFIED-123','status'=>\App\Models\CustomerKycProfile::STATUS_VERIFIED,'verified_at'=>now()]);

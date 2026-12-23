@@ -101,4 +101,30 @@ class DeveloperNetworkCredentialIssuanceTest extends TestCase
         $this->withToken($token)->getJson("/api/developer/apps/{$app->id}/keys")
             ->assertOk()->assertJsonPath('data.0.lightning_network', 'mainnet');
     }
+
+    public function test_rotated_app_key_response_preserves_both_bitcoin_and_lightning_networks(): void
+    {
+        [, $app, $token] = $this->setupDeveloper();
+
+        $created = $this->withToken($token)->postJson("/api/developer/apps/{$app->id}/keys", [
+            'name' => 'Sandbox rotation key',
+            'network' => 'test',
+            'scopes' => ['wallet:read'],
+        ])->assertCreated();
+
+        $keyId = (int) $created->json('data.id');
+
+        $rotated = $this->withToken($token)
+            ->postJson("/api/developer/apps/{$app->id}/keys/{$keyId}/rotate")
+            ->assertOk();
+
+        $this->assertSame('testnet4', $rotated->json('data.network'));
+        $this->assertSame('testnet4', $rotated->json('data.lightning_network'));
+
+        $this->assertDatabaseHas('developer_api_keys', [
+            'id' => $rotated->json('data.id'),
+            'network' => 'testnet4',
+            'lightning_network' => 'testnet4',
+        ]);
+    }
 }

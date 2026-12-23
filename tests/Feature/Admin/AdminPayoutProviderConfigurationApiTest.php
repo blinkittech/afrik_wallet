@@ -8,12 +8,109 @@ use App\Models\PayoutProviderConfiguration;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class AdminPayoutProviderConfigurationApiTest extends TestCase
 {
     use RefreshDatabase;
+
+
+    public function test_provider_catalogue_lists_unconfigured_code_registered_adapters_and_admin_can_add_one(): void
+    {
+        $admin = $this->admin();
+        $token = $this->issueToken($admin);
+
+        $this->withToken($token)->getJson('/api/admin/payment-providers')
+            ->assertOk()
+            ->assertJsonPath('data.0.identifier', 'campay')
+            ->assertJsonPath('data.0.configured', true)
+            ->assertJsonPath('data.1.identifier', 'graph')
+            ->assertJsonPath('data.1.configured', false)
+            ->assertJsonPath('data.1.registered', true)
+            ->assertJsonPath('data.1.enabled', false);
+
+        $this->withToken($token)->postJson('/api/admin/payment-providers', [
+            'identifier' => 'graph',
+            'countries' => ['NG'],
+            'currencies' => ['NGN'],
+            'operators' => [],
+            'reason' => 'Add the reviewed Graph NIP adapter to the administrator managed payout catalogue.',
+        ])->assertCreated()
+            ->assertJsonPath('data.identifier', 'graph')
+            ->assertJsonPath('data.configured', true)
+            ->assertJsonPath('data.enabled', false);
+
+        $this->assertDatabaseHas('payout_provider_configurations', [
+            'identifier' => 'graph', 'enabled' => false, 'is_default' => false,
+        ]);
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $admin->getKey(),
+            'event' => 'payments.payout_provider_configuration_created',
+        ]);
+    }
+
+    public function test_provider_activation_requires_a_successful_test_of_the_current_environment_configuration(): void
+    {
+        // This test verifies provider configuration and connection-test behaviour, not HTTP rate limiting.
+        // Keep the production throttle intact while preventing shared cache state from making this test order-dependent.
+        $this->withoutMiddleware(ThrottleRequests::class);
+
+        $admin = $this->admin();
+        $token = $this->issueToken($admin);
+        $this->withToken($token)->postJson('/api/admin/payment-providers', [
+            'identifier' => 'graph', 'countries' => ['NG'], 'currencies' => ['NGN'], 'operators' => [],
+            'reason' => 'Register Graph before configuring its isolated sandbox environment and credentials.',
+        ])->assertCreated();
+
+        $this->withToken($token)->putJson('/api/admin/payment-providers/graph/environment', [
+            'environment' => 'sandbox', 'enabled' => true, 'active' => true,
+            'base_url' => 'https://graph-sandbox.example',
+            'settings' => [
+                'api_key' => 'graph-sandbox-key', 'source_account_id' => 'sandbox-source',
+                'source_type' => 'wallet_account', 'signing_mode' => 'optional',
+            ],
+            'reason' => 'Configure the Graph sandbox endpoint and required source account credentials.',
+        ])->assertOk();
+
+        $this->withToken($token)->patchJson('/api/admin/payment-providers/graph', [
+            'enabled' => true,
+            'reason' => 'Attempt to enable Graph before verifying its current sandbox credentials.',
+        ])->assertUnprocessable();
+
+        Http::fake(['graph-sandbox.example/bank' => Http::response(['data' => []], 200)]);
+        $this->withToken($token)->postJson('/api/admin/payment-providers/graph/environment/test', [
+            'environment' => 'sandbox',
+            'reason' => 'Verify the configured Graph sandbox API key and source account connection.',
+        ])->assertOk()->assertJsonPath('data.verified', true);
+
+        $this->assertDatabaseHas('payout_provider_environments', [
+            'provider_identifier' => 'graph', 'environment' => 'sandbox', 'last_test_passed' => true,
+        ]);
+
+        $this->withToken($token)->patchJson('/api/admin/payment-providers/graph', [
+            'enabled' => true,
+            'reason' => 'Enable Graph after its current sandbox environment passed connection verification.',
+        ])->assertOk()->assertJsonPath('data.enabled', true);
+
+        $this->withToken($token)->putJson('/api/admin/payment-providers/graph/environment', [
+            'environment' => 'sandbox', 'enabled' => true, 'active' => true,
+            'base_url' => 'https://graph-sandbox.example',
+            'settings' => [
+                'api_key' => 'rotated-graph-sandbox-key', 'source_account_id' => 'sandbox-source',
+                'source_type' => 'wallet_account', 'signing_mode' => 'optional',
+            ],
+            'reason' => 'Rotate the Graph sandbox API key and invalidate the previous environment test.',
+        ])->assertOk()->assertJsonPath('data.provider_disabled', true);
+
+        $this->assertDatabaseHas('payout_provider_configurations', [
+            'identifier' => 'graph', 'enabled' => false, 'is_default' => false,
+        ]);
+        $this->assertDatabaseHas('payout_provider_environments', [
+            'provider_identifier' => 'graph', 'environment' => 'sandbox', 'last_test_passed' => false,
+        ]);
+    }
 
     public function test_admin_can_disable_registered_provider_with_audited_reason(): void
     {
@@ -190,6 +287,9 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
 
         Http::assertSent(fn ($request) => $request->url() === 'https://campay-sandbox.example/balance/'
             && $request->hasHeader('Authorization', 'Token sandbox-private-token'));
+        $this->assertDatabaseHas('payout_provider_environments', [
+            'provider_identifier' => 'campay', 'environment' => 'sandbox', 'last_test_passed' => true,
+        ]);
     }
 
     public function test_environment_configuration_rejects_settings_not_declared_by_adapter(): void

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\TransactionLimitPolicy;
 use App\Models\PayoutMarket;
 use App\Services\Activity\ActivityLogger;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -21,7 +22,7 @@ class TransactionLimitPolicyController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = TransactionLimitPolicy::query();
-        foreach (['transaction_type', 'country_code', 'kyc_status', 'denomination', 'is_enabled'] as $field) {
+        foreach (['transaction_type', 'provider_identifier', 'country_code', 'kyc_status', 'denomination', 'is_enabled'] as $field) {
             if ($request->filled($field)) {
                 $query->where($field, $request->input($field));
             }
@@ -30,18 +31,19 @@ class TransactionLimitPolicyController extends Controller
         return response()->json(['success' => true, 'data' => $query->orderBy('transaction_type')->orderBy('country_code')->paginate(100)]);
     }
 
-    public function store(Request $request, ActivityLogger $activity): JsonResponse
+    public function store(Request $request, ActivityLogger $activity, PayoutProviderRegistry $providers): JsonResponse
     {
         $data = $this->validated($request);
         $reason = $data['reason'];
         unset($data['reason']);
-        $this->assertValidScope($data);
+        $this->assertValidScope($data, $providers);
         $this->assertValidEffectiveWindow($data);
 
         try {
             $policy = DB::transaction(function () use ($data, $reason, $request, $activity): TransactionLimitPolicy {
             $duplicateQuery = TransactionLimitPolicy::query()
                 ->where('transaction_type', $data['transaction_type'])
+                ->where('provider_identifier', $data['provider_identifier'] ?? null)
                 ->where('kyc_status', $data['kyc_status'])
                 ->where('denomination', $data['denomination']);
             if (($data['country_code'] ?? null) === null) {
@@ -57,7 +59,7 @@ class TransactionLimitPolicyController extends Controller
             $activity->log('compliance.transaction_limit_policy_created', $request->user(), 'A transaction limit policy was created.', [
                 'policy_id' => $policy->id,
                 'before' => null,
-                'after' => $policy->only(['transaction_type', 'country_code', 'kyc_status', 'denomination', 'single_limit', 'daily_limit', 'monthly_limit', 'is_enabled', 'effective_from', 'effective_until']),
+                'after' => $policy->only(['transaction_type', 'provider_identifier', 'country_code', 'kyc_status', 'denomination', 'single_limit', 'daily_limit', 'monthly_limit', 'is_enabled', 'effective_from', 'effective_until']),
                 'reason' => $reason,
             ], $request);
                 return $policy;
@@ -72,22 +74,22 @@ class TransactionLimitPolicyController extends Controller
         return response()->json(['success' => true, 'data' => $policy], 201);
     }
 
-    public function update(Request $request, int $policy, ActivityLogger $activity): JsonResponse
+    public function update(Request $request, int $policy, ActivityLogger $activity, PayoutProviderRegistry $providers): JsonResponse
     {
         $data = $this->validated($request, true);
         $reason = $data['reason'];
         unset($data['reason']);
 
         try {
-            $record = DB::transaction(function () use ($policy, $data, $reason, $request, $activity): TransactionLimitPolicy {
+            $record = DB::transaction(function () use ($policy, $data, $reason, $request, $activity, $providers): TransactionLimitPolicy {
             $record = TransactionLimitPolicy::query()->whereKey($policy)->lockForUpdate()->firstOrFail();
             $effective = array_merge($record->only([
-                'transaction_type', 'country_code', 'kyc_status', 'denomination',
+                'transaction_type', 'provider_identifier', 'country_code', 'kyc_status', 'denomination',
                 'single_limit', 'daily_limit', 'monthly_limit', 'is_enabled',
                 'effective_from', 'effective_until',
             ]), $data);
 
-            $this->assertValidScope($effective);
+            $this->assertValidScope($effective, $providers);
 
             if ((int) $effective['single_limit'] > (int) $effective['daily_limit']
                 || (int) $effective['daily_limit'] > (int) $effective['monthly_limit']) {
@@ -97,6 +99,7 @@ class TransactionLimitPolicyController extends Controller
 
             $duplicateQuery = TransactionLimitPolicy::query()
                 ->where('transaction_type', $effective['transaction_type'])
+                ->where('provider_identifier', $effective['provider_identifier'] ?? null)
                 ->where('kyc_status', $effective['kyc_status'])
                 ->where('denomination', $effective['denomination'])
                 ->whereKeyNot($record->getKey());
@@ -109,7 +112,7 @@ class TransactionLimitPolicyController extends Controller
                 abort(409, 'Another policy already uses this transaction type, country, KYC status and denomination.');
             }
 
-            $fields = ['transaction_type', 'country_code', 'kyc_status', 'denomination', 'single_limit', 'daily_limit', 'monthly_limit', 'is_enabled', 'effective_from', 'effective_until'];
+            $fields = ['transaction_type', 'provider_identifier', 'country_code', 'kyc_status', 'denomination', 'single_limit', 'daily_limit', 'monthly_limit', 'is_enabled', 'effective_from', 'effective_until'];
             $before = $record->only($fields);
             $record->fill($data)->save();
             $after = $record->fresh()->only($fields);
@@ -136,13 +139,36 @@ class TransactionLimitPolicyController extends Controller
     {
         $message = strtolower($exception->getMessage());
         return str_contains($message, 'transaction_limit_policy_global_unique')
-            || str_contains($message, 'transaction_limit_policy_country_unique');
+            || str_contains($message, 'transaction_limit_policy_country_unique')
+            || str_contains($message, 'txn_limit_policy_global_provider_unique')
+            || str_contains($message, 'txn_limit_policy_global_adapter_unique')
+            || str_contains($message, 'txn_limit_policy_country_provider_unique')
+            || str_contains($message, 'txn_limit_policy_country_adapter_unique');
     }
 
-    private function assertValidScope(array $scope): void
+    private function assertValidScope(array $scope, PayoutProviderRegistry $providers): void
     {
         $type = $scope['transaction_type'] ?? null;
         $denomination = strtoupper((string) ($scope['denomination'] ?? ''));
+        $providerIdentifier = strtolower(trim((string) ($scope['provider_identifier'] ?? '')));
+        if ($providerIdentifier !== '' && $type !== 'btc_fiat_payout') {
+            abort(422, 'A payout adapter can only be assigned to a BTC-to-local-fiat payout limit policy.');
+        }
+        if ($providerIdentifier !== '') {
+            try { $adapter = $providers->get($providerIdentifier, false); }
+            catch (\Throwable) { abort(422, 'The selected payout adapter is not registered in AFRIK Middleware.'); }
+            $capability = collect($providers->capabilities(false))->firstWhere('identifier', $providerIdentifier) ?? [];
+            $adapterCountries = array_map('strtoupper', (array) ($capability['countries'] ?? $adapter->countries()));
+            $adapterCurrencies = array_map('strtoupper', (array) ($capability['currencies'] ?? $adapter->currencies()));
+            $countryCode = strtoupper((string) ($scope['country_code'] ?? ''));
+            if ($countryCode !== '' && ! in_array($countryCode, $adapterCountries, true)) {
+                abort(422, 'The selected payout adapter does not support this policy country in its configured routing scope.');
+            }
+            if (! in_array($denomination, $adapterCurrencies, true)) {
+                abort(422, 'The policy denomination must be a currency enabled for the selected payout adapter.');
+            }
+            $scope['provider_identifier'] = $providerIdentifier;
+        }
 
         if (in_array($type, ['btc_layer1_send', 'lightning_send'], true) && $denomination !== 'SAT') {
             abort(422, 'Bitcoin Layer 1 and Lightning transaction limits must use SAT denomination.');
@@ -183,6 +209,7 @@ class TransactionLimitPolicyController extends Controller
         $required = $partial ? ['sometimes', 'required'] : ['required'];
         $data = $request->validate([
             'transaction_type' => [...$required, 'string', Rule::in(self::TYPES)],
+            'provider_identifier' => ['sometimes', 'nullable', 'string', 'max:64', 'regex:/^[a-z0-9_-]+$/'],
             'country_code' => ['sometimes', 'nullable', 'string', 'size:2', 'regex:/^[A-Za-z]{2}$/'],
             'kyc_status' => [...$required, 'string', Rule::in(self::KYC)],
             'denomination' => [...$required, 'string', 'min:2', 'max:8', 'regex:/^[A-Z0-9_]+$/'],
@@ -196,6 +223,7 @@ class TransactionLimitPolicyController extends Controller
         ]);
 
         if (isset($data['country_code'])) $data['country_code'] = strtoupper($data['country_code']);
+        if (isset($data['provider_identifier'])) $data['provider_identifier'] = strtolower(trim($data['provider_identifier']));
         if (isset($data['denomination'])) $data['denomination'] = strtoupper($data['denomination']);
         if (isset($data['single_limit'], $data['daily_limit'], $data['monthly_limit'])
             && ($data['single_limit'] > $data['daily_limit'] || $data['daily_limit'] > $data['monthly_limit'])) {

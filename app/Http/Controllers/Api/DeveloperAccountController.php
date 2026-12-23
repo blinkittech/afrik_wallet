@@ -8,6 +8,7 @@ use App\Models\DeveloperApiKey;
 use App\Models\User;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Developer\DeveloperApiScopeCatalog;
+use App\Services\Developer\DeveloperEnvironmentConfigurationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -18,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 class DeveloperAccountController extends Controller
 {
 
-    public function show(Request $request): JsonResponse
+    public function show(Request $request, DeveloperEnvironmentConfigurationService $environments): JsonResponse
     {
         $account = DeveloperAccount::query()
             ->where('user_id', $request->user()->getKey())
@@ -26,7 +27,7 @@ class DeveloperAccountController extends Controller
             ->first();
 
         if (! $account) {
-            return response()->json(['success' => true, 'data' => ['developer_mode_active' => false, 'account' => null]]);
+            return response()->json(['success' => true, 'data' => ['developer_mode_active' => false, 'account' => null, 'environments' => [$environments->status('sandbox'), $environments->status('live')]]]);
         }
 
         return response()->json([
@@ -34,12 +35,13 @@ class DeveloperAccountController extends Controller
             'data' => [
                 'developer_mode_active' => $account->isActive(),
                 'account' => $this->presentAccount($account),
+                'environments' => [$environments->status('sandbox'), $environments->status('live')],
                 'latest_application' => $account->latestApplication ? $this->presentApplication($account->latestApplication) : null,
             ],
         ]);
     }
 
-    public function activate(Request $request, ActivityLogger $activity): JsonResponse
+    public function activate(Request $request, ActivityLogger $activity, DeveloperEnvironmentConfigurationService $environments): JsonResponse
     {
         $user = $request->user();
         $activation = DB::transaction(function () use ($user, $activity, $request): array {
@@ -73,22 +75,22 @@ class DeveloperAccountController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Developer Mode is active. Sandbox access is available. Live access requires a separate compliance application and administrator approval.',
-            'data' => $this->presentAccount($account),
+            'data' => $this->presentAccount($account) + ['environments' => [$environments->status('sandbox'), $environments->status('live')]],
         ], $activation['created'] ? 201 : 200);
     }
 
-    public function keys(Request $request): JsonResponse
+    public function keys(Request $request, DeveloperEnvironmentConfigurationService $environments): JsonResponse
     {
         $keys = DeveloperApiKey::query()
             ->where('user_id', $request->user()->getKey())
             ->latest('id')
             ->paginate(min(50, max(1, (int) $request->query('per_page', 20))))
-            ->through(fn (DeveloperApiKey $key) => $this->presentKey($key));
+            ->through(fn (DeveloperApiKey $key) => $this->presentKey($key, $environments));
 
         return response()->json(['success' => true, 'data' => $keys]);
     }
 
-    public function createKey(Request $request, ActivityLogger $activity): JsonResponse
+    public function createKey(Request $request, ActivityLogger $activity, DeveloperEnvironmentConfigurationService $environments): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
@@ -106,11 +108,7 @@ class DeveloperAccountController extends Controller
         // Legacy key creation is sandbox-only. Live credentials are issued
         // only through an explicit live request after compliance approval.
         $network = 'testnet4';
-        $sandboxProfile = (array) config('bitcoin.networks.testnet4', []);
-        if (! (bool) ($sandboxProfile['enabled'] ?? false)
-            || empty($sandboxProfile['url'])
-            || empty($sandboxProfile['username'])
-            || empty($sandboxProfile['password'])) {
+        if (! $environments->isAvailable('sandbox')) {
             return response()->json(['success' => false, 'error' => ['code' => 'sandbox_environment_unavailable', 'message' => 'The Testnet4 developer sandbox is not configured and enabled.']], 409);
         }
 
@@ -182,17 +180,13 @@ class DeveloperAccountController extends Controller
             }, 3);
         }
 
-        return response()->json(['success' => true, 'message' => 'The API key has been revoked.', 'data' => $this->presentKey($key->fresh())]);
+        return response()->json(['success' => true, 'message' => 'The API key has been revoked.', 'data' => $this->presentKey($key->fresh(), app(DeveloperEnvironmentConfigurationService::class))]);
     }
 
-    public function rotateKey(Request $request, int $apiKey, ActivityLogger $activity): JsonResponse
+    public function rotateKey(Request $request, int $apiKey, ActivityLogger $activity, DeveloperEnvironmentConfigurationService $environments): JsonResponse
     {
         $user = $request->user();
         $key = DeveloperApiKey::query()->where('user_id', $user->getKey())->whereKey($apiKey)->firstOrFail();
-        if (! $key->isUsable()) {
-            return response()->json(['success' => false, 'error' => ['code' => 'api_key_not_usable', 'message' => 'Only active API keys can be rotated.']], 409);
-        }
-
         $account = DeveloperAccount::query()
             ->where('user_id', $user->getKey())
             ->first();
@@ -207,6 +201,9 @@ class DeveloperAccountController extends Controller
             ], 403);
         }
 
+        // Live compliance is authoritative and must be checked before
+        // environment availability, so an unapproved live key consistently
+        // receives the policy response rather than an infrastructure conflict.
         if ($key->network === 'main' && ! $account->canUseLiveApi()) {
             return response()->json([
                 'success' => false,
@@ -215,6 +212,15 @@ class DeveloperAccountController extends Controller
                     'message' => 'Live API credentials cannot be rotated without current compliance approval.',
                 ],
             ], 403);
+        }
+
+        if (! $key->isUsable()) {
+            return response()->json(['success' => false, 'error' => ['code' => 'api_key_not_usable', 'message' => 'Only active API keys can be rotated.']], 409);
+        }
+
+        $environmentName = $key->network === 'main' ? 'live' : 'sandbox';
+        if (! $environments->isAvailable($environmentName)) {
+            return response()->json(['success' => false, 'error' => ['code' => 'developer_environment_unavailable', 'message' => 'The key environment is disabled or its assigned Bitcoin network is not ready.']], 409);
         }
 
         $environment = $key->network === 'main' ? 'live' : 'test';
@@ -281,7 +287,8 @@ class DeveloperAccountController extends Controller
                 'network' => $key->network,
                 'scopes' => $key->scopes,
                 'expires_at' => $key->expires_at?->toIso8601String(),
-                'usable' => $key->isUsable(),
+                'usable' => $key->isUsable() && $environmentAvailable,
+            'environment_available' => $environmentAvailable,
             ];
             $activity->log('developer.api_key.deleted', $request->user(), 'A test Developer API key was permanently deleted.', [
                 'api_key_id' => $key->getKey(), 'key_prefix' => $key->key_prefix, 'network' => $key->network,
@@ -321,8 +328,10 @@ class DeveloperAccountController extends Controller
         ];
     }
 
-    private function presentKey(DeveloperApiKey $key): array
+    private function presentKey(DeveloperApiKey $key, DeveloperEnvironmentConfigurationService $environments): array
     {
+        $environmentName = $key->network === 'main' ? 'live' : 'sandbox';
+        $environmentAvailable = $environments->isAvailable($environmentName);
         return [
             'id' => $key->getKey(),
             'name' => $key->name,
@@ -334,7 +343,8 @@ class DeveloperAccountController extends Controller
             'last_used_at' => $key->last_used_at?->toIso8601String(),
             'expires_at' => $key->expires_at?->toIso8601String(),
             'revoked_at' => $key->revoked_at?->toIso8601String(),
-            'usable' => $key->isUsable(),
+            'usable' => $key->isUsable() && $environmentAvailable,
+            'environment_available' => $environmentAvailable,
             'created_at' => $key->created_at?->toIso8601String(),
         ];
     }

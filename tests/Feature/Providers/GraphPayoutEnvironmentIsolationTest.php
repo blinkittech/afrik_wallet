@@ -44,6 +44,34 @@ final class GraphPayoutEnvironmentIsolationTest extends TestCase
         $this->assertSame('sandbox', $resolver->resolve('graph')['environment']);
     }
 
+
+    public function test_default_environment_resolution_fails_closed_when_no_environment_is_active(): void
+    {
+        PayoutProviderEnvironment::query()->create([
+            'provider_identifier' => 'graph', 'environment' => 'sandbox',
+            'enabled' => true, 'active' => false, 'base_url' => 'https://graph-sandbox.test',
+            'settings' => ['api_key' => 'sandbox-key'],
+            'change_reason' => 'Inactive environment must not become an implicit default.',
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        app(PayoutProviderEnvironmentResolver::class)->resolve('graph');
+    }
+
+    public function test_explicitly_pinned_environment_remains_available_for_reconciliation_after_it_is_disabled(): void
+    {
+        PayoutProviderEnvironment::query()->create([
+            'provider_identifier' => 'graph', 'environment' => 'sandbox',
+            'enabled' => false, 'active' => false, 'base_url' => 'https://graph-sandbox.test',
+            'settings' => ['api_key' => 'sandbox-key'],
+            'change_reason' => 'Pinned payout reconciliation must retain its environment credentials.',
+        ]);
+
+        $resolved = app(PayoutProviderEnvironmentResolver::class)->resolve('graph', 'sandbox');
+        $this->assertSame('sandbox-key', $resolved['settings']['api_key']);
+        $this->assertSame('sandbox', $resolved['environment']);
+    }
+
     public function test_graph_status_lookup_cannot_fall_back_to_sandbox_when_production_is_not_configured(): void
     {
         PayoutProviderEnvironment::query()->create([

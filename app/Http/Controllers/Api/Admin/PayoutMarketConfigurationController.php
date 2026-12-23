@@ -10,6 +10,7 @@ use App\Models\PayoutCurrencyRate;
 use App\Models\PayoutMarket;
 use App\Models\PayoutMarketCurrency;
 use App\Models\PayoutProviderEnvironment;
+use App\Models\PayoutProviderConfiguration;
 use App\Services\Activity\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -280,6 +281,23 @@ class PayoutMarketConfigurationController extends Controller
         if ($nextActive) {
             $this->assertEnvironmentCanBeActivated($schema, $fieldSchema, $mergedSettings, $data['base_url'] ?? $record->base_url, $data['environment']);
         }
+        $nextBaseUrl = array_key_exists('base_url', $data) ? $data['base_url'] : $record->base_url;
+        $currentSettings = is_array($record->settings) ? $record->settings : [];
+        $configurationChanged = ! $record->exists
+            || $record->base_url !== $nextBaseUrl
+            || $currentSettings !== $mergedSettings;
+        $lastTestedAt = $configurationChanged ? null : $record->last_tested_at;
+        $lastTestPassed = $configurationChanged ? false : (bool) $record->last_test_passed;
+        $testedSettingsHash = $configurationChanged ? null : $record->tested_settings_hash;
+        $currentSettingsHash = hash('sha256', json_encode([
+            'base_url' => $nextBaseUrl,
+            'settings' => $mergedSettings,
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $testStillValid = $lastTestPassed && is_string($testedSettingsHash)
+            && hash_equals($testedSettingsHash, $currentSettingsHash);
+        $mustDisableProvider = ($record->active && ! $nextActive) || ($nextActive && ! $testStillValid);
+        $providerDisabled = false;
+
         $before = [
             'enabled' => (bool) $record->enabled,
             'active' => (bool) $record->active,
@@ -287,7 +305,7 @@ class PayoutMarketConfigurationController extends Controller
             'configured_settings' => array_fill_keys(array_keys(is_array($record->settings) ? $record->settings : []), true),
         ];
 
-        DB::transaction(function () use ($provider, $record, $data, $mergedSettings, $request, $nextActive): void {
+        DB::transaction(function () use ($provider, $record, $data, $mergedSettings, $request, $nextActive, $lastTestedAt, $lastTestPassed, $testedSettingsHash, $mustDisableProvider, &$providerDisabled): void {
             if ($nextActive) {
                 PayoutProviderEnvironment::query()
                     ->where('provider_identifier', $provider)
@@ -299,10 +317,29 @@ class PayoutMarketConfigurationController extends Controller
                 'active' => $nextActive,
                 'base_url' => array_key_exists('base_url', $data) ? $data['base_url'] : $record->base_url,
                 'settings' => $mergedSettings === [] ? null : $mergedSettings,
+                'last_tested_at' => $lastTestedAt,
+                'last_test_passed' => $lastTestPassed,
+                'tested_settings_hash' => $testedSettingsHash,
                 'changed_by' => $request->user()->getKey(),
                 'change_reason' => trim($data['reason']),
             ]);
             $record->save();
+
+            if ($mustDisableProvider) {
+                $providerConfiguration = PayoutProviderConfiguration::query()
+                    ->where('identifier', $provider)
+                    ->lockForUpdate()
+                    ->first();
+                if ($providerConfiguration && $providerConfiguration->enabled) {
+                    $providerConfiguration->forceFill([
+                        'enabled' => false,
+                        'is_default' => false,
+                        'changed_by' => $request->user()->getKey(),
+                        'change_reason' => 'Automatically disabled because its active environment changed or has not passed verification.',
+                    ])->save();
+                    $providerDisabled = true;
+                }
+            }
         }, 3);
         $record->refresh();
 
@@ -323,13 +360,16 @@ class PayoutMarketConfigurationController extends Controller
                 'after' => $after,
                 'settings_updated' => array_keys($incomingSettings),
                 'reason' => trim($data['reason']),
+                'provider_disabled' => $providerDisabled,
             ],
             $request,
         );
 
         return response()->json([
             'success' => true,
-            'message' => 'Environment configuration saved. Secret values are write-only.',
+            'message' => $providerDisabled
+                ? 'Environment configuration saved. The provider was automatically disabled until the updated active environment passes verification.'
+                : 'Environment configuration saved. Secret values are write-only.',
             'data' => [
                 'provider' => $provider,
                 'environment' => $record->environment,
@@ -337,6 +377,9 @@ class PayoutMarketConfigurationController extends Controller
                 'active' => (bool) $record->active,
                 'base_url' => $record->base_url,
                 'configured_settings' => $after['configured_settings'],
+                'last_tested_at' => $record->last_tested_at?->toISOString(),
+                'last_test_passed' => (bool) $record->last_test_passed,
+                'provider_disabled' => $providerDisabled,
             ],
         ]);
     }
@@ -367,10 +410,33 @@ class PayoutMarketConfigurationController extends Controller
                 'message' => 'This adapter does not implement a safe environment connectivity test.',
             ]], 422);
         }
+        $environmentRecord = PayoutProviderEnvironment::query()
+            ->where('provider_identifier', $provider)
+            ->where('environment', $data['environment'])
+            ->where('enabled', true)
+            ->first();
+        if (! $environmentRecord) {
+            return response()->json(['success' => false, 'error' => [
+                'code' => 'provider_environment_not_configured',
+                'message' => 'Save and enable this environment before testing its connection.',
+            ]], 409);
+        }
 
         try {
             $result = $adapter->testEnvironment($data['environment']);
         } catch (Throwable $exception) {
+            $environmentRecord->forceFill(['last_tested_at' => now(), 'last_test_passed' => false, 'tested_settings_hash' => null])->save();
+            if ($environmentRecord->active) {
+                PayoutProviderConfiguration::query()
+                    ->where('identifier', $provider)
+                    ->where('enabled', true)
+                    ->update([
+                        'enabled' => false,
+                        'is_default' => false,
+                        'changed_by' => $request->user()->getKey(),
+                        'change_reason' => 'Automatically disabled after the active provider environment failed verification.',
+                    ]);
+            }
             $activity->log(
                 'payments.payout_provider_environment_test_failed',
                 $request->user(),
@@ -389,6 +455,15 @@ class PayoutMarketConfigurationController extends Controller
             if (preg_match('/secret|token|password|api[_-]?key|credential|private[_-]?key|raw/i', (string) $key)) continue;
             if (is_scalar($value) || $value === null) $safeResult[$key] = $value;
         }
+        $testedSettingsHash = hash('sha256', json_encode([
+            'base_url' => $environmentRecord->base_url,
+            'settings' => is_array($environmentRecord->settings) ? $environmentRecord->settings : [],
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $environmentRecord->forceFill([
+            'last_tested_at' => now(),
+            'last_test_passed' => true,
+            'tested_settings_hash' => $testedSettingsHash,
+        ])->save();
         $activity->log(
             'payments.payout_provider_environment_test_passed',
             $request->user(),
@@ -400,6 +475,7 @@ class PayoutMarketConfigurationController extends Controller
             'provider' => $provider,
             'environment' => $data['environment'],
             'verified' => true,
+            'tested_at' => $environmentRecord->last_tested_at?->toISOString(),
             'result' => $safeResult,
         ]]);
     }

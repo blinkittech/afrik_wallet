@@ -3,7 +3,10 @@
 namespace App\Middleware\Providers\Registry;
 
 use App\Middleware\Contracts\Providers\PayoutProvider;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentSchema;
+use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentTester;
 use App\Models\PayoutProviderConfiguration;
+use App\Models\PayoutProviderEnvironment;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use RuntimeException;
@@ -118,8 +121,42 @@ class PayoutProviderRegistry
             return false;
         }
 
-        if (self::configurationTableAvailable()) {
-            return (bool) (self::configuration($key)?->enabled ?? false);
+        if (self::configurationTableAvailable() && ! (bool) (self::configuration($key)?->enabled ?? false)) {
+            return false;
+        }
+
+        $provider = $this->providers[$key];
+        if ($provider instanceof PayoutProviderEnvironmentSchema) {
+            try {
+                if (Schema::hasTable('payout_provider_environments')) {
+                    $hasManagedEnvironments = PayoutProviderEnvironment::query()
+                        ->where('provider_identifier', $key)
+                        ->exists();
+                    if ($hasManagedEnvironments) {
+                        if (! $provider instanceof PayoutProviderEnvironmentTester) {
+                            return false;
+                        }
+                        $activeEnvironment = PayoutProviderEnvironment::query()
+                            ->where('provider_identifier', $key)
+                            ->where('enabled', true)
+                            ->where('active', true)
+                            ->first();
+                        if (! $activeEnvironment || ! $activeEnvironment->last_test_passed
+                            || ! is_string($activeEnvironment->tested_settings_hash)) {
+                            return false;
+                        }
+                        $currentSettingsHash = hash('sha256', json_encode([
+                            'base_url' => $activeEnvironment->base_url,
+                            'settings' => is_array($activeEnvironment->settings) ? $activeEnvironment->settings : [],
+                        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+                        if (! hash_equals($activeEnvironment->tested_settings_hash, $currentSettingsHash)) {
+                            return false;
+                        }
+                    }
+                }
+            } catch (Throwable) {
+                return false;
+            }
         }
 
         return true;

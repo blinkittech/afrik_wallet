@@ -83,6 +83,43 @@ class AdminTransactionLimitPolicyApiTest extends TestCase
         $this->assertDatabaseCount('transaction_limit_policies', 0);
     }
 
+
+    public function test_payout_limit_policies_can_be_scoped_to_a_registered_adapter(): void
+    {
+        config(['middleware.market.currency_by_country' => ['CM' => 'XAF']]);
+        $admin = $this->admin();
+        $token = $this->issueToken($admin);
+        $payload = [
+            'transaction_type' => 'btc_fiat_payout',
+            'provider_identifier' => 'campay',
+            'country_code' => 'CM',
+            'kyc_status' => 'unverified',
+            'denomination' => 'XAF',
+            'single_limit' => 1000,
+            'daily_limit' => 5000,
+            'monthly_limit' => 20000,
+            'is_enabled' => true,
+            'reason' => 'Set adapter-specific payout limits after provider review.',
+        ];
+
+        $created = $this->withToken($token)->postJson('/api/admin/compliance/transaction-limits', $payload)
+            ->assertCreated()
+            ->assertJsonPath('data.provider_identifier', 'campay');
+
+        $this->withToken($token)->postJson('/api/admin/compliance/transaction-limits', array_merge($payload, [
+            'provider_identifier' => null,
+            'reason' => 'Add a global fallback payout policy for other adapters.',
+        ]))->assertCreated()->assertJsonPath('data.provider_identifier', null);
+
+        $this->withToken($token)->postJson('/api/admin/compliance/transaction-limits', array_merge($payload, [
+            'provider_identifier' => 'not_registered',
+            'reason' => 'Reject an adapter that is not registered in Middleware.',
+        ]))->assertUnprocessable();
+
+        $this->assertSame('campay', TransactionLimitPolicy::query()->findOrFail($created->json('data.id'))->provider_identifier);
+        $this->assertDatabaseCount('transaction_limit_policies', 2);
+    }
+
     public function test_non_admin_cannot_manage_transaction_limit_policies(): void
     {
         $user = User::factory()->create([

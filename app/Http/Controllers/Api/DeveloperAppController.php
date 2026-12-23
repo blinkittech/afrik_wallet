@@ -5,6 +5,7 @@ use App\Models\DeveloperApp;
 use App\Models\DeveloperApiKey;
 use App\Services\Activity\ActivityLogger;
 use App\Services\Developer\DeveloperApiScopeCatalog;
+use App\Services\Developer\DeveloperEnvironmentConfigurationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -66,10 +67,16 @@ class DeveloperAppController extends Controller
  }
  public function keys(Request $r,int $app): JsonResponse {
   $record=$this->account($r)->apps()->whereKey($app)->firstOrFail();
-  $keys=$record->apiKeys()->latest('id')->get()->map(fn($k)=>['id'=>$k->id,'name'=>$k->name,'key_prefix'=>$k->key_prefix,'publishable_key'=>$k->publishable_key,'network'=>$k->network,'lightning_network'=>$k->lightning_network,'environment'=>$k->network==='main'?'live':'test','scopes'=>$k->scopes,'status'=>$k->revoked_at!==null?'revoked':(!$record->isUsable()?'app_inactive':(($k->expires_at && $k->expires_at->isPast())?'expired':'active')),'last_used_at'=>$k->last_used_at?->toIso8601String(),'expires_at'=>$k->expires_at?->toIso8601String(),'revoked_at'=>$k->revoked_at?->toIso8601String()]);
+  $environments=app(DeveloperEnvironmentConfigurationService::class);
+  $keys=$record->apiKeys()->latest('id')->get()->map(function($k) use ($record,$environments) {
+   $environment=$k->network==='main'?'live':'sandbox';
+   $available=$environments->isAvailable($environment);
+   $status=$k->revoked_at!==null?'revoked':(!$record->isUsable()?'app_inactive':(($k->expires_at && $k->expires_at->isPast())?'expired':(!$available?'environment_unavailable':'active')));
+   return ['id'=>$k->id,'name'=>$k->name,'key_prefix'=>$k->key_prefix,'publishable_key'=>$k->publishable_key,'network'=>$k->network,'lightning_network'=>$k->lightning_network,'environment'=>$k->network==='main'?'live':'test','scopes'=>$k->scopes,'status'=>$status,'environment_available'=>$available,'last_used_at'=>$k->last_used_at?->toIso8601String(),'expires_at'=>$k->expires_at?->toIso8601String(),'revoked_at'=>$k->revoked_at?->toIso8601String()];
+  });
   return response()->json(['success'=>true,'data'=>$keys]);
  }
- public function createKey(Request $r,int $app,ActivityLogger $log): JsonResponse {
+ public function createKey(Request $r,int $app,ActivityLogger $log,DeveloperEnvironmentConfigurationService $environments): JsonResponse {
   $record=$this->account($r)->apps()->whereKey($app)->firstOrFail();
   abort_unless($record->isUsable(),403,'Application is inactive.');
   $account=$record->developerAccount;
@@ -77,12 +84,11 @@ class DeveloperAppController extends Controller
   $isLive=$d['network']==='live';
   if($isLive&&!$account->canUseLiveApi()) return response()->json(['success'=>false,'error'=>['code'=>'live_compliance_approval_required','message'=>'Live keys require approved compliance access.']],403);
   $network=$isLive?'main':'testnet4';
-  $networkProfile=(array)config('bitcoin.networks.'.$network,[]);
-  if(!(bool)($networkProfile['enabled']??false) || empty($networkProfile['url']) || empty($networkProfile['username']) || empty($networkProfile['password'])) return response()->json(['success'=>false,'error'=>['code'=>'developer_network_unavailable','message'=>'The requested developer network is not configured and enabled on AFRIK.']],409);
+  if (!$environments->isAvailable($isLive ? 'live' : 'sandbox')) return response()->json(['success'=>false,'error'=>['code'=>'developer_network_unavailable','message'=>'The requested developer environment is disabled or its assigned Bitcoin network is not configured and enabled on AFRIK.']],409);
   $secret=bin2hex(random_bytes(32)); $identifier=bin2hex(random_bytes(8)); $environment=$isLive?'live':'test'; $prefix='afrik_'.$environment.'_sk_'.$identifier;
   $key=DB::transaction(function () use ($record,$r,$d,$prefix,$environment,$identifier,$secret,$network,$isLive,$log): DeveloperApiKey {
    $key=$record->apiKeys()->create(['user_id'=>$r->user()->getKey(),'name'=>$d['name'],'key_prefix'=>$prefix,'publishable_key'=>'afrik_'.$environment.'_pk_'.$identifier,'secret_hash'=>hash('sha256',$secret),'network'=>$network,'lightning_network'=>$isLive?'mainnet':'testnet4','scopes'=>array_values(array_unique($d['scopes'])),'expires_at'=>$d['expires_at']??now()->addDays(90)]);
-   $log->log('developer.app.key_created',$r->user(),'Application API key created.',['app_id'=>$record->id,'api_key_id'=>$key->id,'before'=>null,'after'=>['name'=>$key->name,'network'=>$key->network,'lightning_network'=>$key->lightning_network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],$r);
+   $log->log('developer.app.key_created',$r->user(),'Application API key created.',['app_id'=>$record->id,'api_key_id'=>$key->id,'before'=>null,'after'=>['name'=>$key->name,'network'=>$key->network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],$r);
    return $key;
   },3);
   return response()->json(['success'=>true,'message'=>'Copy the secret now. It is never displayed again.','data'=>['id'=>$key->id,'name'=>$key->name,'publishable_key'=>$key->publishable_key,'secret_key'=>$prefix.'.'.$secret,'network'=>$key->network,'lightning_network'=>$key->lightning_network,'environment'=>$environment,'scopes'=>$key->scopes,'expires_at'=>$key->expires_at?->toIso8601String()]],201);
@@ -104,13 +110,14 @@ class DeveloperAppController extends Controller
   return response()->json(['success'=>true,'data'=>['id'=>$apiKey->id,'scopes'=>$apiKey->scopes,'expires_at'=>$apiKey->expires_at?->toIso8601String()]]);
  }
 
- public function rotateKey(Request $r,int $app,int $key,ActivityLogger $log): JsonResponse {
+ public function rotateKey(Request $r,int $app,int $key,ActivityLogger $log,DeveloperEnvironmentConfigurationService $environments): JsonResponse {
   $record=$this->account($r)->apps()->whereKey($app)->firstOrFail();
   abort_unless($record->isUsable(),403,'Application is inactive.');
   $old=$record->apiKeys()->whereKey($key)->firstOrFail();
   abort_if($old->revoked_at!==null || ($old->expires_at && $old->expires_at->isPast()),409,'Only active, unexpired keys can be rotated.');
   $account=$record->developerAccount;
   if($old->network==='main'&&!$account->canUseLiveApi()) return response()->json(['success'=>false,'error'=>['code'=>'live_compliance_approval_required','message'=>'Live key rotation requires approved compliance access.']],403);
+  if(!$environments->isAvailable($old->network==='main'?'live':'sandbox')) return response()->json(['success'=>false,'error'=>['code'=>'developer_environment_unavailable','message'=>'The key environment is disabled or its assigned Bitcoin network is not ready.']],409);
   $environment=$old->network==='main'?'live':'test';
   $identifier=bin2hex(random_bytes(8)); $prefix='afrik_'.$environment.'_sk_'.$identifier; $secret=bin2hex(random_bytes(32));
   $replacement=DB::transaction(function()use($record,$old,$r,$log,$prefix,$secret,$identifier,$environment){
@@ -136,5 +143,5 @@ class DeveloperAppController extends Controller
   abort_unless($a&&$a->isActive(),403,'An active Developer Mode account is required.');
   return $a;
  }
- private function present(DeveloperApp $a): array { $activeKey = fn($query) => $query->whereNull('revoked_at')->where(fn($q) => $q->whereNull('expires_at')->orWhere('expires_at','>',now())); return ['id'=>$a->id,'name'=>$a->name,'description'=>$a->description,'website_url'=>$a->website_url,'callback_url'=>$a->callback_url,'status'=>$a->status,'environment_status'=>['test'=> $a->isUsable() && $a->apiKeys()->where('network','!=','main')->where($activeKey)->exists(),'live'=> $a->isUsable() && $a->apiKeys()->where('network','main')->where($activeKey)->exists() && $a->developerAccount->canUseLiveApi()],'created_at'=>$a->created_at?->toIso8601String(),'api_keys_count'=>$a->apiKeys()->count(),'webhooks_count'=>$a->webhooks()->count()]; }
+ private function present(DeveloperApp $a): array { $activeKey = fn($query) => $query->whereNull('revoked_at')->where(fn($q) => $q->whereNull('expires_at')->orWhere('expires_at','>',now())); $environments=app(DeveloperEnvironmentConfigurationService::class); return ['id'=>$a->id,'name'=>$a->name,'description'=>$a->description,'website_url'=>$a->website_url,'callback_url'=>$a->callback_url,'status'=>$a->status,'environment_status'=>['test'=> $environments->isAvailable('sandbox') && $a->isUsable() && $a->apiKeys()->where('network','!=','main')->where($activeKey)->exists(),'live'=> $environments->isAvailable('live') && $a->isUsable() && $a->apiKeys()->where('network','main')->where($activeKey)->exists() && $a->developerAccount->canUseLiveApi()],'environment_availability'=>['test'=>$environments->status('sandbox'),'live'=>$environments->status('live')],'created_at'=>$a->created_at?->toIso8601String(),'api_keys_count'=>$a->apiKeys()->count(),'webhooks_count'=>$a->webhooks()->count()]; }
 }

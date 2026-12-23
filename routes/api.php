@@ -231,8 +231,13 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
         });
 
         Route::get('/payment-providers', [PayoutProviderConfigurationController::class, 'index'])->middleware('admin.permission:providers.read')->name('payment-providers.index');
+        Route::post('/payment-providers', [PayoutProviderConfigurationController::class, 'store'])->middleware(['admin.permission:providers.manage', 'throttle:10,1'])->name('payment-providers.store');
         Route::get('/payment-providers/{providerIdentifier}/diagnostics', [PayoutProviderConfigurationController::class, 'diagnostics'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.read')->name('payment-providers.diagnostics');
         Route::patch('/payment-providers/{providerIdentifier}', [PayoutProviderConfigurationController::class, 'update'])->where('providerIdentifier', '[a-z0-9_-]+')->middleware('admin.permission:providers.manage')->name('payment-providers.update');
+
+        Route::get('/developer-environments', [\App\Http\Controllers\Api\Admin\DeveloperEnvironmentConfigurationController::class, 'index'])->middleware('admin.permission:developer_environments.read')->name('developer-environments.index');
+        Route::put('/developer-environments/{environment}', [\App\Http\Controllers\Api\Admin\DeveloperEnvironmentConfigurationController::class, 'update'])->where('environment', 'sandbox|live')->middleware(['admin.permission:developer_environments.manage', 'throttle:10,1'])->name('developer-environments.update');
+        Route::post('/developer-environments/{environment}/test', [\App\Http\Controllers\Api\Admin\DeveloperEnvironmentConfigurationController::class, 'test'])->where('environment', 'sandbox|live')->middleware(['admin.permission:developer_environments.manage', 'throttle:5,1'])->name('developer-environments.test');
 
         Route::get('/payout-markets', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'index'])->middleware('admin.permission:providers.read')->name('payout-markets.index');
         Route::put('/payout-markets', [\App\Http\Controllers\Api\Admin\PayoutMarketConfigurationController::class, 'saveMarket'])->middleware('admin.permission:providers.manage')->name('payout-markets.save');
