@@ -99,6 +99,30 @@ class MultiMarketPayoutFoundationTest extends TestCase
         $this->assertSame(['ngbank'], $corridors[0]['providers']);
     }
 
+    public function test_active_corridor_returns_operators_saved_on_the_enabled_provider_configuration(): void
+    {
+        $this->registerNigeriaBankAdapter();
+
+        $market = PayoutMarket::query()->where('country_code', 'NG')->firstOrFail();
+        $currency = PayoutMarketCurrency::query()->where('payout_market_id', $market->id)->firstOrFail();
+        $currency->forceFill(['recipient_schema' => [
+            'recipient_reference_field' => 'account_number',
+            'recipient_fields' => [
+                'account_number' => ['label' => 'Bank account number', 'required' => true, 'max_length' => 10],
+            ],
+        ]])->save();
+
+        $corridors = app(\App\Middleware\Capabilities\PayoutMarketRegistry::class)->corridors();
+
+        $this->assertCount(1, $corridors);
+        $this->assertSame(['BANK_A'], $corridors[0]['operators']);
+        $this->assertSame(['ngbank'], $corridors[0]['providers']);
+
+        $provider = app(\App\Middleware\Capabilities\PayoutMarketRegistry::class)
+            ->resolveProvider('NG', 'NGN', 'bank_transfer', 'BANK_A', 'ngbank');
+        $this->assertSame('ngbank', $provider->identifier());
+    }
+
     public function test_canonical_quote_uses_country_currency_and_recipient_schema_without_changing_wallet_core(): void
     {
         $this->registerNigeriaBankAdapter();

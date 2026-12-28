@@ -5,6 +5,7 @@ namespace App\Middleware\Capabilities;
 use App\Middleware\Contracts\Providers\PayoutProvider;
 use App\Middleware\Payments\Payouts\PayoutCorridorResolver;
 use App\Middleware\Pricing\FiatExchangeRateService;
+use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutTransaction;
 use App\Models\PayoutMarket;
 use Illuminate\Support\Facades\Schema;
@@ -19,6 +20,7 @@ final class PayoutMarketRegistry
     public function __construct(
         private readonly FiatExchangeRateService $rates,
         private readonly PayoutCorridorResolver $corridors,
+        private readonly PayoutProviderRegistry $providers,
     ) {
     }
 
@@ -56,6 +58,15 @@ final class PayoutMarketRegistry
             throw ValidationException::withMessages(['country_code' => 'The selected payout market is not configured or enabled.']);
         }
         $schema = is_array($row->recipient_schema) ? $row->recipient_schema : [];
+        $providerCapabilities = collect($this->providers->capabilities(true))
+            ->firstWhere('identifier', strtolower(trim((string) $row->adapter_identifier)));
+        // Provider-level countries/currencies/operators are the administrator-approved
+        // routing capabilities. The market recipient schema describes recipient
+        // fields only and must not silently replace the provider's saved operators.
+        $providerOperators = array_values(array_unique(array_map(
+            static fn ($operator): string => strtoupper(trim((string) $operator)),
+            (array) data_get($providerCapabilities, 'operators', []),
+        )));
         $marketData = [
             'country_code' => $country,
             'country_name' => (string) $dbMarket->country_name,
@@ -67,7 +78,7 @@ final class PayoutMarketRegistry
             'routing_priority' => (int) $row->routing_priority,
             'rail' => [
                 'enabled' => true,
-                'operators' => (array) ($schema['operators'] ?? []),
+                'operators' => $providerOperators,
                 'recipient_reference_field' => (string) ($schema['recipient_reference_field'] ?? ''),
                 'recipient_fields' => (array) ($schema['recipient_fields'] ?? $schema['fields'] ?? []),
                 'minimum_payout_minor' => $row->minimum_payout_minor,
@@ -187,7 +198,12 @@ final class PayoutMarketRegistry
                 foreach ($dbMarket->currencies as $dbCurrency) {
                     if (! $dbCurrency->enabled || ! $this->rates->isConfigured((string) $dbCurrency->currency_code, (string) $dbMarket->country_code, (string) $dbCurrency->adapter_identifier)) continue;
                     $schema = is_array($dbCurrency->recipient_schema) ? $dbCurrency->recipient_schema : [];
-                    $operators = array_values(array_map('strtoupper', (array) ($schema['operators'] ?? [])));
+                    $providerCapabilities = collect($this->providers->capabilities(true))
+                        ->firstWhere('identifier', strtolower(trim((string) $dbCurrency->adapter_identifier)));
+                    $operators = array_values(array_unique(array_map(
+                        static fn ($operator): string => strtoupper(trim((string) $operator)),
+                        (array) data_get($providerCapabilities, 'operators', []),
+                    )));
                     try {
                         $provider = $this->resolveProvider($dbMarket->country_code, $dbCurrency->currency_code, $dbCurrency->payout_rail, $operators[0] ?? '', $dbCurrency->adapter_identifier);
                     } catch (ValidationException) { continue; }
