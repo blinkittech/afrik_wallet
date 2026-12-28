@@ -15,6 +15,7 @@ use App\Services\Activity\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -425,6 +426,24 @@ class PayoutMarketConfigurationController extends Controller
         try {
             $result = $adapter->testEnvironment($data['environment']);
         } catch (Throwable $exception) {
+            // Record diagnostic metadata only. Never log exception messages, request
+            // headers, response bodies, URLs with query strings, or provider secrets.
+            $failureCategory = match (true) {
+                $exception instanceof \Illuminate\Http\Client\RequestException => 'http_error',
+                $exception instanceof \Illuminate\Http\Client\ConnectionException => 'connection_error',
+                str_contains(strtolower($exception->getMessage()), 'https') => 'invalid_endpoint',
+                str_contains(strtolower($exception->getMessage()), 'requires') => 'credentials_missing',
+                default => 'provider_test_error',
+            };
+            Log::warning('Payout provider environment verification failed.', [
+                'provider' => $provider,
+                'environment' => $data['environment'],
+                'failure_category' => $failureCategory,
+                'exception_class' => get_class($exception),
+                'http_status' => $exception instanceof \Illuminate\Http\Client\RequestException
+                    ? $exception->response->status()
+                    : null,
+            ]);
             $environmentRecord->forceFill(['last_tested_at' => now(), 'last_test_passed' => false, 'tested_settings_hash' => null])->save();
             if ($environmentRecord->active) {
                 PayoutProviderConfiguration::query()
