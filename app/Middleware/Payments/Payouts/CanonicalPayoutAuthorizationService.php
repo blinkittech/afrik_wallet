@@ -86,7 +86,7 @@ final class CanonicalPayoutAuthorizationService
                 ->where('account_type', 'liability')->where('asset', 'BTC')->where('network', $payout->network)
                 ->where('status', 'active')->lockForUpdate()->first();
             if (! $account) {
-                throw ValidationException::withMessages(['code' => 'Your BTC ledger account is not available.']);
+                throw ValidationException::withMessages(['code' => 'Insufficient available BTC balance for this payout.']);
             }
 
             $posted = app(BitcoinUserBalanceService::class)->getPostedBalanceForAccount($account);

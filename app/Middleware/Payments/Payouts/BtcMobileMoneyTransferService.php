@@ -91,7 +91,7 @@ class BtcMobileMoneyTransferService
                 ->lockForUpdate()->first();
 
             if (! $account) {
-                throw ValidationException::withMessages(['code' => 'Your BTC ledger account is not available.']);
+                throw ValidationException::withMessages(['code' => 'Insufficient available BTC balance for this transfer.']);
             }
 
             $posted = $this->userBalance->getPostedBalanceForAccount($account);
