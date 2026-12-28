@@ -5,34 +5,52 @@ namespace App\Middleware\Providers\Adapters\CamPay;
 use App\Models\PayoutProviderEnvironment;
 use RuntimeException;
 
-/** Resolves CamPay production settings from deployment environment variables. */
+/** Resolves the effective CamPay settings, preferring the encrypted admin environment record. */
 final class CamPayEnvironmentConfiguration
 {
     /** @return array{base_url:string,settings:array<string,string>} */
     public static function resolve(PayoutProviderEnvironment $record): array
     {
-        if (strtolower($record->environment) !== 'production') {
+        $storedSettings = is_array($record->settings) ? $record->settings : [];
+
+        // Keep Sandbox strictly database-scoped. Production deployment fallbacks
+        // must never leak into the developer/test environment.
+        if (strtolower((string) $record->environment) !== 'production') {
             return [
-                'base_url' => (string) $record->base_url,
-                'settings' => is_array($record->settings) ? $record->settings : [],
+                'base_url' => rtrim(trim((string) $record->base_url), '/'),
+                'settings' => array_map(
+                    static fn ($value): string => trim((string) $value),
+                    array_intersect_key($storedSettings, array_flip(['token', 'username', 'password', 'webhook_key'])),
+                ),
             ];
+        }
+        $baseUrl = trim((string) ($record->base_url ?? ''));
+
+        // The admin-managed encrypted environment is the primary source of truth.
+        // Deployment configuration is retained only as a migration fallback for
+        // installations whose environment record has not yet stored a value.
+        if ($baseUrl === '') {
+            $baseUrl = trim((string) config('services.campay.base_url', ''));
         }
 
         $settings = [];
         foreach (['token', 'username', 'password', 'webhook_key'] as $key) {
-            $settings[$key] = trim((string) config('services.campay.'.$key, ''));
+            $value = trim((string) ($storedSettings[$key] ?? ''));
+            if ($value === '') {
+                $value = trim((string) config('services.campay.'.$key, ''));
+            }
+            $settings[$key] = $value;
         }
 
-        $baseUrl = trim((string) config('services.campay.base_url', ''));
         if ($baseUrl === '' || ! str_starts_with(strtolower($baseUrl), 'https://')) {
-            throw new RuntimeException('CAMPAY_BASE_URL must be configured as an HTTPS production endpoint in the application environment.');
+            throw new RuntimeException('CamPay production API base URL must be configured as an HTTPS endpoint.');
         }
         if ($settings['token'] === '' && ($settings['username'] === '' || $settings['password'] === '')) {
-            throw new RuntimeException('Configure CAMPAY_TOKEN or both CAMPAY_USERNAME and CAMPAY_PASSWORD in the application environment.');
+            throw new RuntimeException('CamPay requires an API token or both API username and password.');
         }
 
         return [
-            'base_url' => $baseUrl,
+            'base_url' => rtrim($baseUrl, '/'),
             'settings' => $settings,
         ];
     }

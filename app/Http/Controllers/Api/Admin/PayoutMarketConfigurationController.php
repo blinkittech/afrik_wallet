@@ -466,6 +466,15 @@ class PayoutMarketConfigurationController extends Controller
             return response()->json(['success' => false, 'error' => [
                 'code' => 'provider_environment_verification_failed',
                 'message' => 'Provider verification failed. Check the endpoint and credentials, then retry.',
+                // Safe diagnostics help administrators identify the failure without
+                // exposing exception messages, response bodies, or secret values.
+                'diagnostic' => [
+                    'category' => $failureCategory,
+                    'http_status' => $exception instanceof \Illuminate\Http\Client\RequestException
+                        ? $exception->response->status()
+                        : null,
+                    'exception_class' => get_class($exception),
+                ],
             ]], 422);
         }
 

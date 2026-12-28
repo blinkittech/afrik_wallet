@@ -1,30 +1,18 @@
-# CamPay production environment configuration
+# CamPay Production environment configuration
 
-CamPay Production connection details are deployment-managed. When AFRIK selects the `production` environment, the adapter reads the production endpoint and credentials from Laravel configuration loaded from `.env`. The encrypted `payout_provider_environments` record remains the control plane for whether Production is enabled and active, and for verification/audit state. Sandbox continues to use its separately saved encrypted database configuration.
+CamPay Production uses the encrypted administrator-managed environment record as its primary source of truth. Configure the Production API base URL and either the API token or both API username and password in AFRIK Admin under the CamPay Production environment. The webhook signing key is stored in the same encrypted settings record.
 
-Configure these values in the AFRIK application's `.env` file:
+The adapter reads the saved `payout_provider_environments` record for both connection verification and live payout requests. Deployment `CAMPAY_*` configuration is retained only as a migration fallback when a corresponding value has not been saved in the administrator-managed record. Once a value is saved in Admin, it takes precedence over the deployment fallback.
 
-```dotenv
-CAMPAY_ENABLED=true
-CAMPAY_BASE_URL=https://your-campay-production-api-host
-CAMPAY_TOKEN=your-production-api-token
-CAMPAY_USERNAME=
-CAMPAY_PASSWORD=
-CAMPAY_WEBHOOK_KEY=your-production-webhook-signing-key
-CAMPAY_TIMEOUT=15
-FIAT_PAYOUTS_ENABLED=true
-FIAT_PAYOUT_DEFAULT_PROVIDER=campay
-```
+The API base URL must be the exact HTTPS base URL issued for your CamPay account. Do not append `/balance/`, `/token/`, or `/withdraw/`. AFRIK's connection test requests `/balance/` using the configured authentication method. CamPay may require API withdrawal to be enabled on the provider application before live disbursements are accepted.
 
-Use the exact production API base URL and credentials issued by CamPay. Do not include `/balance/`, `/token/`, or `/withdraw/` in `CAMPAY_BASE_URL`. If CamPay issued username/password authentication instead of a token, leave `CAMPAY_TOKEN` empty and set both `CAMPAY_USERNAME` and `CAMPAY_PASSWORD`. A webhook key is required for authenticated callbacks when CamPay supplies one.
+After saving or changing the Production endpoint or credentials:
 
-After editing `.env`, refresh Laravel's cached configuration:
+1. Keep the Production environment enabled and active.
+2. Run **Test Production connection**.
+3. Confirm the test returns success.
+4. Enable CamPay in the provider catalogue and optionally make it the default.
 
-```bash
-php artisan optimize:clear
-php artisan config:cache
-```
+Any change to the effective endpoint, API token, username, password, or webhook key invalidates the previous verification. A successful test is required again before the provider can be enabled. The same resolved configuration and fingerprint are used by the connection test, activation gate, and runtime provider registry.
 
-In AFRIK Admin, keep the CamPay Production environment enabled and active. Run **Test Production connection** again. A successful test is bound to the effective `.env` endpoint and credentials. Changing any of those values invalidates the prior verification, so the test must be repeated before the provider can process live payouts.
-
-The Production values saved in the admin environment form are intentionally not used as the source of truth for CamPay Production after this change. Sandbox remains database-managed and isolated. Never commit `.env` or disclose its secret values in logs, screenshots, or support messages.
+Secrets are encrypted at rest and are never returned by the environment configuration API. Do not commit `.env` or disclose credentials in logs, screenshots, or support messages.
