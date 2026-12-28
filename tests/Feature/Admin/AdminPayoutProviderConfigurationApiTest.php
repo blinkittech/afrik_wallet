@@ -343,6 +343,52 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
         $this->assertNotNull($environment->fresh()->last_tested_at);
     }
 
+    public function test_campay_production_activation_uses_the_same_env_fingerprint_as_connection_test(): void
+    {
+        $this->withoutMiddleware(ThrottleRequests::class);
+        config([
+            'services.fiat_payouts.enabled' => true,
+            'services.campay.base_url' => 'https://campay-live.example',
+            'services.campay.token' => 'live-env-token',
+            'services.campay.username' => null,
+            'services.campay.password' => null,
+            'services.campay.webhook_key' => 'live-webhook-secret',
+        ]);
+        $admin = $this->admin();
+        $token = $this->issueToken($admin);
+
+        $this->withToken($token)->putJson('/api/admin/payment-providers/campay/environment', [
+            'environment' => 'production',
+            'enabled' => true,
+            'active' => true,
+            // Database values intentionally differ. Production resolution must use .env.
+            'base_url' => 'https://stale-database-endpoint.example',
+            'settings' => ['token' => 'stale-database-token'],
+            'reason' => 'Configure production environment while deployment credentials remain authoritative.',
+        ])->assertOk();
+
+        Http::fake([
+            'campay-live.example/balance/' => Http::response(['balance' => 100000], 200),
+        ]);
+
+        $this->withToken($token)->postJson('/api/admin/payment-providers/campay/environment/test', [
+            'environment' => 'production',
+            'reason' => 'Verify live CamPay production URL and credentials from deployment environment.',
+        ])->assertOk()->assertJsonPath('data.verified', true);
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://campay-live.example/balance/'
+            && $request->hasHeader('Authorization', 'Token live-env-token'));
+
+        $this->withToken($token)->patchJson('/api/admin/payment-providers/campay', [
+            'enabled' => true,
+            'make_default' => true,
+            'countries' => ['CM'],
+            'currencies' => ['XAF'],
+            'operators' => ['MTN', 'ORANGE'],
+            'reason' => 'Enable CamPay for the verified Cameroon XAF production Local payouts corridor.',
+        ])->assertOk()->assertJsonPath('data.enabled', true)->assertJsonPath('data.is_default', true);
+    }
+
     public function test_environment_configuration_rejects_settings_not_declared_by_adapter(): void
     {
         $admin = $this->admin();

@@ -7,6 +7,7 @@ use App\Middleware\Contracts\Providers\ConfigurablePayoutProvider;
 use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentSchema;
 use App\Middleware\Contracts\Providers\PayoutProviderEnvironmentTester;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
+use App\Middleware\Providers\Adapters\CamPay\CamPayEnvironmentConfiguration;
 use App\Models\PayoutProviderConfiguration;
 use App\Models\PayoutProviderEnvironment;
 use App\Services\Activity\ActivityLogger;
@@ -352,10 +353,15 @@ class PayoutProviderConfigurationController extends Controller
                 if (! $activeEnvironment) {
                     throw ValidationException::withMessages(['enabled' => 'Configure and activate a provider environment before enabling this adapter.']);
                 }
-                $currentSettingsHash = hash('sha256', json_encode([
-                    'base_url' => $activeEnvironment->base_url,
-                    'settings' => is_array($activeEnvironment->settings) ? $activeEnvironment->settings : [],
-                ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+                // CamPay production credentials are deployment-managed through .env.
+                // Its test and activation gate must fingerprint the exact same resolved settings.
+                $currentSettingsHash = $identifier === 'campay'
+                    && strtolower((string) $activeEnvironment->environment) === 'production'
+                    ? CamPayEnvironmentConfiguration::fingerprint($activeEnvironment)
+                    : hash('sha256', json_encode([
+                        'base_url' => $activeEnvironment->base_url,
+                        'settings' => is_array($activeEnvironment->settings) ? $activeEnvironment->settings : [],
+                    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
                 if (! $activeEnvironment->last_test_passed || ! is_string($activeEnvironment->tested_settings_hash)
                     || ! hash_equals($activeEnvironment->tested_settings_hash, $currentSettingsHash)) {
                     throw ValidationException::withMessages(['enabled' => 'Test the active environment successfully after its latest credential or URL change before enabling this adapter.']);
