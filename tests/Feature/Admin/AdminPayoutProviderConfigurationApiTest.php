@@ -292,6 +292,57 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
         ]);
     }
 
+    public function test_campay_production_environment_uses_env_credentials_and_endpoint_and_binds_verification_to_them(): void
+    {
+        $this->withoutMiddleware(ThrottleRequests::class);
+        config([
+            'services.fiat_payouts.enabled' => true,
+            'services.campay.enabled' => true,
+            'services.campay.base_url' => 'https://campay-live-from-env.example/',
+            'services.campay.token' => 'env-production-token',
+            'services.campay.username' => '',
+            'services.campay.password' => '',
+            'services.campay.webhook_key' => 'env-production-webhook',
+        ]);
+
+        $admin = $this->admin();
+        $environment = \App\Models\PayoutProviderEnvironment::query()->create([
+            'provider_identifier' => 'campay',
+            'environment' => 'production',
+            'enabled' => true,
+            'active' => true,
+            'base_url' => 'https://stale-database-endpoint.example',
+            'settings' => ['token' => 'stale-database-token', 'webhook_key' => 'stale-database-webhook'],
+            'change_reason' => 'Create a production record to verify environment variable precedence.',
+        ]);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
+            'enabled' => true,
+            'is_default' => true,
+        ]);
+
+        Http::fake([
+            'https://campay-live-from-env.example/balance/' => Http::response(['balance' => 12345], 200),
+        ]);
+
+        $this->withToken($this->issueToken($admin))
+            ->postJson('/api/admin/payment-providers/campay/environment/test', [
+                'environment' => 'production',
+                'reason' => 'Verify CamPay production using deployment-managed environment credentials.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.verified', true)
+            ->assertJsonPath('data.result.environment', 'production');
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://campay-live-from-env.example/balance/'
+            && $request->hasHeader('Authorization', 'Token env-production-token'));
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'stale-database-endpoint.example'));
+        $this->assertTrue(app(PayoutProviderRegistry::class)->isEnabled('campay'));
+
+        config(['services.campay.token' => 'rotated-env-production-token']);
+        $this->assertFalse(app(PayoutProviderRegistry::class)->isEnabled('campay'));
+        $this->assertNotNull($environment->fresh()->last_tested_at);
+    }
+
     public function test_environment_configuration_rejects_settings_not_declared_by_adapter(): void
     {
         $admin = $this->admin();

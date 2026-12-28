@@ -68,7 +68,7 @@ return [
     ],
 
     'fiat_payouts' => [
-        'enabled' => (bool) env('FIAT_PAYOUTS_ENABLED', env('BTC_MOBILE_MONEY_ENABLED', true)),
+        'enabled' => (bool) env('FIAT_PAYOUTS_ENABLED', env('BTC_MOBILE_MONEY_ENABLED', false)),
         'default_provider' => env('FIAT_PAYOUT_DEFAULT_PROVIDER', 'campay'),
         'quote_ttl_seconds' => env('FIAT_PAYOUT_QUOTE_TTL_SECONDS'),
         'max_amount_sats' => (int) env('FIAT_PAYOUT_MAX_AMOUNT_SATS', env('BTC_MOBILE_MONEY_MAX_SATS', 100000000)),
@@ -81,9 +81,9 @@ return [
     ],
 
     'campay' => [
-        'enabled' => (bool) env('CAMPAY_ENABLED', env('CAMPAY_PAYOUTS_ENABLED', true)),
+        'enabled' => (bool) env('CAMPAY_ENABLED', env('CAMPAY_PAYOUTS_ENABLED', false)),
         'environment' => env('CAMPAY_ENVIRONMENT', 'Production'),
-        'base_url' => env('CAMPAY_BASE_URL', 'https://campay.net/'),
+        'base_url' => env('CAMPAY_BASE_URL'),
         'username' => env('CAMPAY_USERNAME'),
         'password' => env('CAMPAY_PASSWORD'),
         'token' => env('CAMPAY_TOKEN'),

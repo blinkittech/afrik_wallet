@@ -455,10 +455,12 @@ class PayoutMarketConfigurationController extends Controller
             if (preg_match('/secret|token|password|api[_-]?key|credential|private[_-]?key|raw/i', (string) $key)) continue;
             if (is_scalar($value) || $value === null) $safeResult[$key] = $value;
         }
-        $testedSettingsHash = hash('sha256', json_encode([
-            'base_url' => $environmentRecord->base_url,
-            'settings' => is_array($environmentRecord->settings) ? $environmentRecord->settings : [],
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $testedSettingsHash = $provider === 'campay'
+            ? \App\Middleware\Providers\Adapters\CamPay\CamPayEnvironmentConfiguration::fingerprint($environmentRecord)
+            : hash('sha256', json_encode([
+                'base_url' => $environmentRecord->base_url,
+                'settings' => is_array($environmentRecord->settings) ? $environmentRecord->settings : [],
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         $environmentRecord->forceFill([
             'last_tested_at' => now(),
             'last_test_passed' => true,

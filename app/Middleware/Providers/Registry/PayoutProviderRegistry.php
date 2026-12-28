@@ -145,10 +145,12 @@ class PayoutProviderRegistry
                             || ! is_string($activeEnvironment->tested_settings_hash)) {
                             return false;
                         }
-                        $currentSettingsHash = hash('sha256', json_encode([
-                            'base_url' => $activeEnvironment->base_url,
-                            'settings' => is_array($activeEnvironment->settings) ? $activeEnvironment->settings : [],
-                        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+                        $currentSettingsHash = $key === 'campay'
+                            ? \App\Middleware\Providers\Adapters\CamPay\CamPayEnvironmentConfiguration::fingerprint($activeEnvironment)
+                            : hash('sha256', json_encode([
+                                'base_url' => $activeEnvironment->base_url,
+                                'settings' => is_array($activeEnvironment->settings) ? $activeEnvironment->settings : [],
+                            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
                         if (! hash_equals($activeEnvironment->tested_settings_hash, $currentSettingsHash)) {
                             return false;
                         }

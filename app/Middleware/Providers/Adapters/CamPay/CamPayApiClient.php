@@ -44,7 +44,24 @@ class CamPayApiClient
     private function environmentSettings(?string $environment = null): array
     {
         try {
-            return $this->environments->resolve($this->identifier(), $environment);
+            $resolved = $this->environments->resolve($this->identifier(), $environment);
+            $selectedEnvironment = strtolower((string) ($resolved['environment'] ?? $environment ?? ''));
+            if ($selectedEnvironment === 'production') {
+                $record = PayoutProviderEnvironment::query()
+                    ->where('provider_identifier', $this->identifier())
+                    ->where('environment', 'production')
+                    ->first();
+                if ($record) {
+                    $deployment = CamPayEnvironmentConfiguration::resolve($record);
+                    return [
+                        'provider' => $this->identifier(),
+                        'environment' => 'production',
+                        'base_url' => $deployment['base_url'],
+                        'settings' => $deployment['settings'],
+                    ];
+                }
+            }
+            return $resolved;
         } catch (RuntimeException $exception) {
             if ($environment !== null || PayoutProviderEnvironment::query()->where('provider_identifier', $this->identifier())->exists()) {
                 throw $exception;
@@ -76,6 +93,9 @@ class CamPayApiClient
     {
         $resolved = $this->environmentSettings($environment);
         $settings = is_array($resolved['settings'] ?? null) ? $resolved['settings'] : [];
+        if (strtolower((string) ($resolved['environment'] ?? '')) === 'production') {
+            return trim((string) ($settings[$key] ?? ''));
+        }
         $stored = $this->storedCredentials();
         $value = $settings[$key] ?? $stored[$key] ?? config('services.campay.'.$key, '');
         return trim((string) $value);
