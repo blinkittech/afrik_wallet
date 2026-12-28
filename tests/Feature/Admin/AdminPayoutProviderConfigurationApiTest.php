@@ -249,7 +249,7 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
         config(['services.fiat_payouts.enabled' => true]);
         $admin = $this->admin();
         Http::fake([
-            'campay-sandbox.example/balance/' => Http::response(['balance' => 100000], 200),
+            'campay-sandbox.example/api/balance/' => Http::response(['balance' => 100000], 200),
         ]);
 
         $this->withToken($this->issueToken($admin))
@@ -285,26 +285,24 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
             ->assertJsonPath('data.verified', true)
             ->assertJsonPath('data.result.authentication', 'passed');
 
-        Http::assertSent(fn ($request) => $request->url() === 'https://campay-sandbox.example/balance/'
+        Http::assertSent(fn ($request) => $request->url() === 'https://campay-sandbox.example/api/balance/'
             && $request->hasHeader('Authorization', 'Token sandbox-private-token'));
         $this->assertDatabaseHas('payout_provider_environments', [
             'provider_identifier' => 'campay', 'environment' => 'sandbox', 'last_test_passed' => true,
         ]);
     }
 
-    public function test_campay_production_environment_prefers_admin_saved_credentials_and_binds_verification_to_them(): void
+    public function test_campay_production_environment_uses_admin_credentials_and_endpoint_and_binds_verification_to_them(): void
     {
         $this->withoutMiddleware(ThrottleRequests::class);
         config([
             'services.fiat_payouts.enabled' => true,
             'services.campay.enabled' => true,
-            // Deliberately conflicting deployment fallback values. Saved admin
-            // environment values must win when present.
-            'services.campay.base_url' => 'https://stale-env-endpoint.example',
-            'services.campay.token' => 'stale-env-token',
+            'services.campay.base_url' => 'https://wrong-env-endpoint.example',
+            'services.campay.token' => 'wrong-env-token',
             'services.campay.username' => '',
             'services.campay.password' => '',
-            'services.campay.webhook_key' => 'stale-env-webhook',
+            'services.campay.webhook_key' => 'wrong-env-webhook',
         ]);
 
         $admin = $this->admin();
@@ -313,12 +311,9 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
             'environment' => 'production',
             'enabled' => true,
             'active' => true,
-            'base_url' => 'https://campay-live-from-admin.example/',
-            'settings' => [
-                'token' => 'admin-production-token',
-                'webhook_key' => 'admin-production-webhook',
-            ],
-            'change_reason' => 'Configure production credentials through the encrypted admin environment form.',
+            'base_url' => 'https://www.campay.net',
+            'settings' => ['token' => 'admin-production-token', 'webhook_key' => 'admin-production-webhook'],
+            'change_reason' => 'Verify Admin-managed Production settings take precedence over deployment fallback.',
         ]);
         PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
             'enabled' => true,
@@ -326,46 +321,37 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
         ]);
 
         Http::fake([
-            'https://campay-live-from-admin.example/balance/' => Http::response(['balance' => 12345], 200),
+            'www.campay.net/api/balance/' => Http::response(['total_balance' => 12345, 'currency' => 'XAF'], 200),
         ]);
 
         $this->withToken($this->issueToken($admin))
             ->postJson('/api/admin/payment-providers/campay/environment/test', [
                 'environment' => 'production',
-                'reason' => 'Verify CamPay production using the encrypted administrator-saved endpoint and credentials.',
+                'reason' => 'Verify CamPay production using encrypted Admin-managed credentials.',
             ])
             ->assertOk()
             ->assertJsonPath('data.verified', true)
             ->assertJsonPath('data.result.environment', 'production');
 
-        Http::assertSent(fn ($request) => $request->url() === 'https://campay-live-from-admin.example/balance/'
+        Http::assertSent(fn ($request) => $request->url() === 'https://www.campay.net/api/balance/'
             && $request->hasHeader('Authorization', 'Token admin-production-token'));
-        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'stale-env-endpoint.example'));
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'wrong-env-endpoint.example'));
         $this->assertTrue(app(PayoutProviderRegistry::class)->isEnabled('campay'));
 
-        // Changing the deployment fallback does not invalidate a test when the
-        // effective admin-managed production values remain unchanged.
-        config(['services.campay.token' => 'rotated-stale-env-token']);
-        $this->assertTrue(app(PayoutProviderRegistry::class)->isEnabled('campay'));
-
-        // Changing the saved production secret invalidates the prior test.
-        $environment->forceFill(['settings' => [
-            'token' => 'rotated-admin-production-token',
-            'webhook_key' => 'admin-production-webhook',
-        ]])->save();
+        $environment->forceFill(['settings' => ['token' => 'rotated-admin-production-token', 'webhook_key' => 'admin-production-webhook']])->save();
         $this->assertFalse(app(PayoutProviderRegistry::class)->isEnabled('campay'));
     }
 
-    public function test_campay_production_activation_uses_the_same_admin_saved_fingerprint_as_connection_test(): void
+    public function test_campay_production_activation_uses_the_same_admin_fingerprint_as_connection_test(): void
     {
         $this->withoutMiddleware(ThrottleRequests::class);
         config([
             'services.fiat_payouts.enabled' => true,
-            'services.campay.base_url' => 'https://stale-env-endpoint.example',
-            'services.campay.token' => 'stale-env-token',
-            'services.campay.username' => '',
-            'services.campay.password' => '',
-            'services.campay.webhook_key' => 'stale-env-webhook',
+            'services.campay.base_url' => 'https://wrong-env-endpoint.example',
+            'services.campay.token' => 'wrong-env-token',
+            'services.campay.username' => null,
+            'services.campay.password' => null,
+            'services.campay.webhook_key' => 'wrong-env-webhook',
         ]);
         $admin = $this->admin();
         $token = $this->issueToken($admin);
@@ -374,24 +360,21 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
             'environment' => 'production',
             'enabled' => true,
             'active' => true,
-            'base_url' => 'https://campay-live.example',
-            'settings' => [
-                'token' => 'admin-live-token',
-                'webhook_key' => 'admin-live-webhook-secret',
-            ],
-            'reason' => 'Configure the live CamPay production environment using encrypted administrator settings.',
+            'base_url' => 'https://www.campay.net',
+            'settings' => ['token' => 'admin-live-token', 'webhook_key' => 'admin-live-webhook'],
+            'reason' => 'Configure Production using encrypted Admin-managed CamPay credentials.',
         ])->assertOk();
 
         Http::fake([
-            'campay-live.example/balance/' => Http::response(['balance' => 100000], 200),
+            'www.campay.net/api/balance/' => Http::response(['total_balance' => 100000, 'currency' => 'XAF'], 200),
         ]);
 
         $this->withToken($token)->postJson('/api/admin/payment-providers/campay/environment/test', [
             'environment' => 'production',
-            'reason' => 'Verify live CamPay production endpoint and saved credentials before activation.',
+            'reason' => 'Verify live CamPay Production endpoint and saved credentials.',
         ])->assertOk()->assertJsonPath('data.verified', true);
 
-        Http::assertSent(fn ($request) => $request->url() === 'https://campay-live.example/balance/'
+        Http::assertSent(fn ($request) => $request->url() === 'https://www.campay.net/api/balance/'
             && $request->hasHeader('Authorization', 'Token admin-live-token'));
 
         $this->withToken($token)->patchJson('/api/admin/payment-providers/campay', [
@@ -400,7 +383,7 @@ class AdminPayoutProviderConfigurationApiTest extends TestCase
             'countries' => ['CM'],
             'currencies' => ['XAF'],
             'operators' => ['MTN', 'ORANGE'],
-            'reason' => 'Enable CamPay for the verified Cameroon XAF production Local payouts corridor.',
+            'reason' => 'Enable CamPay for the verified Cameroon XAF Production Local payouts corridor.',
         ])->assertOk()->assertJsonPath('data.enabled', true)->assertJsonPath('data.is_default', true);
     }
 

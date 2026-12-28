@@ -290,10 +290,18 @@ class PayoutMarketConfigurationController extends Controller
         $lastTestedAt = $configurationChanged ? null : $record->last_tested_at;
         $lastTestPassed = $configurationChanged ? false : (bool) $record->last_test_passed;
         $testedSettingsHash = $configurationChanged ? null : $record->tested_settings_hash;
-        $currentSettingsHash = hash('sha256', json_encode([
-            'base_url' => $nextBaseUrl,
-            'settings' => $mergedSettings,
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $currentSettingsHash = $provider === 'campay' && strtolower((string) $data['environment']) === 'production'
+            ? (function () use ($record, $nextBaseUrl, $mergedSettings): string {
+                $candidate = clone $record;
+                $candidate->base_url = $nextBaseUrl;
+                $candidate->settings = $mergedSettings;
+                $candidate->environment = 'production';
+                return \App\Middleware\Providers\Adapters\CamPay\CamPayEnvironmentConfiguration::fingerprint($candidate);
+            })()
+            : hash('sha256', json_encode([
+                'base_url' => $nextBaseUrl,
+                'settings' => $mergedSettings,
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         $testStillValid = $lastTestPassed && is_string($testedSettingsHash)
             && hash_equals($testedSettingsHash, $currentSettingsHash);
         $mustDisableProvider = ($record->active && ! $nextActive) || ($nextActive && ! $testStillValid);
@@ -429,6 +437,7 @@ class PayoutMarketConfigurationController extends Controller
             // Record diagnostic metadata only. Never log exception messages, request
             // headers, response bodies, URLs with query strings, or provider secrets.
             $failureCategory = match (true) {
+                $exception instanceof \App\Middleware\Providers\Adapters\CamPay\CamPayVerificationException => 'http_error',
                 $exception instanceof \Illuminate\Http\Client\RequestException => 'http_error',
                 $exception instanceof \Illuminate\Http\Client\ConnectionException => 'connection_error',
                 str_contains(strtolower($exception->getMessage()), 'https') => 'invalid_endpoint',
@@ -440,8 +449,11 @@ class PayoutMarketConfigurationController extends Controller
                 'environment' => $data['environment'],
                 'failure_category' => $failureCategory,
                 'exception_class' => get_class($exception),
-                'http_status' => $exception instanceof \Illuminate\Http\Client\RequestException
-                    ? $exception->response->status()
+                'http_status' => $exception instanceof \App\Middleware\Providers\Adapters\CamPay\CamPayVerificationException
+                    ? $exception->httpStatus
+                    : ($exception instanceof \Illuminate\Http\Client\RequestException ? $exception->response->status() : null),
+                'failure_stage' => $exception instanceof \App\Middleware\Providers\Adapters\CamPay\CamPayVerificationException
+                    ? $exception->stage
                     : null,
             ]);
             $environmentRecord->forceFill(['last_tested_at' => now(), 'last_test_passed' => false, 'tested_settings_hash' => null])->save();
@@ -466,15 +478,6 @@ class PayoutMarketConfigurationController extends Controller
             return response()->json(['success' => false, 'error' => [
                 'code' => 'provider_environment_verification_failed',
                 'message' => 'Provider verification failed. Check the endpoint and credentials, then retry.',
-                // Safe diagnostics help administrators identify the failure without
-                // exposing exception messages, response bodies, or secret values.
-                'diagnostic' => [
-                    'category' => $failureCategory,
-                    'http_status' => $exception instanceof \Illuminate\Http\Client\RequestException
-                        ? $exception->response->status()
-                        : null,
-                    'exception_class' => get_class($exception),
-                ],
             ]], 422);
         }
 

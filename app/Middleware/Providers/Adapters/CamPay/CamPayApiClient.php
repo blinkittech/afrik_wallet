@@ -69,7 +69,7 @@ class CamPayApiClient
             return [
                 'provider' => $this->identifier(),
                 'environment' => 'legacy',
-                'base_url' => config('services.campay.base_url', 'https://campay.net/'),
+                'base_url' => config('services.campay.base_url', 'https://www.campay.net/'),
                 'settings' => [],
             ];
         }
@@ -104,8 +104,8 @@ class CamPayApiClient
     private function baseUrl(?string $environment = null): string
     {
         $resolved = $this->environmentSettings($environment);
-        $url = trim((string) ($resolved['base_url'] ?? config('services.campay.base_url', 'https://campay.net/')));
-        if ($url === '') $url = 'https://campay.net/';
+        $url = trim((string) ($resolved['base_url'] ?? config('services.campay.base_url', 'https://www.campay.net/')));
+        if ($url === '') $url = 'https://www.campay.net/';
         if (! str_starts_with(strtolower($url), 'https://')) {
             throw new RuntimeException('CamPay API endpoint must use HTTPS.');
         }
@@ -129,7 +129,7 @@ class CamPayApiClient
             $response = Http::acceptJson()
                 ->asJson()
                 ->timeout((int) config('services.campay.timeout', 15))
-                ->post($this->baseUrl($environment) . '/token/', [
+                ->post($this->baseUrl($environment) . '/api/token/', [
                     'username' => $username,
                     'password' => $password,
                 ]);
@@ -277,7 +277,24 @@ class CamPayApiClient
         if (! in_array($environment, ['sandbox', 'production'], true)) {
             throw new RuntimeException('Unsupported CamPay environment.');
         }
-        $this->request($environment)->get($this->baseUrl($environment) . '/balance/')->throw();
+        // Separate token exchange from balance authorization so a 403 can be
+        // diagnosed accurately. This is a read-only request, never a payout.
+        try {
+            $token = $this->token($environment);
+        } catch (\Illuminate\Http\Client\RequestException $exception) {
+            throw new CamPayVerificationException('authentication', $exception->response->status(), $exception);
+        }
+
+        try {
+            Http::acceptJson()
+                ->withToken($token, 'Token')
+                ->timeout((int) config('services.campay.timeout', 15))
+                ->get($this->baseUrl($environment) . '/api/balance/')
+                ->throw();
+        } catch (\Illuminate\Http\Client\RequestException $exception) {
+            throw new CamPayVerificationException('balance_permission', $exception->response->status(), $exception);
+        }
+
         return [
             'connected' => true,
             'authentication' => 'passed',
@@ -352,7 +369,7 @@ class CamPayApiClient
             throw new RuntimeException('CamPay requires the canonical AFRIK payout reference.');
         }
         $this->pinPayoutEnvironment($externalReference, $environment);
-        $response = $this->request($environment)->post($this->baseUrl($environment) . '/withdraw/', [
+        $response = $this->request($environment)->post($this->baseUrl($environment) . '/api/withdraw/', [
             'amount' => (string) $transfer['amount'],
             'currency' => (string) $transfer['currency'],
             'to' => $transfer['recipient'],
@@ -367,7 +384,7 @@ class CamPayApiClient
     {
         $environment = $this->payoutEnvironment($providerReference) ?? $this->activeEnvironment();
         $response = $this->request($environment)->get(
-            $this->baseUrl($environment) . '/transaction/' . rawurlencode($providerReference) . '/' 
+            $this->baseUrl($environment) . '/api/transaction/' . rawurlencode($providerReference) . '/' 
         );
         $response->throw();
         return ($response->json() ?? []) + ['environment' => $environment];

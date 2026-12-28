@@ -50,7 +50,7 @@ final class CamPayPayoutEnvironmentIsolationTest extends TestCase
         $this->environment('sandbox', true, 'sandbox-token', 'sandbox-hook');
         $this->environment('production', false, 'production-token', 'production-hook');
         Http::fake(function ($request) use ($payout) {
-            if ($request->url() === 'https://campay-sandbox.test/withdraw/') {
+            if ($request->url() === 'https://campay-sandbox.test/api/withdraw/') {
                 if ($payout->fresh()->provider_environment !== 'sandbox') {
                     return Http::response(['message' => 'not pinned before request'], 500);
                 }
@@ -66,7 +66,7 @@ final class CamPayPayoutEnvironmentIsolationTest extends TestCase
 
         $this->assertSame('sandbox', $payout->fresh()->provider_environment);
         $this->assertSame('sandbox', $result['environment']);
-        Http::assertSent(fn ($request) => $request->url() === 'https://campay-sandbox.test/withdraw/'
+        Http::assertSent(fn ($request) => $request->url() === 'https://campay-sandbox.test/api/withdraw/'
             && $request->hasHeader('Authorization', 'Token sandbox-token'));
         Http::assertNotSent(fn ($request) => str_contains($request->url(), 'campay-production.test'));
     }
@@ -77,7 +77,7 @@ final class CamPayPayoutEnvironmentIsolationTest extends TestCase
         $this->environment('sandbox', false, 'sandbox-token', 'sandbox-hook');
         $this->environment('production', true, 'production-token', 'production-hook');
         Http::fake([
-            'https://campay-sandbox.test/transaction/campay-pinned-ref/' => Http::response([
+            'https://campay-sandbox.test/api/transaction/campay-pinned-ref/' => Http::response([
                 'reference' => 'campay-pinned-ref', 'external_reference' => $payout->reference,
                 'status' => 'SUCCESSFUL', 'currency' => 'XAF', 'operator' => 'MTN',
             ]),

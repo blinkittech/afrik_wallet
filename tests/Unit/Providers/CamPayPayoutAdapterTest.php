@@ -20,7 +20,7 @@ class CamPayPayoutAdapterTest extends TestCase
         Cache::flush();
         config([
             'services.campay.enabled' => true,
-            'services.campay.base_url' => 'https://campay.net/',
+            'services.campay.base_url' => 'https://www.campay.net/',
             'services.campay.timeout' => 15,
             'services.campay.token' => '',
             'services.campay.username' => '',
@@ -44,7 +44,7 @@ class CamPayPayoutAdapterTest extends TestCase
     {
         config(['services.campay.token' => 'configured-token']);
         Http::fake([
-            'campay.net/withdraw/' => Http::response(['reference' => 'CP-1', 'status' => 'PENDING']),
+            'www.campay.net/api/withdraw/' => Http::response(['reference' => 'CP-1', 'status' => 'PENDING']),
         ]);
 
         $result = app(CamPayPayoutAdapter::class)->submit([
@@ -56,9 +56,9 @@ class CamPayPayoutAdapterTest extends TestCase
         ]);
 
         $this->assertSame('CP-1', $result['reference']);
-        Http::assertSent(fn ($request) => $request->url() === 'https://campay.net/withdraw/'
+        Http::assertSent(fn ($request) => $request->url() === 'https://www.campay.net/api/withdraw/'
             && $request->hasHeader('Authorization', 'Token configured-token'));
-        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/token/'));
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/api/token/'));
     }
 
     public function test_username_and_password_are_exchanged_for_a_cached_token(): void
@@ -68,17 +68,17 @@ class CamPayPayoutAdapterTest extends TestCase
             'services.campay.password' => 'merchant-password',
         ]);
         Http::fake([
-            'campay.net/token/' => Http::response(['token' => 'issued-token']),
-            'campay.net/transaction/CP-2/' => Http::response(['status' => 'SUCCESSFUL']),
+            'www.campay.net/api/token/' => Http::response(['token' => 'issued-token']),
+            'www.campay.net/api/transaction/CP-2/' => Http::response(['status' => 'SUCCESSFUL']),
         ]);
 
         $result = app(CamPayPayoutAdapter::class)->status('CP-2');
 
         $this->assertSame('SUCCESSFUL', $result['status']);
-        Http::assertSent(fn ($request) => $request->url() === 'https://campay.net/token/'
+        Http::assertSent(fn ($request) => $request->url() === 'https://www.campay.net/api/token/'
             && $request['username'] === 'merchant-user'
             && $request['password'] === 'merchant-password');
-        Http::assertSent(fn ($request) => $request->url() === 'https://campay.net/transaction/CP-2/'
+        Http::assertSent(fn ($request) => $request->url() === 'https://www.campay.net/api/transaction/CP-2/'
             && $request->hasHeader('Authorization', 'Token issued-token'));
     }
 
