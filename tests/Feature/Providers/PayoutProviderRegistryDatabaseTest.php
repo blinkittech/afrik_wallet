@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Providers;
 
+use App\Middleware\Providers\Adapters\CamPay\CamPayEnvironmentConfiguration;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Models\PayoutProviderConfiguration;
 use App\Models\PayoutProviderEnvironment;
@@ -72,10 +73,7 @@ class PayoutProviderRegistryDatabaseTest extends TestCase
         $registry = app(PayoutProviderRegistry::class);
         $this->assertFalse($registry->isEnabled('campay'));
 
-        $hash = hash('sha256', json_encode([
-            'base_url' => $environment->base_url,
-            'settings' => $environment->settings,
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $hash = CamPayEnvironmentConfiguration::fingerprint($environment);
         $environment->forceFill(['last_test_passed' => true, 'tested_settings_hash' => $hash, 'last_tested_at' => now()])->save();
 
         $this->assertTrue($registry->isEnabled('campay'));
