@@ -67,6 +67,7 @@ class UserBitcoinPayoutController extends Controller
             Log::warning('Bitcoin payout fee preview failed.', [
                 'user_id' => $request->user()->getKey(),
                 'exception' => $exception::class,
+                'reason' => mb_substr($exception->getMessage(), 0, 500),
             ]);
 
             return response()->json([
@@ -83,7 +84,7 @@ class UserBitcoinPayoutController extends Controller
             ], 503);
         }
 
-        $network = (string) config('bitcoin.network', 'testnet4');
+        $network = (string) config('bitcoin.network', 'main');
         $summary = $balances->getSummary($request->user(), $network);
         $availableSats = max(0, (int) ($summary['available_balance_sats'] ?? 0));
         $maxSendSats = max(0, $availableSats - $feeData['estimated_fee_sats']);
@@ -92,7 +93,7 @@ class UserBitcoinPayoutController extends Controller
             'success' => true,
             'data' => [
                 'network' => $network,
-                'target_blocks' => 6,
+                'target_blocks' => $feeData['target_blocks'],
                 'fee_rate_sat_vbyte' => $feeData['fee_rate_sat_vbyte'],
                 'estimated_vbytes' => $feeData['estimated_vbytes'],
                 'estimated_fee_sats' => $feeData['estimated_fee_sats'],
@@ -108,36 +109,56 @@ class UserBitcoinPayoutController extends Controller
 
     private function estimateFee(BitcoinNode $bitcoin): array
     {
-        $feeEstimate = $bitcoin->call('estimatesmartfee', [6]);
-        $feeRate = $feeEstimate['feerate'] ?? null;
+        // Bitcoin Core may not have enough recent mempool data for a six-block
+        // estimate. Retry progressively shorter targets, accepting only an
+        // actual positive feerate returned by the node. Never invent a fee.
+        $targets = [6, 3, 2, 1];
+        $feeRate = null;
+        $selectedTarget = null;
+        $lastFailure = null;
 
-        if (! is_numeric($feeRate) || (float) $feeRate <= 0) {
-            throw new \RuntimeException('Bitcoin did not return a usable fee estimate.');
+        foreach ($targets as $target) {
+            try {
+                $feeEstimate = $bitcoin->call('estimatesmartfee', [$target]);
+                $candidate = is_array($feeEstimate) ? ($feeEstimate['feerate'] ?? null) : null;
+
+                if (is_numeric($candidate) && is_finite((float) $candidate) && (float) $candidate > 0) {
+                    $feeRate = (float) $candidate;
+                    $selectedTarget = $target;
+                    break;
+                }
+
+                $errors = is_array($feeEstimate) && is_array($feeEstimate['errors'] ?? null)
+                    ? implode('; ', array_map('strval', $feeEstimate['errors']))
+                    : 'Bitcoin Core returned no positive feerate.';
+                $lastFailure = $errors;
+            } catch (\Throwable $exception) {
+                // A transport, authentication, or RPC execution failure will
+                // not be fixed by changing the confirmation target. Stop here
+                // rather than multiplying node timeouts.
+                $lastFailure = $exception->getMessage();
+                break;
+            }
         }
 
-        $satPerVbyte = (((float) $feeRate) * 100_000_000) / 1000;
+        if ($feeRate === null || $selectedTarget === null) {
+            throw new \RuntimeException(
+                'Bitcoin Core did not provide a usable fee estimate for targets 6, 3, 2, or 1. '
+                . ($lastFailure ? 'Last node response: ' . $lastFailure : '')
+            );
+        }
 
-        // Normalize floating-point precision before conservative upward rounding.
-        $satPerVbyte = round($satPerVbyte, 8);
-
+        // estimatesmartfee returns BTC per 1,000 virtual bytes (BTC/kvB).
+        $satPerVbyte = round(($feeRate * 100_000_000) / 1000, 8);
         $feeRateSatVbyte = max(1, (int) ceil($satPerVbyte));
         $estimatedVbytes = 250;
-
-        // Temporary diagnostic to identify why the fee preview test receives
-        // 500 sats when its mocked Bitcoin Core rate should calculate to 250.
-        Log::info('AFRIK Bitcoin fee calculation diagnostic', [
-            'raw_feerate_btc_per_kvb' => $feeRate,
-            'sat_per_kvb' => (float) $feeRate * 100_000_000,
-            'fee_rate_sat_vbyte' => $feeRateSatVbyte,
-            'estimated_vbytes' => $estimatedVbytes,
-            'estimated_fee_sats' => $feeRateSatVbyte * $estimatedVbytes,
-        ]);
 
         if ($feeRateSatVbyte > intdiv(PHP_INT_MAX, $estimatedVbytes)) {
             throw new \RuntimeException('The estimated network fee is too high.');
         }
 
         return [
+            'target_blocks' => $selectedTarget,
             'fee_rate_sat_vbyte' => $feeRateSatVbyte,
             'estimated_vbytes' => $estimatedVbytes,
             'estimated_fee_sats' => $feeRateSatVbyte * $estimatedVbytes,
@@ -162,7 +183,7 @@ class UserBitcoinPayoutController extends Controller
         ]);
 
         $user = $request->user();
-        $network = (string) config('bitcoin.network', 'testnet4');
+        $network = (string) config('bitcoin.network', 'main');
         $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
         if (
             strlen($idempotencyKey) < 8
@@ -215,7 +236,11 @@ class UserBitcoinPayoutController extends Controller
         try {
             $feeData = $this->estimateFee($bitcoin);
         } catch (Throwable $exception) {
-            Log::warning('Bitcoin payout fee estimation failed.', ['user_id' => $user->getKey(), 'exception' => $exception::class]);
+            Log::warning('Bitcoin payout fee estimation failed.', [
+                'user_id' => $user->getKey(),
+                'exception' => $exception::class,
+                'reason' => mb_substr($exception->getMessage(), 0, 500),
+            ]);
             return response()->json(['success' => false, 'error' => ['code' => 'fee_estimate_unavailable', 'message' => 'Bitcoin network fee estimation is temporarily unavailable.']], 503);
         }
 
@@ -231,7 +256,7 @@ class UserBitcoinPayoutController extends Controller
         }
 
         try {
-            $payout = DB::transaction(function () use ($user, $wallet, $idempotencyKey, $network, $address, $amountSats, $feeSats, $feeRateSatVbyte, $estimatedVbytes, $maximumFeeSats): BitcoinPayout {
+            $payout = DB::transaction(function () use ($user, $wallet, $idempotencyKey, $network, $address, $amountSats, $feeSats, $feeRateSatVbyte, $estimatedVbytes, $maximumFeeSats, $feeData): BitcoinPayout {
                 $payout = BitcoinPayout::query()->create([
                 'user_id' => $user->getKey(),
                 'wallet_id' => $wallet->getKey(),
@@ -248,7 +273,7 @@ class UserBitcoinPayoutController extends Controller
                 'challenge_expires_at' => now()->addMinutes(5),
                 'metadata' => [
                     'fee_estimate_source' => 'bitcoin_core_estimatesmartfee',
-                    'fee_estimate_target_blocks' => 6,
+                    'fee_estimate_target_blocks' => $feeData['target_blocks'],
                     'fee_estimate_only' => true,
                     'maximum_fee_sats' => $maximumFeeSats,
                 ],

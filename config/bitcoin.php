@@ -18,7 +18,9 @@ return [
 
     'wallet' => env('BITCOIN_MAINNET_RPC_WALLET'),
 
-    'network' => env('BITCOIN_NETWORK'),
+    // Customer wallet operations always use mainnet. Developer API requests
+    // select their isolated network from the authenticated API key profile.
+    'network' => 'main',
 
     /*
     | Developer API network profiles. These are deliberately separate from
