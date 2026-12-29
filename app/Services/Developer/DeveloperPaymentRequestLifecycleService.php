@@ -18,15 +18,19 @@ class DeveloperPaymentRequestLifecycleService
             return;
         }
 
+        // Middleware-owned collection sessions share AFRIK's existing deposit
+        // confirmation and ledger-credit lifecycle. Core wallet processing is
+        // unchanged; this is an additional post-credit lifecycle observer.
+        app(\App\Middleware\Payments\Collections\BitcoinCollectionLifecycleService::class)
+            ->syncForDeposit($deposit);
+
         $paymentRequestId = DeveloperPaymentRequest::query()
             ->where('wallet_address_id', $deposit->wallet_address_id)
             ->value('id');
 
-        if (! $paymentRequestId) {
-            return;
+        if ($paymentRequestId) {
+            $this->syncForPaymentRequest((int) $paymentRequestId);
         }
-
-        $this->syncForPaymentRequest((int) $paymentRequestId);
     }
 
     public function syncForPaymentRequest(int $paymentRequestId): void

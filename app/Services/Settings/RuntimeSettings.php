@@ -16,6 +16,7 @@ class RuntimeSettings
     {
         return [
             'bitcoin.deposit_confirmations' => ['type' => 'integer', 'min' => 1, 'max' => 100, 'group' => 'bitcoin_deposits', 'description' => 'Bitcoin confirmations required before a deposit is credited.'],
+            'services.bitcoin_collections.fee_bps' => ['type' => 'integer', 'min' => 0, 'max' => 5000, 'group' => 'bitcoin_collections', 'description' => 'Shared Bitcoin collection fee in basis points, added on top of the requested amount for personal collections, payment links and WooCommerce.'],
             'bitcoin.pending_alert_minutes' => ['type' => 'integer', 'min' => 5, 'max' => 10080, 'group' => 'bitcoin_deposits', 'description' => 'Age in minutes before a pending deposit is flagged for operations.'],
             'bitcoin.payouts.max_fee_sats' => ['type' => 'integer', 'min' => 1, 'max' => 1000000, 'group' => 'bitcoin_payouts', 'description' => 'Maximum permitted Bitcoin Layer 1 payout fee in satoshis.'],
             'bitcoin.payouts.min_confirmations' => ['type' => 'integer', 'min' => 1, 'max' => 100, 'group' => 'bitcoin_payouts', 'description' => 'Minimum confirmations required by the Bitcoin payout execution policy.'],

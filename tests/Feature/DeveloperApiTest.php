@@ -131,7 +131,9 @@ class DeveloperApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.uuid', $user->getKey())
-            ->assertJsonPath('data.api_key_prefix', $key->key_prefix);
+            ->assertJsonPath('data.api_key_prefix', $key->key_prefix)
+            ->assertJsonPath('data.api_key_id', $key->id)
+            ->assertJsonPath('data.developer_app_id', $key->developer_app_id);
     }
 
     public function test_api_key_cannot_use_an_endpoint_outside_its_scopes(): void

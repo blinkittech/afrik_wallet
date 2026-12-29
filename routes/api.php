@@ -41,6 +41,24 @@ use App\Http\Controllers\Api\V1\DeveloperLocalPayoutsController;
 
 use Illuminate\Support\Facades\Route;
 
+use App\Http\Controllers\Api\Internal\BitcoinCollectionSessionsController;
+use App\Http\Controllers\Api\Internal\BitcoinCollectionLinksController;
+use App\Http\Middleware\EnsureN9neInternalRequest;
+
+
+// Private N9NE-to-AFRIK collection middleware. Never expose this credential to browsers or plugins.
+Route::prefix('internal/collections')
+    ->middleware([EnsureN9neInternalRequest::class, 'throttle:120,1'])
+    ->name('api.internal.collections.')
+    ->group(function (): void {
+        Route::post('/sessions', [BitcoinCollectionSessionsController::class, 'store'])->name('sessions.store');
+        Route::get('/sessions/{uuid}', [BitcoinCollectionSessionsController::class, 'show'])->whereUuid('uuid')->name('sessions.show');
+        Route::post('/links', [BitcoinCollectionLinksController::class, 'store'])->name('links.store');
+        Route::get('/links', [BitcoinCollectionLinksController::class, 'index'])->name('links.index');
+        Route::get('/links/{uuid}', [BitcoinCollectionLinksController::class, 'show'])->whereUuid('uuid')->name('links.show');
+        Route::post('/links/{uuid}/disable', [BitcoinCollectionLinksController::class, 'disable'])->whereUuid('uuid')->name('links.disable');
+        Route::post('/links/{uuid}/sessions', [BitcoinCollectionLinksController::class, 'createSession'])->whereUuid('uuid')->name('links.sessions.store');
+    });
 
 /*
 |--------------------------------------------------------------------------
@@ -204,6 +222,8 @@ Route::middleware([AuthenticateUserApiToken::class, EnsureUserAccountReady::clas
         Route::get('/ledger/transactions/{ledgerTransaction}', [\App\Http\Controllers\Api\Admin\PlatformReportingController::class, 'show'])->whereNumber('ledgerTransaction')->middleware('admin.permission:ledger.read')->name('ledger.transactions.show');
         Route::get('/operations/bitcoin', [\App\Http\Controllers\Api\Admin\BitcoinOperationsController::class, 'show'])->middleware('admin.permission:bitcoin.operations.read')->name('operations.bitcoin');
         Route::get('/operations/lightning', [\App\Http\Controllers\Api\Admin\LightningOperationsController::class, 'show'])->middleware('admin.permission:lightning.operations.read')->name('operations.lightning');
+        Route::get('/bitcoin-collections/review', [\App\Http\Controllers\Api\Admin\BitcoinCollectionReviewController::class, 'index'])->middleware('admin.permission:bitcoin_collections.read')->name('bitcoin-collections.review.index');
+        Route::post('/bitcoin-collections/{uuid}/approve-late-payment', [\App\Http\Controllers\Api\Admin\BitcoinCollectionReviewController::class, 'approve'])->whereUuid('uuid')->middleware(['admin.permission:bitcoin_collections.review', 'throttle:10,1'])->name('bitcoin-collections.review.approve');
         Route::get('/permissions', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'permissions'])->middleware('admin.permission:roles.read')->name('permissions.index');
         Route::get('/roles', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'index'])->middleware('admin.permission:roles.read')->name('roles.index');
         Route::get('/roles/{role}', [\App\Http\Controllers\Api\Admin\AdminRoleController::class, 'show'])->middleware('admin.permission:roles.read')->name('roles.show');

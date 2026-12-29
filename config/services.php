@@ -118,4 +118,10 @@ return [
         'min_payout_xaf' => (int) env('BTC_MOBILE_MONEY_MIN_PAYOUT_XAF', 500),
     ],
 
+    'bitcoin_collections' => [
+        'fee_bps' => (int) env('BITCOIN_COLLECTION_FEE_BPS', 0),
+    ],
+    'n9ne_internal' => [
+        'token' => (string) env('N9NE_AFRIK_INTERNAL_TOKEN', ''),
+    ],
 ];

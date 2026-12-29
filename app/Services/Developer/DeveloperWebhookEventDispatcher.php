@@ -8,6 +8,7 @@ use App\Models\BitcoinTransaction;
 use App\Models\DeveloperAccount;
 use App\Models\DeveloperApiKey;
 use App\Models\DeveloperPaymentRequest;
+use App\Models\BitcoinCollectionSession;
 use App\Models\DeveloperMobileMoneyApiRequest;
 use App\Models\DeveloperWebhookDelivery;
 use App\Models\LightningPayment;
@@ -193,6 +194,113 @@ class DeveloperWebhookEventDispatcher
             if ($inserted !== 1) continue;
             $delivery = DeveloperWebhookDelivery::query()->where('webhook_id', $webhook->id)->where('source_event_key', $sourceEventKey)->first();
             if (! $delivery) continue;
+            DeliverDeveloperWebhookJob::dispatch($delivery->id)->afterCommit();
+            $dispatched++;
+        }
+
+        return $dispatched;
+    }
+
+    /**
+     * Dispatch the existing payment.received event for a completed WooCommerce
+     * collection session. Personal collections do not have developer webhooks.
+     */
+    public function dispatchCollectionReceived(
+        BitcoinCollectionSession $session,
+        int $creditedAmountSats
+    ): int {
+        if ($session->source !== 'woocommerce' || $session->developer_app_id === null
+            || $creditedAmountSats < (int) $session->total_amount_sats) {
+            return 0;
+        }
+
+        $environment = $this->environmentForNetwork((string) $session->network);
+        if ($environment === null) {
+            return 0;
+        }
+
+        $account = DeveloperAccount::query()
+            ->where('user_id', $session->owner_user_id)
+            ->where('status', DeveloperAccount::STATUS_ACTIVE)
+            ->first();
+        if (! $account) {
+            return 0;
+        }
+
+        $webhooks = $account->webhooks()
+            ->where('developer_app_id', $session->developer_app_id)
+            ->whereHas('app', fn ($query) => $query->where('status', 'active'))
+            ->where('is_active', true)
+            ->where('network', $environment)
+            ->whereJsonContains('events', 'payment.received')
+            ->get();
+
+        $paidAfterExpiry = $session->first_payment_detected_at !== null
+            && $session->expires_at !== null
+            && $session->first_payment_detected_at->greaterThan($session->expires_at);
+        $dispatched = 0;
+
+        foreach ($webhooks as $webhook) {
+            $eventId = (string) Str::uuid();
+            $createdAt = now();
+            $payload = [
+                'id' => $eventId,
+                'type' => 'payment.received',
+                'created_at' => $createdAt->toIso8601String(),
+                'livemode' => $environment === 'main',
+                'data' => [
+                    'object' => [
+                        'id' => $session->uuid,
+                        'reference' => $session->reference,
+                        'description' => $session->description,
+                        'network' => $session->network,
+                        'address' => $session->walletAddress?->address,
+                        'source' => $session->source,
+                        'currency' => $session->currency,
+                        'requested_amount_minor' => (int) $session->requested_amount_minor,
+                        'fee_amount_minor' => (int) $session->fee_amount_minor,
+                        'total_amount_minor' => (int) $session->total_amount_minor,
+                        'requested_amount_sats' => (int) $session->requested_amount_sats,
+                        'fee_amount_sats' => (int) $session->fee_amount_sats,
+                        'expected_amount_sats' => (int) $session->total_amount_sats,
+                        'received_amount_sats' => $creditedAmountSats,
+                        'fee_rate_bps' => (int) $session->fee_rate_bps,
+                        'fee_settled_at' => $session->fee_settled_at?->toIso8601String(),
+                        'status' => $session->status,
+                        'paid_after_expiry' => $paidAfterExpiry,
+                        'expires_at' => $session->expires_at?->toIso8601String(),
+                        'completed_at' => $session->completed_at?->toIso8601String(),
+                        'payment_received_at' => $session->completed_at?->toIso8601String(),
+                    ],
+                ],
+            ];
+
+            $sourceEventKey = 'bitcoin-collection-session:' . $session->uuid . ':payment.received';
+            $inserted = DB::table('developer_webhook_deliveries')->insertOrIgnore([
+                'webhook_id' => $webhook->id,
+                'event_id' => $eventId,
+                'event_type' => 'payment.received',
+                'network' => $environment,
+                'webhook_url' => $webhook->url,
+                'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+                'source_event_key' => $sourceEventKey,
+                'status' => DeveloperWebhookDelivery::STATUS_PENDING,
+                'attempts' => 0,
+                'max_attempts' => 5,
+                'queued_at' => $createdAt,
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
+            ]);
+            if ($inserted !== 1) {
+                continue;
+            }
+            $delivery = DeveloperWebhookDelivery::query()
+                ->where('webhook_id', $webhook->id)
+                ->where('source_event_key', $sourceEventKey)
+                ->first();
+            if (! $delivery) {
+                continue;
+            }
             DeliverDeveloperWebhookJob::dispatch($delivery->id)->afterCommit();
             $dispatched++;
         }

@@ -125,6 +125,11 @@ Schedule::command('app:expire-developer-payment-requests --limit=100')
     ->everyMinute()
     ->withoutOverlapping(5);
 
+// Expire collection quote windows while continuing to monitor their Bitcoin addresses for late deposits.
+Schedule::command('app:expire-bitcoin-collection-sessions --limit=100')
+    ->everyMinute()
+    ->withoutOverlapping(5);
+
 /* Lightning invoice reconciliation, disabled automatically while LND_ENABLED=false. */
 Schedule::command('bitcoin:mobile-money:lightning-reconcile --limit=50')
     ->everyMinute()
