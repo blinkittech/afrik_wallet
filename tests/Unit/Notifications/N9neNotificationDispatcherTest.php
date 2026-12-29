@@ -116,8 +116,42 @@ class N9neNotificationDispatcherTest extends TestCase
         $event->setRelation('user', $user);
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('N9NE notification dispatch failed with HTTP 503.');
+        $this->expectExceptionMessage('N9NE notification dispatch was not acknowledged. HTTP 503.');
 
         app(N9neNotificationDispatcher::class)->dispatch($event);
     }
+
+    public function test_it_retries_a_success_status_that_does_not_acknowledge_acceptance(): void
+    {
+        config([
+            'services.n9ne.url' => 'https://n9ne.example',
+            'services.n9ne.notification_secret' => 'test-shared-secret',
+        ]);
+
+        Http::fake([
+            'https://n9ne.example/api/internal/notifications/dispatch' => Http::response([
+                'accepted' => false,
+                'error' => 'notification_dispatch_not_configured',
+            ], 200),
+        ]);
+
+        $user = (new User())->forceFill([
+            'uuid' => '11111111-1111-4111-8111-111111111111',
+            'email' => 'verified@example.test',
+            'email_verified_at' => now(),
+        ]);
+
+        $event = (new BitcoinNotificationEvent())->forceFill([
+            'event_key' => 'lightning-payment-unaccepted:1',
+            'event_type' => 'lightning.payment.received',
+            'payload' => [],
+        ]);
+        $event->setRelation('user', $user);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('N9NE notification dispatch was not acknowledged. HTTP 200 (notification_dispatch_not_configured).');
+
+        app(N9neNotificationDispatcher::class)->dispatch($event);
+    }
+
 }

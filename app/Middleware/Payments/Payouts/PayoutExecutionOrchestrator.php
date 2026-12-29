@@ -133,7 +133,7 @@ class PayoutExecutionOrchestrator
             }
 
             $result = $provider->submit([
-                'amount' => (int) $transaction->recipient_amount_minor,
+                'amount' => $this->providerSubmissionAmount($transaction, $providerId),
                 'currency' => strtoupper((string) $transaction->currency_code),
                 'country_code' => strtoupper((string) $transaction->country_code),
                 'payout_rail' => strtolower((string) $transaction->payout_rail),
@@ -343,7 +343,7 @@ class PayoutExecutionOrchestrator
             }
 
             $rawResult = $provider->submit([
-                'amount' => (int) $transaction->recipient_amount_minor,
+                'amount' => $this->providerSubmissionAmount($transaction, $providerId),
                 'currency' => strtoupper((string) $transaction->currency_code),
                 'recipient' => $recipient,
                 'description' => 'AFRIK BTC payout ' . $transaction->reference,
@@ -678,6 +678,48 @@ class PayoutExecutionOrchestrator
             $legacy->failure_reason = $reason;
             $legacy->save();
         }, 3);
+    }
+
+
+    /**
+     * CamPay deducts its transfer charge from the amount submitted to its
+     * withdrawal API. For quotes created under the immutable recipient-add-on
+     * policy, submit recipient + provider fee so the beneficiary receives the
+     * exact authorized recipient amount. All other providers and historical
+     * quotes retain their existing submission amount.
+     */
+    private function providerSubmissionAmount(PayoutTransaction $transaction, string $providerId): int
+    {
+        $recipientAmount = (int) $transaction->recipient_amount_minor;
+        if ($recipientAmount <= 0) {
+            throw new RuntimeException('The canonical recipient amount is invalid.');
+        }
+
+        $snapshot = is_array($transaction->quote_snapshot) ? $transaction->quote_snapshot : [];
+        $policy = trim((string) ($snapshot['provider_fee_policy'] ?? ''));
+        if ($policy !== 'campay_cameroon_xaf_recipient_add_on_v1') {
+            return $recipientAmount;
+        }
+
+        if ($providerId !== 'campay'
+            || strtoupper((string) $transaction->country_code) !== 'CM'
+            || strtoupper((string) $transaction->currency_code) !== 'XAF'
+            || strtolower((string) $transaction->payout_rail) !== 'mobile_money'
+            || ($snapshot['provider_fee_basis'] ?? null) !== 'recipient_amount_minor') {
+            throw new RuntimeException('The CamPay recipient-add-on fee policy does not match the payout corridor.');
+        }
+
+        $providerFee = (int) $transaction->provider_fee_minor;
+        $platformFee = (int) $transaction->platform_fee_minor;
+        $grossAmount = (int) $transaction->gross_amount_minor;
+        if ($providerFee < 0 || $platformFee < 0
+            || $recipientAmount > PHP_INT_MAX - $providerFee
+            || $recipientAmount + $providerFee > PHP_INT_MAX - $platformFee
+            || $recipientAmount + $providerFee + $platformFee !== $grossAmount) {
+            throw new RuntimeException('The immutable CamPay payout fee snapshot is inconsistent.');
+        }
+
+        return $recipientAmount + $providerFee;
     }
 
     private function safeResponse(array $response): array

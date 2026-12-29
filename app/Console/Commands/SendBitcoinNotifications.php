@@ -69,7 +69,7 @@ class SendBitcoinNotifications extends Command
             }
         }
 
-        $this->info("Dispatched {$processed} notification event(s) to N9NE.");
+        $this->info("Processed {$processed} notification outbox event(s).");
 
         return self::SUCCESS;
     }

@@ -73,9 +73,15 @@ final class N9neNotificationDispatcher
             ->withBody($json, 'application/json')
             ->post($baseUrl . $path);
 
-        if (! $response->successful()) {
+        $acknowledged = $response->json('accepted');
+        if (! $response->successful() || $acknowledged !== true) {
+            $remoteError = $response->json('error');
+            $remoteError = is_string($remoteError) && preg_match('/^[a-z0-9_]{1,80}$/', $remoteError)
+                ? ' (' . $remoteError . ')'
+                : '';
+
             throw new RuntimeException(
-                'N9NE notification dispatch failed with HTTP ' . $response->status() . '.'
+                'N9NE notification dispatch was not acknowledged. HTTP ' . $response->status() . $remoteError . '.'
             );
         }
     }

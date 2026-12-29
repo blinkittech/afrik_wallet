@@ -104,9 +104,13 @@ class CanonicalPayoutExecutionRecoveryTest extends TestCase
             'recipient_details' => ['phone' => '237670000000'],
             'wallet_source' => 'onchain', 'funding_source' => 'internal',
             'funding_status' => 'not_required', 'amount_sats' => 100_000,
-            'gross_amount_minor' => 60_000, 'recipient_amount_minor' => 59_400,
-            'provider_fee_minor' => 600, 'platform_fee_minor' => 0,
-            'quote_snapshot' => ['test_fixture' => true],
+            'gross_amount_minor' => 615, 'recipient_amount_minor' => 500,
+            'provider_fee_minor' => 8, 'platform_fee_minor' => 107,
+            'quote_snapshot' => [
+                'provider_fee_bps' => 150,
+                'provider_fee_basis' => 'recipient_amount_minor',
+                'provider_fee_policy' => 'campay_cameroon_xaf_recipient_add_on_v1',
+            ],
             'status' => PayoutTransaction::STATUS_PROCESSING,
             'authorized_at' => $postedAt, 'reserved_at' => $postedAt,
             'ledger_posted_at' => $postedAt,
@@ -153,7 +157,7 @@ class CanonicalPayoutExecutionRecoveryTest extends TestCase
         $this->assertFalse($orchestrator->dispatchCanonical((int) $payout->id));
         $fresh = $payout->fresh();
         $this->assertSame(1, $provider->submissions);
-        $this->assertSame(59_400, $provider->submittedAmount, 'The provider must receive the quoted recipient amount, not the gross BTC valuation before fees.');
+        $this->assertSame(508, $provider->submittedAmount, 'CamPay must receive recipient amount plus its separately quoted fee, so its deduction leaves exactly 500 XAF for the beneficiary.');
         $this->assertNull($fresh->legacy_btc_mobile_money_payout_id);
         $this->assertSame('campay', $fresh->provider);
         $this->assertSame('CAMPAY-CANONICAL-ONLY-1', $fresh->provider_reference);
