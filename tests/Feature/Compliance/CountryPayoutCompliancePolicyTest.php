@@ -90,7 +90,7 @@ class CountryPayoutCompliancePolicyTest extends TestCase
         $this->assertDatabaseMissing('country_payout_compliance_policies', ['country_code' => 'CM']);
     }
 
-    public function test_optional_kyc_payout_uses_shared_limit_policy_without_legacy_limit_reservation(): void
+    public function test_country_kyc_required_flag_does_not_override_unverified_shared_limit_policy(): void
     {
         Config::set('middleware.market.currency_by_country', ['CM' => 'XAF']);
         Config::set('customer_kyc.payout_policy.kyc_required', true);
@@ -99,7 +99,7 @@ class CountryPayoutCompliancePolicyTest extends TestCase
             'user_id' => $user->getKey(), 'asset' => 'BTC', 'network' => 'main', 'status' => 'active',
         ]);
         \App\Models\CountryPayoutCompliancePolicy::query()->create([
-            'country_code' => 'CM', 'currency_code' => 'XAF', 'kyc_required' => false,
+            'country_code' => 'CM', 'currency_code' => 'XAF', 'kyc_required' => true,
         ]);
         TransactionLimitPolicy::query()->create([
             'transaction_type' => 'btc_fiat_payout', 'country_code' => 'CM',
@@ -123,6 +123,7 @@ class CountryPayoutCompliancePolicyTest extends TestCase
         $result = app(CustomerKycEligibilityService::class)->assertEligible($user, $payout);
 
         $this->assertTrue($result['unverified']);
+        $this->assertTrue($result['kyc_required']);
         $this->assertDatabaseHas('transaction_limit_reservations', [
             'transaction_type' => 'btc_fiat_payout', 'transaction_reference' => $payout->reference,
             'status' => TransactionLimitReservation::RESERVED, 'denomination' => 'XAF',

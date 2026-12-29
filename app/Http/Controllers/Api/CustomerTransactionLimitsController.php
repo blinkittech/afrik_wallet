@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\CountryPayoutCompliancePolicy;
-use App\Models\CustomerKycProfile;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry;
 use App\Middleware\Compliance\Limits\SharedTransactionLimitService;
 use Illuminate\Http\JsonResponse;
@@ -76,13 +75,11 @@ class CustomerTransactionLimitsController extends Controller
                 'blocked_reason' => $fiatPayoutsEnabled ? null : 'fiat_payout_provider_unavailable',
             ];
 
-            if ($kyc && in_array($kyc->status, [CustomerKycProfile::STATUS_SUSPENDED, CustomerKycProfile::STATUS_REVOKED], true)) {
-                $fiat['eligible'] = false;
-                $fiat['blocked_reason'] = 'kyc_suspended_or_revoked';
-            } elseif ($kycRequired && ! $verified) {
-                $fiat['eligible'] = false;
-                $fiat['blocked_reason'] = 'kyc_verification_required';
-            }
+            // snapshot() already applies the authoritative KYC-status transaction
+            // limit policy and hard compliance restrictions. Do not override an
+            // eligible unverified policy merely because the legacy country-level
+            // kyc_required flag is true. Suspended/revoked KYC and deployment-level
+            // mandatory-country rules are enforced by SharedTransactionLimitService.
 
             $items[] = $fiat;
         }

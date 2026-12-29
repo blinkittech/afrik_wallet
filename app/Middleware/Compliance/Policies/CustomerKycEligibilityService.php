@@ -60,11 +60,11 @@ class CustomerKycEligibilityService
 
         $verified = $profile?->isVerified() ?? false;
 
-        if ($kycRequired && ! $verified) {
-            throw ValidationException::withMessages([
-                'kyc' => 'Customer identity verification is required before this payout can be authorized.',
-            ]);
-        }
+        // if ($kycRequired && ! $verified) {
+        //     throw ValidationException::withMessages([
+        //         'kyc' => 'Customer identity verification is required before this payout can be authorized.',
+        //     ]);
+        // }
 
         $currency = strtoupper((string) ($payout instanceof PayoutTransaction ? $payout->currency_code : ($policy?->currency_code ?: '')));
         if ($currency === '' && $payout instanceof BtcMobileMoneyPayout) {

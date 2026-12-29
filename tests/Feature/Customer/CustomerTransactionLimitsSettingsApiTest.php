@@ -72,8 +72,10 @@ class CustomerTransactionLimitsSettingsApiTest extends TestCase
             ->assertJsonPath('data.transaction_limits.0.usage.daily', 500)
             ->assertJsonPath('data.transaction_limits.0.remaining.daily', 1500)
             ->assertJsonPath('data.transaction_limits.2.denomination', 'XAF')
-            ->assertJsonPath('data.transaction_limits.2.eligible', false)
-            ->assertJsonPath('data.transaction_limits.2.blocked_reason', 'kyc_verification_required');
+            ->assertJsonPath('data.transaction_limits.2.kyc_status', 'unverified')
+            ->assertJsonPath('data.transaction_limits.2.kyc_policy.required', true)
+            ->assertJsonPath('data.transaction_limits.2.eligible', true)
+            ->assertJsonPath('data.transaction_limits.2.limits.single', 1000);
 
         $this->assertDatabaseCount('transaction_limit_reservations', 1);
     }
@@ -118,6 +120,30 @@ class CustomerTransactionLimitsSettingsApiTest extends TestCase
     public function test_customer_cannot_read_another_users_limit_data_without_authentication(): void
     {
         $this->getJson('/api/settings/transaction-limits')->assertUnauthorized();
+    }
+
+    public function test_deployment_mandatory_kyc_still_blocks_unverified_fiat_snapshot(): void
+    {
+        config([
+            'middleware.market.currency_by_country' => ['CM' => 'XAF'],
+            'customer_kyc.payout_policy.mandatory_countries' => ['CM'],
+            'services.fiat_payouts.enabled' => false,
+        ]);
+        $user = User::factory()->create([
+            'email_verified_at' => now(), 'profile_completed_at' => now(), 'two_factor_enabled_at' => now(),
+        ]);
+        $user->profile()->create(['country_code' => 'CM', 'city' => 'Douala', 'address_line_1' => 'Customer Road']);
+        TransactionLimitPolicy::query()->create([
+            'transaction_type' => 'btc_fiat_payout', 'country_code' => 'CM',
+            'kyc_status' => 'unverified', 'denomination' => 'XAF',
+            'single_limit' => 50000, 'daily_limit' => 100000, 'monthly_limit' => 300000,
+            'is_enabled' => true,
+        ]);
+
+        $this->withToken($this->issueToken($user))->getJson('/api/settings/transaction-limits')
+            ->assertOk()
+            ->assertJsonPath('data.transaction_limits.2.eligible', false)
+            ->assertJsonPath('data.transaction_limits.2.blocked_reason', 'kyc_verification_required');
     }
 
     public function test_optional_kyc_fiat_snapshot_uses_shared_limits_without_legacy_country_limit_fields(): void
