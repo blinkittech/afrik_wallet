@@ -74,9 +74,13 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
                     'recipient_details' => ['phone' => '237670000000'], 'wallet_source' => 'onchain',
                     'funding_source' => 'internal', 'funding_status' => 'not_required',
                     'amount_sats' => 20000, 'gross_amount_minor' => 10000,
-                    'recipient_amount_minor' => 9900, 'provider_fee_minor' => 100,
+                    'recipient_amount_minor' => 9852, 'provider_fee_minor' => 148,
                     'platform_fee_minor' => 0,
-                    'quote_snapshot' => ['btc_usd_cents' => 9000000, 'usd_xaf_milli' => 600000],
+                    'quote_snapshot' => [
+                        'btc_usd_cents' => 9000000, 'usd_xaf_milli' => 600000,
+                        'provider_fee_bps' => 150, 'provider_fee_basis' => 'recipient_amount_minor',
+                        'provider_fee_policy' => 'campay_cameroon_xaf_recipient_add_on_v1',
+                    ],
                     'quote_expires_at' => now()->addMinutes(5), 'challenge_expires_at' => now()->addMinutes(5),
                     'status' => PayoutTransaction::STATUS_PENDING_2FA,
                     'metadata' => array_merge($metadata, ['user_api' => ['request_hash' => $hash]]),
@@ -91,14 +95,21 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.id', $payout->id)
-            ->assertJsonPath('data.recipient_amount_minor', 9900)
+            ->assertJsonPath('data.recipient_amount_minor', 9852)
             ->assertJsonPath('data.pricing.btc_usd_rate', '90000.00')
             ->assertJsonPath('data.pricing.usd_xaf_rate', '600.000')
             ->assertJsonPath('data.pricing.btc_debit_usd_minor', 1800)
             ->assertJsonPath('data.pricing.gross_usd_minor', 1667)
-            ->assertJsonPath('data.pricing.recipient_usd_minor', 1650)
-            ->assertJsonPath('data.pricing.provider_fee_usd_minor', 17)
-            ->assertJsonPath('data.pricing.platform_fee_usd_minor', 0);
+            ->assertJsonPath('data.pricing.recipient_usd_minor', 1642)
+            ->assertJsonPath('data.pricing.provider_fee_usd_minor', 25)
+            ->assertJsonPath('data.pricing.platform_fee_usd_minor', 0)
+            ->assertJsonPath('data.provider_fee_rate_bps', 150)
+            ->assertJsonPath('data.provider_fee_basis', 'recipient_amount_minor')
+            ->assertJsonPath('data.fee_breakdown.recipient_receives_minor', 9852)
+            ->assertJsonPath('data.fee_breakdown.provider_charge.amount_minor', 148)
+            ->assertJsonPath('data.fee_breakdown.provider_charge.label', 'CamPay payout charge (1.5%)')
+            ->assertJsonPath('data.fee_breakdown.provider_charge.added_on_top', true)
+            ->assertJsonPath('data.fee_breakdown.gross_paid_minor', 10000);
 
         // The second request is served from the persisted immutable quote, not repriced.
         $this->withToken($token)->withHeader('Idempotency-Key', $key)
@@ -107,10 +118,16 @@ class CanonicalPayoutCustomerLifecycleTest extends TestCase
             ->assertJsonPath('data.id', $payout->id)
             ->assertJsonPath('data.amount_sats', 20000)
             ->assertJsonPath('data.pricing.btc_debit_usd_minor', 1800)
-            ->assertJsonPath('data.pricing.recipient_usd_minor', 1650);
+            // Replay must preserve the original immutable quote. The fixture
+            // stores 9,852 XAF as the recipient amount, which is 1,642 USD cents
+            // at the captured 600 XAF/USD rate.
+            ->assertJsonPath('data.recipient_amount_minor', 9852)
+            ->assertJsonPath('data.gross_amount_minor', 10000)
+            ->assertJsonPath('data.provider_fee_minor', 148)
+            ->assertJsonPath('data.pricing.recipient_usd_minor', 1642);
 
         $this->assertSame(1, PayoutTransaction::query()->where('idempotency_key', $key)->count());
-        $this->assertSame(9900, (int) $payout->fresh()->recipient_amount_minor);
+        $this->assertSame(9852, (int) $payout->fresh()->recipient_amount_minor);
         $this->assertSame(20000, (int) $payout->fresh()->amount_sats);
     }
 

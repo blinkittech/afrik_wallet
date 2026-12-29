@@ -77,6 +77,9 @@ return [
         'default_provider' => env('FIAT_PAYOUT_DEFAULT_PROVIDER', 'campay'),
         'quote_ttl_seconds' => env('FIAT_PAYOUT_QUOTE_TTL_SECONDS'),
         'max_amount_sats' => (int) env('FIAT_PAYOUT_MAX_AMOUNT_SATS', env('BTC_MOBILE_MONEY_MAX_SATS', 100000000)),
+        // CamPay charges 1.5% of the amount the recipient must receive. This fee
+        // is added on top of the recipient amount, never deducted from it.
+        'campay_provider_fee_bps' => (int) env('FIAT_PAYOUT_CAMPAY_PROVIDER_FEE_BPS', 150),
         // Optional provider-neutral emergency denylist. Routine activation is
         // managed in AFRIK Admin. Example: FIAT_PAYOUT_DISABLED_PROVIDERS=campay,graph
         'disabled_providers' => array_values(array_filter(array_map(

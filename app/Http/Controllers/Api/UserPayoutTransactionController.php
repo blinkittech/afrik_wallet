@@ -193,6 +193,30 @@ final class UserPayoutTransactionController extends Controller
         };
     }
 
+    /** Present the immutable quote fees in terms customers can understand. */
+    private function feeBreakdown(PayoutTransaction $payout): array
+    {
+        $snapshot = is_array($payout->quote_snapshot) ? $payout->quote_snapshot : [];
+        $isCamPayCharge = ($snapshot['provider_fee_policy'] ?? null) === 'campay_cameroon_xaf_recipient_add_on_v1';
+        $providerFeeBps = max(0, (int) ($snapshot['provider_fee_bps'] ?? 0));
+        $providerFeeRatePercent = rtrim(rtrim(number_format($providerFeeBps / 100, 2, '.', ''), '0'), '.');
+        $providerFeeRate = $providerFeeRatePercent.'%';
+
+        return [
+            'recipient_receives_minor' => (int) $payout->recipient_amount_minor,
+            'provider_charge' => [
+                'amount_minor' => (int) $payout->provider_fee_minor,
+                'rate_bps' => $providerFeeBps,
+                'rate_percent' => $providerFeeRate,
+                'basis' => $isCamPayCharge ? 'recipient_amount_minor' : (string) ($snapshot['provider_fee_basis'] ?? 'gross_amount_minor'),
+                'label' => $isCamPayCharge ? 'CamPay payout charge ('.$providerFeeRate.')' : 'Provider charge',
+                'added_on_top' => $isCamPayCharge,
+            ],
+            'platform_fee_minor' => (int) $payout->platform_fee_minor,
+            'gross_paid_minor' => (int) $payout->gross_amount_minor,
+        ];
+    }
+
     /**
      * Expose the immutable pricing inputs and USD equivalents captured when
      * the quote was created. Never fetch live rates while presenting an
@@ -296,7 +320,10 @@ final class UserPayoutTransactionController extends Controller
             'gross_amount_minor' => (int) $payout->gross_amount_minor,
             'recipient_amount_minor' => (int) $payout->recipient_amount_minor,
             'provider_fee_minor' => (int) $payout->provider_fee_minor,
+            'provider_fee_rate_bps' => (int) (($payout->quote_snapshot['provider_fee_bps'] ?? 0)),
+            'provider_fee_basis' => $payout->quote_snapshot['provider_fee_basis'] ?? 'gross_amount_minor',
             'platform_fee_minor' => (int) $payout->platform_fee_minor,
+            'fee_breakdown' => $this->feeBreakdown($payout),
             'pricing' => $this->pricingSnapshot($payout),
             'status' => $payout->status, 'provider' => $payout->provider,
             'provider_status' => $payout->provider_status,

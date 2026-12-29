@@ -464,20 +464,28 @@ class BtcLocalFiatQuoteService
         $minorPerBtc = $marketMinorPerBtc + $markup;
 
         $adminRate = app(\App\Services\Payouts\PayoutMarketConfigurationService::class)->rate($currency, $market['country_code'], $market['adapter_identifier'] ?? null);
-        // A database-managed market charge supersedes legacy deployment fee values.
-        // It is represented as the platform fee so the existing immutable quote
-        // accounting fields remain compatible with historical payouts.
-        $providerBps = $adminRate !== null
-            ? 0
-            : max(0, min(5_000, (int) ($market['rail']['provider_fee_bps'] ?? 0)));
+        // The CamPay Cameroon XAF mobile-money charge is assessed on the
+        // recipient's target amount and added on top. It must never reduce what
+        // the beneficiary receives. Other providers retain their existing fee
+        // configuration and are not affected by this corridor-specific policy.
+        $isCamPayCameroonXaf = strtolower((string) $provider->identifier()) === 'campay'
+            && $market['country_code'] === 'CM'
+            && $currency === 'XAF'
+            && $market['payout_rail'] === 'mobile_money';
+        $providerBps = $isCamPayCameroonXaf
+            ? max(0, min(5_000, (int) config('services.fiat_payouts.campay_provider_fee_bps', 150)))
+            : ($adminRate !== null
+                ? 0
+                : max(0, min(5_000, (int) ($market['rail']['provider_fee_bps'] ?? 0))));
         $platformBps = $adminRate !== null
             ? max(0, min(9_999, (int) $adminRate['transaction_charge_bps']))
             : max(0, min(5_000, (int) ($market['rail']['platform_fee_bps'] ?? 0)));
-        $totalBps = $providerBps + $platformBps;
         $fixedChargeMinor = $adminRate !== null
             ? max(0, (int) ($adminRate['fixed_charge_minor'] ?? 0))
             : 0;
-        if ($totalBps >= 10_000 || $fixedChargeMinor < 0) {
+        if ($platformBps >= 10_000
+            || (! $isCamPayCameroonXaf && ($providerBps + $platformBps) >= 10_000)
+            || $fixedChargeMinor < 0) {
             throw new RuntimeException('The configured payout fees are invalid.');
         }
 
@@ -509,11 +517,28 @@ class BtcLocalFiatQuoteService
             if ($requestedMinor > PHP_INT_MAX - $fixedChargeMinor) {
                 throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
             }
-            $netTargetWithFixedFee = $requestedMinor + $fixedChargeMinor;
-            if ($netTargetWithFixedFee > intdiv(PHP_INT_MAX, 10_000)) {
-                throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
+            if ($isCamPayCameroonXaf) {
+                $providerFeeTarget = self::basisPointFee($requestedMinor, $providerBps);
+                if ($requestedMinor > PHP_INT_MAX - $providerFeeTarget
+                    || $requestedMinor + $providerFeeTarget > PHP_INT_MAX - $fixedChargeMinor) {
+                    throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
+                }
+                $netTargetWithFees = $requestedMinor + $providerFeeTarget + $fixedChargeMinor;
+                if ($netTargetWithFees > intdiv(PHP_INT_MAX, 10_000)) {
+                    throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
+                }
+                $grossTarget = self::ceilDiv($netTargetWithFees * 10_000, 10_000 - $platformBps);
+            } else {
+                $totalBps = $providerBps + $platformBps;
+                if ($totalBps >= 10_000) {
+                    throw new RuntimeException('The configured payout fees are invalid.');
+                }
+                $netTargetWithFixedFee = $requestedMinor + $fixedChargeMinor;
+                if ($netTargetWithFixedFee > intdiv(PHP_INT_MAX, 10_000)) {
+                    throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
+                }
+                $grossTarget = self::ceilDiv($netTargetWithFixedFee * 10_000, 10_000 - $totalBps);
             }
-            $grossTarget = self::ceilDiv($netTargetWithFixedFee * 10_000, 10_000 - $totalBps);
             if ($grossTarget > intdiv(PHP_INT_MAX, 100_000_000)) {
                 throw ValidationException::withMessages(['amount' => 'The requested amount is too large.']);
             }
@@ -527,16 +552,26 @@ class BtcLocalFiatQuoteService
         }
 
         $grossMinor = intdiv(($amountSats * $minorPerBtc) + 50_000_000, 100_000_000);
-        $providerFee = self::basisPointFee($grossMinor, $providerBps);
         $percentagePlatformFee = self::basisPointFee($grossMinor, $platformBps);
         if ($percentagePlatformFee > PHP_INT_MAX - $fixedChargeMinor) {
             throw new RuntimeException('The configured payout fee exceeds supported calculation limits.');
         }
         $platformFee = $percentagePlatformFee + $fixedChargeMinor;
-        if ($providerFee > $grossMinor || $platformFee > ($grossMinor - $providerFee)) {
+        if ($platformFee > $grossMinor) {
             throw new RuntimeException('The configured payout fees exceed the payout amount.');
         }
-        $recipientMinor = $grossMinor - $providerFee - $platformFee;
+        if ($isCamPayCameroonXaf) {
+            [$recipientMinor, $providerFee] = self::recipientAfterProviderFee(
+                $grossMinor - $platformFee,
+                $providerBps,
+            );
+        } else {
+            $providerFee = self::basisPointFee($grossMinor, $providerBps);
+            if ($providerFee > ($grossMinor - $platformFee)) {
+                throw new RuntimeException('The configured payout fees exceed the payout amount.');
+            }
+            $recipientMinor = $grossMinor - $platformFee - $providerFee;
+        }
 
         $roundingGuard = 0;
         while ($requestedMinor !== null && $recipientMinor < $requestedMinor && $roundingGuard < 100) {
@@ -545,16 +580,26 @@ class BtcLocalFiatQuoteService
                 throw ValidationException::withMessages(['amount' => 'The requested amount exceeds the permitted transfer limit.']);
             }
             $grossMinor = intdiv(($amountSats * $minorPerBtc) + 50_000_000, 100_000_000);
-            $providerFee = self::basisPointFee($grossMinor, $providerBps);
             $percentagePlatformFee = self::basisPointFee($grossMinor, $platformBps);
             if ($percentagePlatformFee > PHP_INT_MAX - $fixedChargeMinor) {
                 throw new RuntimeException('The configured payout fee exceeds supported calculation limits.');
             }
             $platformFee = $percentagePlatformFee + $fixedChargeMinor;
-            if ($providerFee > $grossMinor || $platformFee > ($grossMinor - $providerFee)) {
+            if ($platformFee > $grossMinor) {
                 throw new RuntimeException('The configured payout fees exceed the payout amount.');
             }
-            $recipientMinor = $grossMinor - $providerFee - $platformFee;
+            if ($isCamPayCameroonXaf) {
+                [$recipientMinor, $providerFee] = self::recipientAfterProviderFee(
+                    $grossMinor - $platformFee,
+                    $providerBps,
+                );
+            } else {
+                $providerFee = self::basisPointFee($grossMinor, $providerBps);
+                if ($providerFee > ($grossMinor - $platformFee)) {
+                    throw new RuntimeException('The configured payout fees exceed the payout amount.');
+                }
+                $recipientMinor = $grossMinor - $platformFee - $providerFee;
+            }
             $roundingGuard++;
         }
 
@@ -602,6 +647,8 @@ class BtcLocalFiatQuoteService
             'input_mode' => $mode,
             'requested_amount_minor' => $requestedMinor,
             'provider_fee_bps' => $providerBps,
+            'provider_fee_basis' => $isCamPayCameroonXaf ? 'recipient_amount_minor' : 'gross_amount_minor',
+            'provider_fee_policy' => $isCamPayCameroonXaf ? 'campay_cameroon_xaf_recipient_add_on_v1' : 'configured_provider_fee',
             'platform_fee_bps' => $platformBps,
             'platform_fee_fixed_minor' => $fixedChargeMinor,
         ];
@@ -837,6 +884,35 @@ class BtcLocalFiatQuoteService
             'btc_usd_retrieved_at' => $rateSnapshot['btc_usd_retrieved_at'],
             'usd_xaf_retrieved_at' => $rateSnapshot['usd_xaf_retrieved_at'],
         ];
+    }
+
+    /**
+     * Resolve the exact recipient amount when a provider fee is charged on top
+     * of the recipient amount. The fixed-point calculation is integer-only and
+     * guarantees recipient + provider fee equals the available amount.
+     *
+     * @return array{0:int,1:int} [recipient amount, provider fee]
+     */
+    private static function recipientAfterProviderFee(int $availableMinor, int $providerBps): array
+    {
+        if ($availableMinor < 0 || $providerBps < 0 || $providerBps > 10_000) {
+            throw new RuntimeException('Invalid payout provider fee calculation.');
+        }
+
+        $recipientMinor = $availableMinor;
+        for ($attempt = 0; $attempt < 32; $attempt++) {
+            $providerFeeMinor = self::basisPointFee($recipientMinor, $providerBps);
+            if ($providerFeeMinor > $availableMinor) {
+                throw new RuntimeException('The provider fee exceeds the available payout amount.');
+            }
+            $nextRecipientMinor = $availableMinor - $providerFeeMinor;
+            if ($nextRecipientMinor === $recipientMinor) {
+                return [$recipientMinor, $providerFeeMinor];
+            }
+            $recipientMinor = $nextRecipientMinor;
+        }
+
+        throw new RuntimeException('Unable to resolve the provider fee against the recipient amount.');
     }
 
     private function rateSnapshot(bool $requireLegacySwitch = true): array

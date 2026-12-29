@@ -264,6 +264,98 @@ class MultiMarketPayoutFoundationTest extends TestCase
         $this->assertSame(50, (int) $payout->quote_snapshot['platform_fee_fixed_minor']);
     }
 
+    public function test_campay_xaf_quote_adds_1_5_percent_on_top_of_exact_recipient_amount(): void
+    {
+        config([
+            'services.fiat_payouts.enabled' => true,
+            'services.fiat_payouts.campay_provider_fee_bps' => 150,
+            'services.fiat_exchange_rates.XAF' => ['rate_milli' => 1000000, 'source' => 'test_xaf_rate'],
+        ]);
+
+        $provider = new class implements PayoutProvider, PayoutRailCapabilities {
+            public function identifier(): string { return 'campay'; }
+            public function countries(): array { return ['CM']; }
+            public function currencies(): array { return ['XAF']; }
+            public function operators(): array { return ['MTN', 'ORANGE']; }
+            public function rails(): array { return ['mobile_money']; }
+            public function submit(array $transfer): array { return []; }
+            public function status(string $providerReference): array { return []; }
+        };
+        $registry = new PayoutProviderRegistry();
+        $registry->register($provider);
+        $this->app->instance(PayoutProviderRegistry::class, $registry);
+        PayoutProviderConfiguration::query()->where('identifier', 'campay')->update([
+            'enabled' => true,
+            'is_default' => true,
+            'countries' => ['CM'],
+            'currencies' => ['XAF'],
+            'operators' => ['MTN', 'ORANGE'],
+        ]);
+
+        // Cameroon may already be present in the database-backed market
+        // catalogue. Reuse the canonical row instead of inserting a duplicate
+        // country code, then upsert the exact provider corridor used here.
+        $market = PayoutMarket::query()->updateOrCreate(
+            ['country_code' => 'CM'],
+            [
+                'country_name' => 'Cameroon',
+                'enabled' => true,
+                'default_adapter' => 'campay',
+                'change_reason' => 'CamPay recipient fee test.',
+            ],
+        );
+        $currency = PayoutMarketCurrency::query()->updateOrCreate(
+            [
+                'payout_market_id' => $market->id,
+                'currency_code' => 'XAF',
+                'adapter_identifier' => 'campay',
+                'payout_rail' => 'mobile_money',
+            ],
+            [
+                'currency_name' => 'Central African CFA franc',
+                'minor_unit_exponent' => 0,
+                'enabled' => true,
+                'recipient_schema' => [
+                    'recipient_reference_field' => 'phone',
+                    'recipient_fields' => ['phone' => ['required' => true, 'normalizer' => 'phone', 'max_length' => 16]],
+                ],
+            ],
+        );
+        PayoutCurrencyRate::query()->create([
+            'payout_market_currency_id' => $currency->id, 'rate_milli' => 1000000,
+            'transaction_charge_bps' => 0, 'fixed_charge_minor' => 0, 'enabled' => true,
+            'effective_at' => now(), 'change_reason' => 'No platform charge in provider fee test.',
+        ]);
+
+        $user = User::factory()->create();
+        Wallet::query()->create([
+            'user_id' => $user->getKey(), 'asset' => 'BTC',
+            'network' => config('bitcoin.network'), 'status' => 'active',
+        ]);
+        $marketPrice = Mockery::mock(BitcoinUsdMarketPriceService::class);
+        $marketPrice->shouldReceive('getBtcUsd')->once()->andReturn([
+            'rate' => '100000.00', 'retrieved_at' => now()->toIso8601String(), 'is_stale' => false,
+        ]);
+
+        $payout = (new BtcLocalFiatQuoteService($marketPrice, Mockery::mock(UsdXafRateService::class)))
+            ->createCanonicalForCorridor(
+                $user, 'CM', 'XAF', 'mobile_money', 'MTN', null,
+                ['phone' => '237670000000'], 'XAF', '500', 'onchain',
+                ['source' => 'campay_fee_regression_test'], (string) Str::uuid(),
+            );
+
+        $this->assertSame(500, (int) $payout->recipient_amount_minor);
+        $this->assertSame(8, (int) $payout->provider_fee_minor);
+        $this->assertSame(0, (int) $payout->platform_fee_minor);
+        $this->assertSame(508, (int) $payout->gross_amount_minor);
+        $this->assertSame(150, (int) $payout->quote_snapshot['provider_fee_bps']);
+        $this->assertSame('recipient_amount_minor', $payout->quote_snapshot['provider_fee_basis']);
+        $this->assertSame(
+            (int) $payout->gross_amount_minor,
+            (int) $payout->recipient_amount_minor + (int) $payout->provider_fee_minor + (int) $payout->platform_fee_minor,
+        );
+    }
+
     public function test_recipient_validation_rejects_invalid_market_specific_account_details(): void
     {
         $this->registerNigeriaBankAdapter();
