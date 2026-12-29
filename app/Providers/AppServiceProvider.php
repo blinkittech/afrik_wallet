@@ -15,8 +15,10 @@ use App\Middleware\Providers\Adapters\Lnd\LndNodeAdapter;
 use App\Middleware\Providers\Registry\PayoutProviderRegistry as MiddlewarePayoutProviderRegistry;
 use App\Models\BitcoinPayout;
 use App\Models\BitcoinTransaction;
+use App\Models\LightningPayment;
 use App\Models\User;
 use App\Observers\BitcoinNotificationObserver;
+use App\Observers\LightningNotificationObserver;
 use App\Observers\BtcMobileMoneyPayoutObserver;
 use App\Models\BtcMobileMoneyPayout;
 use App\Services\Bitcoin\BitcoinRpcClient;
@@ -104,6 +106,7 @@ class AppServiceProvider extends ServiceProvider
         BtcMobileMoneyPayout::observe(BtcMobileMoneyPayoutObserver::class);
         BitcoinTransaction::observe(BitcoinNotificationObserver::class);
         BitcoinPayout::observe(BitcoinNotificationObserver::class);
+        LightningPayment::observe(LightningNotificationObserver::class);
 
         // Apply allowlisted DB-backed business settings. RuntimeSettings safely
         // skips this when the database is unavailable or migrations are pending.

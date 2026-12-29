@@ -66,7 +66,7 @@ Schedule::command('compliance:expire-fiat-review-reservations --limit=100')
 
 /*
 |--------------------------------------------------------------------------
-| Email notifications
+| AFRIK to N9NE notification outbox dispatch
 |--------------------------------------------------------------------------
 */
 Schedule::command('bitcoin:notifications:send --limit=50')

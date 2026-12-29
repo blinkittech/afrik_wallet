@@ -1,13 +1,18 @@
 <?php
 namespace App\Observers;
 
-use App\Models\BitcoinNotificationEvent;
+use App\Middleware\Notifications\NotificationEventRecorder;
 use App\Models\BitcoinPayout;
 use App\Models\BitcoinTransaction;
 use Illuminate\Database\Eloquent\Model;
 
 class BitcoinNotificationObserver
 {
+    public function __construct(
+        private readonly NotificationEventRecorder $recorder,
+    ) {
+    }
+
     public function updated(Model $model): void
     {
         if (! $model->wasChanged('status')) return;
@@ -24,7 +29,7 @@ class BitcoinNotificationObserver
                     return;
                 }
                 $this->record(
-                    'deposit_credited',
+                    'btc.deposit.credited',
                     'bitcoin-deposit-credited:' . $model->getKey(),
                     $model->user_id,
                     $model,
@@ -44,9 +49,9 @@ class BitcoinNotificationObserver
         if (! $model instanceof BitcoinPayout) return;
 
         $type = match (true) {
-            $oldStatus !== BitcoinPayout::STATUS_BROADCAST && $newStatus === BitcoinPayout::STATUS_BROADCAST => 'payout_broadcast',
-            $oldStatus !== BitcoinPayout::STATUS_CONFIRMED && $newStatus === BitcoinPayout::STATUS_CONFIRMED => 'payout_confirmed',
-            $oldStatus !== BitcoinPayout::STATUS_FAILED && $newStatus === BitcoinPayout::STATUS_FAILED => 'payout_failed',
+            $oldStatus !== BitcoinPayout::STATUS_BROADCAST && $newStatus === BitcoinPayout::STATUS_BROADCAST => 'btc.payout.broadcast',
+            $oldStatus !== BitcoinPayout::STATUS_CONFIRMED && $newStatus === BitcoinPayout::STATUS_CONFIRMED => 'btc.payout.confirmed',
+            $oldStatus !== BitcoinPayout::STATUS_FAILED && $newStatus === BitcoinPayout::STATUS_FAILED => 'btc.payout.failed',
             default => null,
         };
 
@@ -68,18 +73,6 @@ class BitcoinNotificationObserver
 
     private function record(string $type, string $key, int|string $userId, Model $subject, array $payload): void
     {
-        BitcoinNotificationEvent::query()->firstOrCreate(
-            ['event_key'=>$key],
-            [
-                'event_type'=>$type,
-                'user_id'=>$userId,
-                'subject_type'=>$subject::class,
-                'subject_id'=>(string)$subject->getKey(),
-                'payload'=>$payload,
-                'status'=>'pending',
-                'attempts'=>0,
-                'available_at'=>now(),
-            ]
-        );
+        $this->recorder->record($type, $key, $userId, $subject, $payload);
     }
 }

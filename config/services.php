@@ -4,7 +4,12 @@ $fiatExchangeRates = json_decode((string) env('FIAT_EXCHANGE_RATES_JSON', '{}'),
 $fiatExchangeRates = is_array($fiatExchangeRates) ? $fiatExchangeRates : [];
 
 return [
-    'n9ne' => ['url' => env('N9NE_URL')],
+    'n9ne' => [
+        'url' => env('N9NE_URL'),
+        'notification_dispatch_enabled' => (bool) env('N9NE_NOTIFICATION_DISPATCH_ENABLED', false),
+        'notification_secret' => env('N9NE_NOTIFICATION_SECRET'),
+        'notification_timeout' => (int) env('N9NE_NOTIFICATION_TIMEOUT', 15),
+    ],
 
     /*
     |--------------------------------------------------------------------------
