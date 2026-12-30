@@ -224,14 +224,14 @@ class CustomerKycController extends Controller
         ]);
     }
 
-    private function assertNotOwnProfile(Request $request, CustomerKycProfile $profile): void
-    {
-        abort_if(
-            (string) $profile->user_id === (string) $request->user()->getKey(),
-            403,
-            'Administrators cannot review or change the status of their own KYC profile.'
-        );
-    }
+    // private function assertNotOwnProfile(Request $request, CustomerKycProfile $profile): void
+    // {
+    //     abort_if(
+    //         (string) $profile->user_id === (string) $request->user()->getKey(),
+    //         403,
+    //         'Administrators cannot review or change the status of their own KYC profile.'
+    //     );
+    // }
 
     private function reviewEvent(CustomerKycProfile $profile, $reviewer, string $action, ?string $notes = null, array $metadata = []): void
     {
