@@ -36,7 +36,6 @@ class CustomerKycController extends Controller
     {
         $record = DB::transaction(function () use ($request, $profile, $activity): CustomerKycProfile {
             $record = CustomerKycProfile::query()->whereKey($profile)->lockForUpdate()->firstOrFail();
-            $this->assertNotOwnProfile($request, $record);
             abort_unless($record->status === CustomerKycProfile::STATUS_SUBMITTED, 409, 'Only submitted KYC profiles can enter review.');
             $record->forceFill(['status' => CustomerKycProfile::STATUS_UNDER_REVIEW])->save();
             $this->reviewEvent($record, $request->user(), 'review_started');
@@ -66,7 +65,6 @@ class CustomerKycController extends Controller
         $data = $request->validate(['review_notes' => ['nullable', 'string', 'max:5000']]);
         $record = DB::transaction(function () use ($request, $profile, $activity, $data): CustomerKycProfile {
             $record = CustomerKycProfile::query()->whereKey($profile)->lockForUpdate()->firstOrFail();
-            $this->assertNotOwnProfile($request, $record);
             abort_unless(in_array($record->status, [CustomerKycProfile::STATUS_SUBMITTED, CustomerKycProfile::STATUS_UNDER_REVIEW], true), 409, 'Only submitted or under-review KYC profiles can be approved.');
             $latestIds = $record->documents()->selectRaw('MAX(id)')->groupBy('document_type');
             $latest = $record->documents()->whereIn('id', $latestIds)->get();
@@ -176,7 +174,6 @@ class CustomerKycController extends Controller
         $data = $request->validate(['decision' => ['required', Rule::in(['accepted', 'rejected'])], 'notes' => ['nullable', 'string', 'max:3000']]);
         $record = DB::transaction(function () use ($request, $profile, $document, $activity, $data): CustomerKycDocument {
             $kycProfile = CustomerKycProfile::query()->whereKey($profile)->lockForUpdate()->firstOrFail();
-            $this->assertNotOwnProfile($request, $kycProfile);
             abort_unless(in_array($kycProfile->status, [CustomerKycProfile::STATUS_SUBMITTED, CustomerKycProfile::STATUS_UNDER_REVIEW], true), 409, 'Documents can only be reviewed while the KYC profile is submitted or under review.');
             $item = CustomerKycDocument::query()->where('kyc_profile_id', $kycProfile->getKey())->whereKey($document)->lockForUpdate()->firstOrFail();
             $item->forceFill(['verification_status' => $data['decision'], 'reviewed_by' => $request->user()->getKey(), 'reviewed_at' => now(), 'review_notes' => $data['notes'] ?? null])->save();
@@ -223,15 +220,6 @@ class CustomerKycController extends Controller
             'Pragma' => 'no-cache',
         ]);
     }
-
-    // private function assertNotOwnProfile(Request $request, CustomerKycProfile $profile): void
-    // {
-    //     abort_if(
-    //         (string) $profile->user_id === (string) $request->user()->getKey(),
-    //         403,
-    //         'Administrators cannot review or change the status of their own KYC profile.'
-    //     );
-    // }
 
     private function reviewEvent(CustomerKycProfile $profile, $reviewer, string $action, ?string $notes = null, array $metadata = []): void
     {
